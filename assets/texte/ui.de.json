@@ -9291,7 +9291,11 @@
   },
   "vertrag": {
    "unter": "Ihr Vertrag mit dem Klub",
-   "seite": "Vertrag"
+   "seite": "Vertrag",
+   "verlaengerung": "Verlängerung anfragen",
+   "klausel": "Klausel anfragen",
+   "kuendigen": "Vertrag auflösen",
+   "keine_klauseln": "Keine Klauseln vereinbart."
   },
   "x": {
    "delegieren": "Routine-Antworten an den Stab delegieren",

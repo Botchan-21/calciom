@@ -331,6 +331,7 @@ impl Career {
             && !self.geschehen.x_beantwortet.iter().any(|x| x.0 == b.id)).map(|b| b.id).collect();
         for id in routine { self.geschehen.x_beantwortet.push((id, "delegiert".into())); }
     }
+    pub fn x_delegiert(&self) -> bool { self.geschehen.delegiert }
     pub fn x_delegieren(&mut self, an: bool) {
         self.geschehen.delegiert = an;
         self.co_press = an;

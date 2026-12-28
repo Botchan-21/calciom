@@ -37,10 +37,9 @@ pub(super) fn sozial_seite(ui: &mut Ui, v: &mut View, c: &mut Career) {
     ui.text(t("ui.x.kredibilitaet"), kx, kopf.y + 30.0, 13.0, Theme::text2());
     ui.bar(kx, kopf.y + 38.0, 190.0, 10.0, kred / 100.0, if kred >= 55.0 { Theme::gut() } else if kred >= 30.0 { Theme::achtung() } else { Theme::problem() });
     ui.text_semi(&format!("{kred:.0}"), kx + 198.0, kopf.y + 48.0, 15.0, Theme::text());
-    let deleg = format!("{}: {}", t("ui.x.delegieren"), t(if v.x_delegiert { "ui.features.an" } else { "ui.features.aus" }));
-    if ui.button(Rect::new(kopf.x + kopf.w - 356.0, kopf.y + 56.0, 340.0, 30.0), &ui.fit(&deleg, 14.0, 324.0), v.x_delegiert) {
-        v.x_delegiert = !v.x_delegiert;
-        c.x_delegieren(v.x_delegiert);
+    let deleg = format!("{}: {}", t("ui.x.delegieren"), t(if c.x_delegiert() { "ui.features.an" } else { "ui.features.aus" }));
+    if ui.button(Rect::new(kopf.x + kopf.w - 356.0, kopf.y + 56.0, 340.0, 30.0), &ui.fit(&deleg, 14.0, 324.0), c.x_delegiert()) {
+        c.x_delegieren(!c.x_delegiert());
     }
 
     // your own post: the statements of the day, picked, not typed (key, label, what it would bring)

@@ -9291,7 +9291,11 @@
   },
   "vertrag": {
    "unter": "Your contract with the club",
-   "seite": "Contract"
+   "seite": "Contract",
+   "verlaengerung": "Request extension",
+   "klausel": "Request a clause",
+   "kuendigen": "Terminate contract",
+   "keine_klauseln": "No clauses agreed."
   },
   "x": {
    "delegieren": "Delegate routine answers to staff",
