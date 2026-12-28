@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 // CalcioM (Rust): a football manager on a Football Life world database.
 /// An identifier in the code (compared, stored, looked up), never shown and never translated.
 pub const fn id(s: &'static str) -> &'static str { s }
@@ -112,6 +113,8 @@ mod storys;
 mod personal;
 mod vorgang;
 mod medien;
+mod menschen3;
+mod verein4;
 mod wirtschaft;
 mod stadionbetrieb;
 mod wirtschaftsvorgaenge;
@@ -196,6 +199,7 @@ mod nachtragen;
 mod platzhalter;
 mod zusagen;
 mod saisonrueckblick;
+mod social;
 
 use game::Career;
 use macroquad::prelude::*;
@@ -290,6 +294,7 @@ fn stage_text(v: &View) -> (&'static str, &'static str, &'static str) {
         Page::Vorbereitung => (crate::inhalt::t("bereich.spieltag"), crate::inhalt::t("gl.vorb.kicker"), crate::inhalt::t("ui.main.wie_gehen_wir_das_naechste")),
         Page::Analyse => (crate::inhalt::t("bereich.spieltag"), crate::inhalt::t("menu.analyse.titel"), crate::inhalt::t("ui.main.was_lief_im_letzten_spiel")),
         Page::Zeitung => (crate::inhalt::t("ui.pages.medien"), crate::inhalt::t("md.pool.typ.zeitung"), crate::inhalt::t("ui.main.was_steht_in_der_zeitung")),
+        Page::Sozial => (crate::inhalt::t("ui.pages.medien"), crate::inhalt::t("ui.soc.seite"), crate::inhalt::t("ui.soc.unter")),
         Page::Fans => (crate::inhalt::t("ui.pages.medien"), crate::inhalt::t("menu.fans_und_stimmung.titel"), crate::inhalt::t("ui.main.was_denken_die_fans")),
         Page::Ranglisten => (crate::inhalt::t("ticker.kat.welt"), crate::inhalt::t("ux.abschnitt.rankings"), crate::inhalt::t("ui.main.wer_ist_der_beste")),
         Page::Awards => (crate::inhalt::t("ui.award.seite"), crate::inhalt::t("ui.preis.ballon_seite"), crate::inhalt::t("ui.award.unter")),
@@ -1139,6 +1144,21 @@ impl App {
         if ui.hit(b) { musik::weiter(); }
     }
 
+    /// The FL27 state for the phone's matchday page (the View owns the reader and the open decisions).
+    fn fl27_handy_status(&self) -> serde_json::Value {
+        let v = &self.v;
+        let ko = match &v.fl27_ko { Some(pages::KoOffen::Doc(d)) => serde_json::json!({"hg": d.hg, "ag": d.ag}), Some(pages::KoOffen::Hand(r)) => serde_json::json!({"hg": r.hg, "ag": r.ag}), None => serde_json::Value::Null };
+        serde_json::json!({
+            "leser": v.fl27.is_some(), "laeuft": v.fl27_laeuft, "status": v.fl27_status,
+            "live": v.fl27_live.map(|(h, a)| serde_json::json!([h, a])),
+            "holen": v.fl27.as_ref().is_some_and(|b| !b.live),
+            "ko": ko,
+            "abgebrochen": v.fl27_abgebrochen.as_ref().map(|d| serde_json::json!({"hg": d.hg, "ag": d.ag})),
+            "neustart_frage": v.fl27_neustart_frage, "uebernommen": if self.career.as_ref().is_some_and(|c| c.abs() == v.mv_tag) { v.fl27_uebernommen.clone() } else { None },
+            "log": v.fl27_log.iter().rev().take(3).collect::<Vec<_>>(),
+        })
+    }
+
     /// The phone's requests of this frame: pages and commands through the same functions as the PC (handy/ansicht.rs);
     /// "Tag weiter" and "Bis zum nächsten Ereignis" go through advance() and the fast run like the PC button.
     fn handy_bearbeiten(&mut self) {
@@ -1155,16 +1175,82 @@ impl App {
             let antwort = match (&b.auftrag, self.career.is_some() && matches!(self.screen, Screen::Game)) {
                 // crests and photos from the loaders CalcioM already has; DDS turned into PNG for the browser
                 (handy::Auftrag::Bild(art, id), _) => {
+                    // gallery pictures by index into the career's picture list (never a client path);
+                    // JPEGs are turned into PNG below like every other picture
+                    let galerie = if art == "galerie" {
+                        self.career.as_ref().and_then(|c| c.ingame_bilder.get(*id as usize)
+                            .map(|bild| std::fs::read(c.karriere_dir().join(&bild.datei)).unwrap_or_default()))
+                    } else { None };
                     let q = match art.as_str() { "verein" => self.ui.bilder.verein.get(id), _ => self.ui.bilder.spieler.get(id) }; // roh
-                    handy::Antwort::Png(q.and_then(|q| q.lesen()).map(|b| if b.starts_with(b"\x89PNG") { b } else { image::load_from_memory(&b).ok().map(|i| { let mut out = std::io::Cursor::new(vec![]); let _ = i.write_to(&mut out, image::ImageFormat::Png); out.into_inner() }).unwrap_or_default() }).unwrap_or_default())
+                    handy::Antwort::Png(galerie.or_else(|| q.and_then(|q| q.lesen())).map(|b| if b.starts_with(b"\x89PNG") { b } else { image::load_from_memory(&b).ok().map(|i| { let mut out = std::io::Cursor::new(vec![]); let _ = i.write_to(&mut out, image::ImageFormat::Png); out.into_inner() }).unwrap_or_default() }).unwrap_or_default())
+                }
+                // social-media photo upload (stage 3): stored under a fresh name in the
+                // career folder, never overwriting; the name goes back to the phone
+                (handy::Auftrag::SocialUpload(bytes, art), true) => {
+                    let c = self.career.as_ref().unwrap();
+                    let ordner = c.karriere_dir().join("social_uploads");
+                    let mut gespeichert = None;
+                    if std::fs::create_dir_all(&ordner).is_ok() {
+                        for _ in 0..16 {
+                            let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+                            let zufall = format!("{:016x}", (n as u64) ^ ((n >> 64) as u64) ^ (std::process::id() as u64) << 32);
+                            let name = format!("upload-{}-{zufall}.{art}", c.abs());
+                            let ziel = ordner.join(&name);
+                            use std::io::Write;
+                            if let Ok(mut f) = std::fs::OpenOptions::new().write(true).create_new(true).open(&ziel) {
+                                if f.write_all(bytes).is_ok() { gespeichert = Some(name); }
+                                break;
+                            }
+                        }
+                    }
+                    match gespeichert {
+                        Some(name) => handy::Antwort::Json(serde_json::json!({"ok": true, "foto": format!("social_uploads/{name}"), "meldung": crate::inhalt::t("ui.soc.upload.ok")})),
+                        None => handy::Antwort::Json(serde_json::json!({"ok": false, "fehler": crate::inhalt::t("ui.soc.upload.fehler_speichern")})),
+                    }
+                }
+                // an uploaded photo back to a paired phone, in its stored format;
+                // the name is a plain file name, never a path
+                (handy::Auftrag::SocialFoto(name), _) => {
+                    let sicher = !name.is_empty() && !name.contains("..")
+                        && name.chars().all(|x| x.is_ascii_alphanumeric() || matches!(x, '.' | '-' | '_'));
+                    let typ: &'static str = if name.ends_with(".png") { "image/png" } else if name.ends_with(".webp") { "image/webp" } else { "image/jpeg" }; // roh
+                    let bytes = if sicher {
+                        self.career.as_ref().and_then(|c| std::fs::read(c.karriere_dir().join("social_uploads").join(name)).ok()).unwrap_or_default()
+                    } else { vec![] };
+                    handy::Antwort::Bild(bytes, typ)
                 }
                 (_, false) => handy::Antwort::Json(serde_json::json!({"fehler": crate::inhalt::t("ui.handy.keine_karriere")})), // roh
-                (handy::Auftrag::Seite(n), true) => handy::Antwort::Json(handy::ansicht::seite(self.career.as_mut().unwrap(), n, stand)),
+                (handy::Auftrag::Seite(n), true) => {
+                    let mut a = handy::ansicht::seite(self.career.as_mut().unwrap(), n, stand);
+                    // the FL27 state lives in the View: reader, live score and decisions waiting for an answer
+                    a["kopf"]["fl27"] = self.fl27_handy_status();
+                    handy::Antwort::Json(a)
+                }
                 (handy::Auftrag::Befehl(v), true) => {
                     let was = v["befehl"].as_str().unwrap_or("").to_string(); // roh
                     let a = match was.as_str() {
                         "tag_weiter" => { let ok = self.advance(); serde_json::json!({"ok": ok, "meldung": ""}) } // roh
                         "bis_ereignis" => { self.fast = true; serde_json::json!({"ok": true, "meldung": crate::inhalt::t("ui.main.bis_zum_naechsten_termin")}) } // roh
+                        // matchday from the phone: start FL27 on the laptop, answer its open questions
+                        "fl27_starten" => match pages::fl27_starten(&mut self.v, self.career.as_mut().unwrap(), v["trotzdem"].as_bool().unwrap_or(false)) {
+                            Ok(m) => serde_json::json!({"ok": true, "meldung": m}),
+                            Err(e) => serde_json::json!({"ok": false, "meldung": e}),
+                        },
+                        "fl27_ko_antwort" => match self.v.fl27_ko.take() {
+                            Some(p) => { let wahl = [(true, false), (true, true), (false, false), (false, true)].get(v["wahl"].as_u64().unwrap_or(4) as usize).copied();
+                                self.v.fl27_ko_apply = Some((p, wahl)); serde_json::json!({"ok": true, "meldung": crate::inhalt::t("ui.pages.ergebnis_wird_gebucht")}) }
+                            None => serde_json::json!({"ok": false, "meldung": ""}),
+                        },
+                        "fl27_abgebrochen" => match self.v.fl27_abgebrochen.take() {
+                            Some(d) if v["werten"].as_bool().unwrap_or(false) => { pages::fl27_fertig(&mut self.v, self.career.as_ref().unwrap(), d); serde_json::json!({"ok": true, "meldung": crate::inhalt::t("ui.pages.ergebnis_wird_gebucht")}) }
+                            Some(_) => { self.v.fl27_status = crate::inhalt::t("ui.fl27.abgebrochen_verworfen").into(); serde_json::json!({"ok": true, "meldung": self.v.fl27_status.clone()}) }
+                            None => serde_json::json!({"ok": false, "meldung": ""}),
+                        },
+                        "fl27_ergebnis_holen" => match &self.v.fl27 {
+                            Some(b) => { b.jetzt_abschliessen(); self.v.fl27_live = None; serde_json::json!({"ok": true, "meldung": crate::inhalt::t("ui.pages.ergebnis_wird_gebucht")}) }
+                            None => serde_json::json!({"ok": false, "meldung": ""}),
+                        },
+                        "fl27_mitlesen_beenden" => { self.v.fl27 = None; serde_json::json!({"ok": true, "meldung": ""}) }
                         _ => handy::ansicht::befehl(self.career.as_mut().unwrap(), v),
                     };
                     self.handy_geaendert = Some(get_time());
@@ -1176,7 +1262,10 @@ impl App {
         }
         // the PC moved on by itself (day, match, a decision): the phone hears it through the state number
         if let (Some(h), Some(c)) = (self.handy.as_ref(), self.career.as_ref()) {
-            let fp = (c.world.day as u64) << 32 | (c.inbox.len() as u64) << 8 | (c.unread() as u64 & 0xff);
+            let mut fp = (c.world.day as u64) << 32 | (c.inbox.len() as u64) << 8 | (c.unread() as u64 & 0xff);
+            // FL27 status/live score/open decisions move the phone too (matchday page, live score)
+            let fl = format!("{}|{:?}|{}|{}|{:?}", self.v.fl27_status, self.v.fl27_live, self.v.fl27.is_some(), self.v.fl27_ko.is_some() || self.v.fl27_abgebrochen.is_some(), self.v.fl27_uebernommen);
+            for b in fl.bytes() { fp = fp.wrapping_mul(1099511628211) ^ b as u64; }
             if handy::fingerabdruck_neu(fp) { h.stand.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
         }
         // saved two minutes after the last phone command (mobile-ansicht.md 2.8)
@@ -1989,6 +2078,8 @@ impl App {
         let App { ui, v, career, .. } = self;
         let c = career.as_mut().unwrap();
         pages::fl27_und_db(v, c);
+        // the FL27 reader and booking its result run on every page (the phone starts matches too)
+        pages::fl27_tick(ui, v, c);
         v.hud_seen.clear();
         // accent from the own crest (Einstellungen: "Akzentfarbe aus dem Wappen"), else the shirt colour, else the default blue
         let akzent = if c.akzent_wappen {
@@ -2781,7 +2872,7 @@ async fn main() {
         if std::env::var("CALCIOM_SAISONENDE").is_ok() { let c = app.career.as_mut().unwrap(); c.world.day = crate::date::SEASON_DAYS - 1; let _ = c.end_day(); }
         if std::env::var("CALCIOM_BIS_SPIELTAG").is_ok() { let c = app.career.as_mut().unwrap(); for _ in 0..14 { if c.today_match().is_some() { break; } let _ = c.end_day(); } }
         app.career.as_mut().unwrap().rueckblick.oeffnen = false;
-        let p = match pg.as_str() { "rueckblick" => Page::Saisonrueckblick, "zustaendig" => Page::Zustaendig, "kit" => Page::Kits, "posteingang" => Page::Posteingang, "kalender" => Page::Kalender, "awards" => Page::Awards, "privat" => Page::Privat, "uefa" => Page::Uefa, "spielplan" => Page::Spielplan, "trainerbaum" => Page::TrainerBaum, "vereinsstatistik" => Page::Vereinsstatistik, "kadermeldung" => Page::Kadermeldung, "thebest" => Page::TheBest, "ligapreise" => Page::LigaPreise, "kader" => Page::Kader, "aufstellung" => Page::Aufstellung, "training" => Page::Training, "medizin" => Page::Medizin, "praesidium" => Page::Praesidium, "finanzen" => Page::Finanzen, "trainer" => Page::Trainer, "transfermarkt" => Page::Transfermarkt, "verhandlungen" => Page::Verhandlungen, "scouting" => Page::Scouting, "akademie" => Page::Akademie, "tabellen" => Page::Tabellen, "presse" => Page::Presse, "spieltag" => Page::Spieltag, "kabine" => Page::Kabine, "optionen" => Page::Optionen, "ziele" => Page::Ziele, "manager" => Page::Manager, "stadion" => Page::Stadion, "personalmarkt" => Page::Personalmarkt, "geschichte" => Page::Geschichte, "tagebuch" => Page::Tagebuch, "klima" => Page::Klima, "marken" => Page::Marken, "kaderplanung" => Page::Kaderplanung, "vergleich" => Page::Vergleich, "vorbereitung" => Page::Vorbereitung, "analyse" => Page::Analyse, "zeitung" => Page::Zeitung, "fans" => Page::Fans, "ranglisten" => Page::Ranglisten, "vereine" => Page::Vereine, "vereinswelt" => Page::Vereinswelt, "portal" => Page::Portal, "handbuch" => Page::Handbuch, "regeln" => Page::Regeln, "profi" => Page::Profi, "spielerprofil" => Page::Spielerprofil, "zentrale" => Page::Zentrale, "kooperationen" => Page::Kooperationen, "zweite" => Page::ZweiteMannschaft, "jugendnetz" => Page::Jugendnetz, "merkliste" => Page::Merkliste, "trainerteam" => Page::Trainerteam, "nationalteams" => Page::Nationalteams, "ntwettbewerbe" => Page::NtWettbewerbe, "u21" => Page::U21Teams, "u21wettbewerbe" => Page::U21Wettbewerbe, "spiele" => Page::Spiele, "bilanz" => Page::Bilanz, "zusagen" => Page::Zusagen, "galerie" => Page::Galerie, _ => Page::Zentrale };
+        let p = match pg.as_str() { "rueckblick" => Page::Saisonrueckblick, "zustaendig" => Page::Zustaendig, "kit" => Page::Kits, "posteingang" => Page::Posteingang, "kalender" => Page::Kalender, "awards" => Page::Awards, "privat" => Page::Privat, "uefa" => Page::Uefa, "spielplan" => Page::Spielplan, "trainerbaum" => Page::TrainerBaum, "vereinsstatistik" => Page::Vereinsstatistik, "kadermeldung" => Page::Kadermeldung, "thebest" => Page::TheBest, "ligapreise" => Page::LigaPreise, "kader" => Page::Kader, "aufstellung" => Page::Aufstellung, "training" => Page::Training, "medizin" => Page::Medizin, "praesidium" => Page::Praesidium, "finanzen" => Page::Finanzen, "trainer" => Page::Trainer, "transfermarkt" => Page::Transfermarkt, "verhandlungen" => Page::Verhandlungen, "scouting" => Page::Scouting, "akademie" => Page::Akademie, "tabellen" => Page::Tabellen, "presse" => Page::Presse, "spieltag" => Page::Spieltag, "kabine" => Page::Kabine, "optionen" => Page::Optionen, "ziele" => Page::Ziele, "manager" => Page::Manager, "stadion" => Page::Stadion, "personalmarkt" => Page::Personalmarkt, "geschichte" => Page::Geschichte, "tagebuch" => Page::Tagebuch, "klima" => Page::Klima, "marken" => Page::Marken, "kaderplanung" => Page::Kaderplanung, "vergleich" => Page::Vergleich, "vorbereitung" => Page::Vorbereitung, "analyse" => Page::Analyse, "zeitung" => Page::Zeitung, "fans" => Page::Fans, "ranglisten" => Page::Ranglisten, "vereine" => Page::Vereine, "vereinswelt" => Page::Vereinswelt, "portal" => Page::Portal, "handbuch" => Page::Handbuch, "regeln" => Page::Regeln, "profi" => Page::Profi, "spielerprofil" => Page::Spielerprofil, "zentrale" => Page::Zentrale, "kooperationen" => Page::Kooperationen, "zweite" => Page::ZweiteMannschaft, "jugendnetz" => Page::Jugendnetz, "merkliste" => Page::Merkliste, "trainerteam" => Page::Trainerteam, "nationalteams" => Page::Nationalteams, "ntwettbewerbe" => Page::NtWettbewerbe, "u21" => Page::U21Teams, "u21wettbewerbe" => Page::U21Wettbewerbe, "spiele" => Page::Spiele, "bilanz" => Page::Bilanz, "zusagen" => Page::Zusagen, "galerie" => Page::Galerie, "sozial" => Page::Sozial, _ => Page::Zentrale };
         app.v.go(p);
         // CALCIOM_ZUSAGEN=1: a few promises for the page "My promises"
         if std::env::var_os("CALCIOM_ZUSAGEN").is_some() {

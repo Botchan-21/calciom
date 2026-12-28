@@ -115,6 +115,7 @@ impl Career {
     }
     fn zugang_kader_geld(&self, p: usize, nach: usize, fee: f64, leihe: bool) -> Option<&'static str> {
         if nach == self.own { return None; }
+        if !leihe && fee > 0.0 && self.ffp_ki_sperre(nach).is_some() { return Some("ffp_embargo"); } // roh
         let pl = &self.world.players[p];
         if self.profis(nach) >= f("kader.max") as usize { return Some("kader_max"); } // roh
         let g = gruppe(&pl.pos);

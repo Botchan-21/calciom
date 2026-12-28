@@ -40,6 +40,7 @@ mod praesidium;
 mod presse;
 mod privat;
 mod scouting;
+mod social;
 mod skilltree;
 mod spielerkarte;
 mod spielerprofil;
@@ -92,6 +93,7 @@ use praesidium::*;
 pub use presse::*;
 use privat::*;
 use scouting::*;
+use social::*;
 use skilltree::*;
 pub use spielerkarte::*;
 pub use details::details_modal;
@@ -147,6 +149,7 @@ fn seite_zeichnen(ui: &mut Ui, v: &mut View, c: &mut Career) {
         Page::Akademie => akademie(ui, v, c),
         Page::Tabellen => tabellen(ui, v, c),
         Page::Presse => presse(ui, v, c),
+        Page::Sozial => sozial_seite(ui, v, c),
         Page::Spieltag => spieltag(ui, v, c),
         Page::Optionen => optionen(ui, v, c),
         Page::Ziele => ziele(ui, v, c),
@@ -309,7 +312,7 @@ mod scroll_t {
             assert!(!crate::inhalt::t(name).is_empty() && hs.len() <= 5, "{name}");
             for h in hs.iter() { assert!(!crate::inhalt::t(h.0).is_empty(), "{}", h.0); for (p, l) in h.1 { assert!(!crate::inhalt::t(l).is_empty() && !gesehen.contains(p), "{l}"); gesehen.push(*p); } }
         }
-        assert_eq!(gesehen.len(), 64);
+        assert_eq!(gesehen.len(), 65);
     }
     /// Fabian 24.11.: the competition colours of the theme: Premier League purple, Europa League orange, FA Cup red,
     /// Champions League navy, Bundesliga red.

@@ -491,7 +491,7 @@ impl Career {
     fn erwartung(rolle: u8) -> f32 { f("entwicklung", &format!("moral.erwartet.{}", ROLLEN[rolle.min(6) as usize])) }
     pub fn monate_rest(&self, p: usize) -> f32 {
         let pl = &self.world.players[p];
-        (pl.contract_end as f32 - self.world.season as f32) * 12.0 + (crate::date::SEASON_DAYS - self.world.day) as f32 / 30.4
+        (pl.contract_end as f32 - self.world.season as f32) * 12.0 + crate::date::SEASON_DAYS.saturating_sub(self.world.day) as f32 / 30.4
     }
     pub fn vereins_ppg(&self) -> Option<f32> {
         let table = self.world.table(self.league());
@@ -1042,6 +1042,9 @@ impl Career {
     pub fn wahl(&mut self, art: &str, bezug: &[usize], key: &str) -> String {
         let (kind, sub) = art.split_once(':').unwrap_or((art, ""));
         match kind {
+            "ffp" => return self.ffp_vergleich_antwort(key),
+            // social-media incident (social.rs stage 3): sub is "<art>:<id>"
+            "sozial" => return self.social_wahl(sub, key),
             "koop" => return self.koop_antwort(sub.parse().unwrap_or(0), key, None),
             "koopoben" => return self.koop_oben_antwort(sub.parse().unwrap_or(self.own), key),
             "leihgabe" => return self.leihgabe_antwort(sub, bezug, key),

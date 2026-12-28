@@ -60,12 +60,30 @@ impl World {
     /// How much more or less often each of ARTEN brings a goal with these takers (1 average).
     fn standard_guete(&self, club: usize, elf: &[usize], gegner: &[usize]) -> [f32; 4] {
         let staerke = gegner.iter().map(|&p| self.players[p].ovr).sum::<f32>() / gegner.len().max(1) as f32;
+        // the coach's routines (phone, Club > Set Pieces & Templates); 0 mixed changes nothing
+        let routinen = self.standards_eigen.filter(|x| x.0 == club).map(|x| x.2).unwrap_or([0, 0]);
+        let kopf = |elf: &[usize]| { let mut v: Vec<f32> = elf.iter().map(|&p| &self.players[p]).filter(|p| p.attrs.len() == 25).map(|p| p.attrs[7]).collect();
+            v.sort_by(|a, b| b.total_cmp(a)); v.iter().take(3).sum::<f32>() / v.len().min(3).max(1) as f32 };
         ARTEN.map(|(id, art)| {
             // without abilities (the built-in world) every taker is an average one
             let Some(p) = self.standard_schuetze(club, elf, art).filter(|&p| self.players[p].attrs.len() == 25) else { return 1.0 };
             if art == 0 { return self.elfmeter_quote(p, gegner) / z("elfmeter.quote"); }
             let (k, gegen) = if id == ARTEN[1].0 { (id, self.tw_wert(gegner)) } else { (ARTEN[2].0, staerke) };
-            (1.0 + z(&format!("{k}.je_10")) * (self.schuetzen_wert(p, art) - gegen - z(&format!("{k}.versatz"))) / 10.0).clamp(z("grenzen.von"), z("grenzen.bis"))
+            let basis = 1.0 + z(&format!("{k}.je_10")) * (self.schuetzen_wert(p, art) - gegen - z(&format!("{k}.versatz"))) / 10.0;
+            // corners follow the corner routine; direct free kicks and free kicks into
+            // the box (fs_flanke) trade off under the free-kick routine
+            let routine = match (id, routinen[0], routinen[1]) {
+                ("ecke", 1 | 2, _) => 1.0 + z("routine.je_kopf") * (kopf(elf) - staerke) / 10.0,
+                ("ecke", 3, _) => 1.0 + z("routine.je_kurz") * (self.schuetzen_wert(p, art) - staerke) / 10.0,
+                ("fs_flanke", _, 1) => z("routine.direkt_flanke"),
+                ("fs_flanke", _, 2) => z("routine.flanke"),
+                ("fs_flanke", _, 3) => z("routine.kurz"),
+                ("freistoss", _, 1) => z("routine.direkt"),
+                ("freistoss", _, 2) => z("routine.flanke_direkt"),
+                ("freistoss", _, 3) => z("routine.kurz"),
+                _ => 1.0,
+            };
+            (basis * routine).clamp(z("grenzen.von"), z("grenzen.bis"))
         })
     }
     /// The takers' factor on a side's expected goals.
@@ -140,7 +158,7 @@ impl World {
 }
 impl crate::game::Career {
     /// The coach's takers for the match simulation.
-    pub fn standards_setzen(&mut self) { self.world.standards_eigen = Some((self.own, [self.std.elfer, self.std.freistoss, self.std.ecken])); }
+    pub fn standards_setzen(&mut self) { self.world.standards_eigen = Some((self.own, [self.std.elfer, self.std.freistoss, self.std.ecken], self.std.routinen)); }
 }
 
 #[cfg(test)]

@@ -355,6 +355,107 @@ fn teamgespraech_karte(ui: &mut Ui, v: &mut View, c: &mut Career, r: Rect, opp: 
     }
 }
 
+/// The match page's state for today's match, created when missing (the phone starts FL27 without the page open).
+pub fn mv_sichern(v: &mut View, c: &Career) -> bool {
+    let Some(fi) = c.today_match() else { return false };
+    if v.mv.as_ref().is_none_or(|m| m.phase != 0) || v.mv_tag != c.abs() {
+        let f = c.fixture(fi);
+        v.mv_tag = c.abs();
+        v.mv = Some(MatchView { res: MatchResult { h: f.h, a: f.a, ..Default::default() }, minute: 0.0, speed: 1.0, phase: 0, ended_at: 0.0, manual: None, manual_open: true, halbzeit: 0, wirkung: vec![], nach_gesagt: false, angesprochen: vec![], vorlauf: 3, eingriff: Default::default(), vor_pause: 1.0, duell: vec![], parallel: vec![], szene: None, gezeigt: vec![], offen: None });
+    } else if let Some(mv) = v.mv.as_mut() { mv.manual_open = true; mv.vorlauf = 3; }
+    true
+}
+
+/// Start today's match in FL27 (the desktop button and the phone's command share this): writes the career into the
+/// game, launches FL27 and starts the reader. `trotzdem`: start although FL27 lacks new or moved players.
+pub fn fl27_starten(v: &mut View, c: &mut Career, trotzdem: bool) -> Result<String, String> {
+    if c.today_match().is_none() { return Err(crate::inhalt::t("ui.handy.kein_spiel").into()); }
+    if v.fl27.is_some() { return Err(crate::inhalt::t("ui.pages.warte_auf_fl27").into()); }
+    if !c.fl27_erlaubt { return Err(crate::inhalt::t("ui.pages.der_spielstart_aus_pes_m").into()); }
+    if !c.fl27_bestaetigt { return Err(crate::inhalt::t("ui.pages.die_karriere_wird_in_den").into()); }
+    mv_sichern(v, c);
+    v.fl27_uebernommen = None;
+    c.fl27_trotzdem = trotzdem;
+    c.fl27_neustart = false;
+    let mut st = Fl27Start { c: &mut *c, assets: fl27_assets(), log: vec![] };
+    let r = crate::fl27::match_starten(&mut st);
+    v.fl27_log = st.log;
+    c.fl27_trotzdem = false;
+    v.fl27_neustart_frage = r.is_err() && c.fl27_neustart;
+    match r {
+        Ok(()) => {
+            if let Some(w) = c.stadion_warnung() { v.fl27_log.push(w.clone()); v.toast(&w, false); }
+            let tf = c.fl27_team_fn();
+            v.fl27 = Some(crate::fl27::beobachten(tf, c.fl27_offen, c.feature("live_mitlesen"), c.match_ids()));
+            v.fl27_live = None;
+            v.fl27_status = crate::inhalt::t("ui.pages.warte_auf_fl27").into();
+            v.fl27_t0 = get_time() as f32;
+            Ok(v.fl27_status.clone())
+        }
+        Err(e) => { v.fl27_log.push(e.clone()); Err(e) }
+    }
+}
+
+/// A finished FL27 match: a level knock-out waits for the answer (desktop or phone), else it is booked at once.
+pub fn fl27_fertig(v: &mut View, c: &Career, d: Box<crate::fl27::SpielDoc>) {
+    if c.fl27_ko_offen(&d) { v.fl27_ko = Some(KoOffen::Doc(d)); v.fl27 = None; }
+    else { v.fl27_ko_apply = Some((KoOffen::Doc(d), None)); }
+}
+
+/// Every frame, whatever page is open (the phone drives the matchday too): the FL27 reader's messages, the
+/// knock-out/abandoned decisions waiting in the View, and booking a decided result into the career.
+pub fn fl27_tick(ui: &mut Ui, v: &mut View, c: &mut Career) {
+    if v.fl27.is_none() { v.fl27_steuerung = None; v.fl27_suche = None; }
+    if let Some(r) = v.fl27_suche.as_ref().and_then(|s| s.antwort()) { match r { Ok(t) => v.toast(&t, true), Err(e) => v.toast(&e, false) } }
+    // the other grounds run beside our match in FL27: drawn now, booked with our result or at the day's end
+    if v.fl27_ansicht.is_some() && v.fl27_ko.is_none() && c.feature("parallel") { c.parallel_ziehen(); } // roh
+    // §5.9: FL27 must be running within 240 s
+    if v.fl27.is_some() && v.fl27_status == crate::inhalt::t("fl.nicht") && get_time() as f32 - v.fl27_t0 > 240.0 { v.fl27_status = crate::inhalt::t("ui.pages.fl27_ist_nach_240_s").into(); } // roh
+    let (mut fertig, mut ende, mut wechsel, mut modul) = (None, false, None, None);
+    if let Some(b) = &v.fl27 {
+        while let Ok(m) = b.rx.try_recv() {
+            match m {
+                crate::fl27::Meldung::Status(t) => v.fl27_status = t,
+                crate::fl27::Meldung::Live(h, a) => v.fl27_live = Some((h, a)),
+                crate::fl27::Meldung::Ansicht(m, e) => {
+                    if let Some(mv) = &v.mv { crate::livetaktik::nach_ansicht(c, mv.res.h, mv.res.a, &m, &e, &mut v.fl27_steuerung); crate::verletzungssuche::nach_ansicht(c, mv.res.h, mv.res.a, &m, &mut v.fl27_suche); }
+                    v.fl27_ansicht = Some(*m); v.fl27_extra = *e;
+                }
+                crate::fl27::Meldung::Fertig(d) => { fertig = Some(d); v.fl27_abgebrochen = None; v.fl27_live = None; ende = true; }
+                crate::fl27::Meldung::Abgebrochen(d, _) => { v.fl27_abgebrochen = Some(d); v.fl27_live = None; ui.play(crate::id("angebot")); ende = true; }
+                crate::fl27::Meldung::Modul(h, a) => modul = Some((h as u8, a as u8)),
+                crate::fl27::Meldung::Wechsel(r) => wechsel = Some(r),
+            }
+        }
+    }
+    if let Some(m) = modul { if let Some(mv) = v.mv.as_mut() { mv.manual = Some(m); } v.toast(&crate::tf!("ui.fl27.endstand_modul", m.0, m.1), true); }
+    let verweigert = crate::fl27::verweigert_melden();
+    if let Some(r) = wechsel { match r { Ok(()) => v.toast(crate::inhalt::t("ui.lw.angemeldet"), true), Err(e) => v.toast(&e, false) } }
+    else if verweigert { v.toast(crate::inhalt::t("ui.fl27.zugriff_windows"), false); }
+    if ende { if let Some(e) = c.vorgaben_nach_spiel() { v.toast(&e, false); } }
+    if let Some(d) = fertig { fl27_fertig(v, c, d); if v.fl27_ko.is_some() { ui.play(crate::id("angebot")); } }
+    if let Some((p, vorgabe)) = v.fl27_ko_apply.take() {
+        let aus_fl27 = matches!(p, KoOffen::Doc(_));
+        let wo = c.today_match().map(|t| t.0);
+        let (parallel, r) = c.eigenes_buchen(p, vorgabe);
+        if !parallel.is_empty() { if let Some(mv) = v.mv.as_mut() { mv.parallel = parallel; } }
+        match r {
+            Ok(t) => {
+                v.toast(&t, true);
+                if let Some(e) = c.vorgaben_nach_spiel() { v.toast(&e, false); }
+                if let Some(r) = &c.last_result { v.fl27_uebernommen = Some(format!("{} {}:{} {}", c.world.clubs[r.h].name, r.hg, r.ag, c.world.clubs[r.a].name)); }
+                // optional: end FL27 30 s after the final whistle, the protocol is saved by now
+                if aus_fl27 && c.fl27_auto_ende && !c.direktstart { v.fl27_auto_t = Some(get_time() as f32 + 30.0); }
+                if let (true, Some(wo)) = (aus_fl27, wo) { crate::tv::abpfiff(c, wo); }
+                if let Some(mv) = v.mv.as_mut() { mv.res = c.last_result.clone().unwrap_or_default(); mv.abpfiff(); mv.minute = 90.0; }
+                v.fl27 = None;
+                ui.play(crate::id("tagesabschluss"));
+            }
+            Err(e) => v.fl27_status = e,
+        }
+    }
+}
+
 /// "Undo the match" while Undo leads to right before it; true: clicked and done.
 fn undo_knopf(ui: &mut Ui, v: &mut View, c: &mut Career, r: Rect) -> bool {
     if !c.undo_vor_spiel() || !ui.button(r, crate::inhalt::t("undo.spiel"), false) { return false; }
@@ -484,17 +585,13 @@ pub(super) fn spieltag(ui: &mut Ui, v: &mut View, c: &mut Career) {
                 let trotzdem = v.fl27_neustart_frage && ui.button(Rect::new(r2.x + 14.0, y + 52.0, 300.0, 34.0), crate::inhalt::t("ui.live.trotzdem_starten"), false);
                 if v.fl27_neustart_frage { ui.paragraph(crate::inhalt::t("ui.live.trotzdem_hinweis"), r2.x + 330.0, y + 52.0, 14.0, r2.w - 344.0, Theme::achtung()); }
                 if ui.button_gold(Rect::new(r2.x + 14.0, y, r2.w - 28.0, 44.0), crate::inhalt::t("ui.pages.match_in_fl27_starten")) || trotzdem {
-                    c.fl27_trotzdem = trotzdem;
-                    c.fl27_neustart = false;
-                    let mut st = Fl27Start { c: &mut *c, assets: fl27_assets(), log: vec![] };
-                    let r = crate::fl27::match_starten(&mut st);
-                    v.fl27_log = st.log;
-                    c.fl27_trotzdem = false;
-                    v.fl27_neustart_frage = r.is_err() && c.fl27_neustart;
-                    match r {
-                        Ok(()) => { if let Some(w) = c.stadion_warnung() { v.fl27_log.push(w.clone()); v.toast(&w, false); } let tf = c.fl27_team_fn(); v.fl27 = Some(crate::fl27::beobachten(tf, c.fl27_offen, c.feature("live_mitlesen"), c.match_ids())); v.fl27_live = None; v.fl27_status = crate::inhalt::t("ui.pages.warte_auf_fl27").into(); v.fl27_t0 = get_time() as f32; ui.play(crate::id("bestaetigt")); }
-                        Err(e) => { v.fl27_log.push(e.clone()); v.toast(&e, false); ui.play(crate::id("fehler")); }
+                    // mv is taken out of the View here; fl27_starten would create its own, so put this one back first
+                    v.mv = Some(std::mem::replace(&mut mv, MatchView { res: MatchResult { h, a, ..Default::default() }, minute: 0.0, speed: 1.0, phase: 0, ended_at: 0.0, manual: None, manual_open: true, halbzeit: 0, wirkung: vec![], nach_gesagt: false, angesprochen: vec![], vorlauf: 3, eingriff: Default::default(), vor_pause: 1.0, duell: vec![], parallel: vec![], szene: None, gezeigt: vec![], offen: None }));
+                    match fl27_starten(v, c, trotzdem) {
+                        Ok(_) => ui.play(crate::id("bestaetigt")),
+                        Err(e) => { v.toast(&e, false); ui.play(crate::id("fehler")); }
                     }
+                    return;
                 }
                 y += if v.fl27_neustart_frage { 104.0 } else { 52.0 };
                 // match length, weather and difficulty as dropdowns in one row (Fabian 26.11.), only the direct start sets them
@@ -559,29 +656,6 @@ pub(super) fn spieltag(ui: &mut Ui, v: &mut View, c: &mut Career) {
                 }
             }
             if v.fl27.is_none() && v.fl27_laeuft && v.fl27_ende.is_none() && c.fl27_bestaetigt && ui.button(Rect::new(r2.x + r2.w - 174.0, r2.y + 8.0, 160.0, 28.0), crate::inhalt::t("ui.main.fl27_beenden"), false) { fl27_beenden_klick(v); }
-            // reader messages
-            let (mut fertig, mut ende, mut wechsel, mut modul) = (None, false, None, None);
-            if v.fl27.is_none() { v.fl27_steuerung = None; v.fl27_suche = None; }
-            if let Some(r) = v.fl27_suche.as_ref().and_then(|s| s.antwort()) { match r { Ok(t) => v.toast(&t, true), Err(e) => v.toast(&e, false) } }
-            if let Some(b) = &v.fl27 {
-                while let Ok(m) = b.rx.try_recv() {
-                    match m {
-                        crate::fl27::Meldung::Status(t) => v.fl27_status = t,
-                        crate::fl27::Meldung::Live(h, a) => v.fl27_live = Some((h, a)),
-                        crate::fl27::Meldung::Ansicht(m, e) => { crate::livetaktik::nach_ansicht(c, h, a, &m, &e, &mut v.fl27_steuerung); crate::verletzungssuche::nach_ansicht(c, h, a, &m, &mut v.fl27_suche); v.fl27_ansicht = Some(*m); v.fl27_extra = *e; }
-                        crate::fl27::Meldung::Fertig(d) => { fertig = Some(d); v.fl27_abgebrochen = None; v.fl27_live = None; ende = true; }
-                        crate::fl27::Meldung::Abgebrochen(d, _) => { v.fl27_abgebrochen = Some(d); v.fl27_live = None; ui.play(crate::id("angebot")); ende = true; }
-                        crate::fl27::Meldung::Modul(h, a) => modul = Some((h as u8, a as u8)),
-                        crate::fl27::Meldung::Wechsel(r) => wechsel = Some(r),
-                    }
-                }
-            }
-            // the score of the module inside FL27: into the entry by hand, the person books it
-            if let Some(m) = modul { mv.manual = Some(m); v.toast(&crate::tf!("ui.fl27.endstand_modul", m.0, m.1), true); }
-            let verweigert = crate::fl27::verweigert_melden();
-            if let Some(r) = wechsel { match r { Ok(()) => v.toast(crate::inhalt::t("ui.lw.angemeldet"), true), Err(e) => v.toast(&e, false) } }
-            else if verweigert { v.toast(crate::inhalt::t("ui.fl27.zugriff_windows"), false); }
-            if ende { if let Some(e) = c.vorgaben_nach_spiel() { v.toast(&e, false); } }
             // FL27 closed mid-match (Discord 26.11.): the last figures only count when the person says so
             if let Some(d) = &v.fl27_abgebrochen {
                 let q = Rect::new(r2.x + 10.0, r2.y + 196.0, r2.w - 20.0, 210.0);
@@ -589,10 +663,9 @@ pub(super) fn spieltag(ui: &mut Ui, v: &mut View, c: &mut Career) {
                 ui.title(crate::inhalt::t("ui.fl27.abgebrochen_titel"), q.x + 14.0, q.y + 30.0, 22.0, Theme::text());
                 ui.paragraph(&crate::tf!("ui.fl27.abgebrochen_text", c.world.clubs[h].name, d.hg, d.ag, c.world.clubs[a].name), q.x + 14.0, q.y + 50.0, 15.0, q.w - 28.0, Theme::text2());
                 let bw = (q.w - 38.0) / 2.0;
-                if ui.button(Rect::new(q.x + 14.0, q.y + q.h - 50.0, bw, 38.0), crate::inhalt::t("ui.fl27.abgebrochen_werten"), false) { fertig = v.fl27_abgebrochen.take(); }
+                if ui.button(Rect::new(q.x + 14.0, q.y + q.h - 50.0, bw, 38.0), crate::inhalt::t("ui.fl27.abgebrochen_werten"), false) { if let Some(d) = v.fl27_abgebrochen.take() { fl27_fertig(v, c, d); } }
                 else if ui.button(Rect::new(q.x + 24.0 + bw, q.y + q.h - 50.0, bw, 38.0), crate::inhalt::t("ui.fl27.abgebrochen_verwerfen"), true) { v.fl27_abgebrochen = None; v.fl27_ansicht = None; v.fl27_status = crate::inhalt::t("ui.fl27.abgebrochen_verworfen").into(); }
             }
-            if let Some(d) = fertig { if c.fl27_ko_offen(&d) { v.fl27_ko = Some(KoOffen::Doc(d)); v.fl27 = None; ui.play(crate::id("angebot")); } else { v.fl27_ko_apply = Some((KoOffen::Doc(d), None)); } }
             // a level knock-out match from FL27: who won after extra time or on penalties? (no answer = CalcioM decides)
             if v.fl27_ko.is_some() {
                 let q = Rect::new(r2.x + 10.0, r2.y + 196.0, r2.w - 20.0, 250.0);
@@ -607,30 +680,6 @@ pub(super) fn spieltag(ui: &mut Ui, v: &mut View, c: &mut Career) {
                     let r = Rect::new(q.x + 14.0 + (k % 2) as f32 * (bw + 10.0), q.y + 72.0 + (k / 2) as f32 * 46.0, if k == 4 { q.w - 28.0 } else { bw }, 38.0);
                     let label = ui.fit(label, 16.0, r.w - 16.0);
                     if ui.button(r, &label, k < 4) { let p = v.fl27_ko.take().unwrap(); v.fl27_ko_apply = Some((p, *val)); }
-                }
-            }
-            if let Some((p, vorgabe)) = v.fl27_ko_apply.take() {
-                let aus_fl27 = matches!(p, KoOffen::Doc(_));
-                let wo = c.today_match().map(|t| t.0);
-                let (parallel, r) = c.eigenes_buchen(p, vorgabe);
-                if !parallel.is_empty() { mv.parallel = parallel; }
-                match r {
-                    Ok(t) => {
-                        v.toast(&t, true);
-                        if let Some(e) = c.vorgaben_nach_spiel() { v.toast(&e, false); }
-                        if let Some(r) = &c.last_result { v.fl27_uebernommen = Some(format!("{} {}:{} {}", c.world.clubs[r.h].name, r.hg, r.ag, c.world.clubs[r.a].name)); }
-                        // optional: end FL27 30 s after the final whistle, the protocol is saved by now
-                        if aus_fl27 && c.fl27_auto_ende && !c.direktstart { v.fl27_auto_t = Some(get_time() as f32 + 30.0); }
-                        if let (true, Some(wo)) = (aus_fl27, wo) { crate::tv::abpfiff(c, wo); }
-                        mv.res = c.last_result.clone().unwrap_or_default();
-                        mv.abpfiff();
-                        mv.minute = 90.0;
-                        v.fl27 = None;
-                        ui.play(crate::id("tagesabschluss"));
-                        v.mv = Some(mv);
-                        return;
-                    }
-                    Err(e) => v.fl27_status = e,
                 }
             }
             ui.text_semi(crate::inhalt::t("ui.pages.ohne_mitlesen_ergebnis_von_hand"), r2.x + 14.0, r2.y + r2.h - 104.0, 15.0, Theme::text2());

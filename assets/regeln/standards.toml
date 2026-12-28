@@ -30,3 +30,15 @@ versatz = -4.5            # the five best and those after them
 # kicks have none, corners and free kicks into the box always the taker.
 [vorlage]
 offen = 0.755
+
+# Routines chosen on the phone (Club > Set Pieces & Templates), 0 = mixed (no change).
+# Corners near/far post lean on the best headers in the eleven against the other side's
+# strength, a short corner on the taker; free kicks direct/cross trade the two kinds off.
+[routine]
+je_kopf = 0.10        # corner factor per 10 points the best headers beat the other side
+je_kurz = 0.05        # short corner factor per 10 points the taker beats the other side
+direkt = 1.15         # free kicks taken direct: direct ones up, crosses down
+direkt_flanke = 0.85
+flanke = 1.15         # free kicks crossed: crosses up, direct ones down
+flanke_direkt = 0.85
+kurz = 0.92           # short free kick: kept, but rarely a chance by itself

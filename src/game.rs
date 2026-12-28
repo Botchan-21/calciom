@@ -452,6 +452,9 @@ pub struct Career {
     /// The club names whose news concern us (nachricht_relevant), per season, club and cup count.
     #[serde(skip)]
     pub rel_cache: ((u32, usize, usize), Vec<String>),
+    /// Batch 4 club & career state (verein4.rs): snapshots, documentary, takeover, tickets.
+    #[serde(default)]
+    pub v4: crate::verein4::Verein4,
     /// The board's three people, the club they belong to, and this season's side goals (praesidium.rs).
     #[serde(default)]
     pub praesidium: Vec<crate::praesidium::Person>,
@@ -801,6 +804,9 @@ pub struct Career {
     /// Own players off the league list (kaderliste.rs).
     #[serde(default)]
     pub liga_nicht: std::collections::BTreeSet<usize>,
+    /// Fair-play accounts of the AI clubs by club number (ffp.rs).
+    #[serde(default)]
+    pub ffp_ki: Vec<crate::ffp::Ffp>,
     /// Milestones reached (id, abs day), own titles already celebrated, reward moments waiting to be shown.
     #[serde(default)]
     pub meilensteine: Vec<(String, u32)>,
@@ -965,6 +971,9 @@ pub struct Career {
     /// The manager's Skill Tree (Coaching Points, skilltree.rs).
     #[serde(default)]
     pub mst: crate::skilltree::Baum,
+    /// Social Media feed (social.rs); old saves start empty and seed on use.
+    #[serde(default)]
+    pub social: crate::social::Social,
 }
 
 /// Where an own match takes place: a league (index) or a cup/European competition (index into World::cups).
@@ -1053,16 +1062,16 @@ impl Career {
             spieler_details: Default::default(), own, coach: coach.to_string(), save_name, formation: 0, frei: vec![], xi: vec![], bank: vec![],
             tactic: Tactic { angriff: 0, aufbau: 0, breite: 0, abwehr: 0, pressing: 0, linie: 5, kompakt: 5, haltung: 1, stellung: 0, kontrolle: 0 },
             t9: Default::default(), formation_ball: None, formation_gegen: None, frei_ball: vec![], frei_gegen: vec![], anweisungen: [0; 4], raten: vec![], boni: vec![],
-            plan: [3, 3, 2, 3, 4, 0, 0], co_lineup: false, co_training: false, co_press: false, zst: Default::default(), belastungsplan: Default::default(), erlaubnis: None, erlaubnis_ab: 0, wissen_info: Default::default(), auftraege: vec![], auftrag_id: 0, analyst_liste: vec![], probetrainings: vec![], aufstellung_kriterien: 1, vorfall_zuletzt: Default::default(), autosave: 0, aus: vec![], werte_standard: 2, transferrekorde: Default::default(), vorab: None, vorab_pokal: None, sandbox: vec![], sandbox_aktiv: None, schule: Default::default(), sichtung_saison: 0, jugend_tor: false, trainees_ab: 0, plan_b: Default::default(), duelle: vec![], msg_id: 0, praesidium: vec![], praesidium_verein: 0, nebenziele: vec![], rel_cache: Default::default(), anbahnung: vec![], dl_stunde: 0, rivalen: vec![], rekordhalter: None, rekord_gemeldet: vec![], sd_einwaende: vec![], hz_wirkung: 0.0, wochenplan: Default::default(), tr_gewinn: vec![], tr_verletzt: 0,
+            plan: [3, 3, 2, 3, 4, 0, 0], co_lineup: false, co_training: false, co_press: false, zst: Default::default(), belastungsplan: Default::default(), erlaubnis: None, erlaubnis_ab: 0, wissen_info: Default::default(), auftraege: vec![], auftrag_id: 0, analyst_liste: vec![], probetrainings: vec![], aufstellung_kriterien: 1, vorfall_zuletzt: Default::default(), autosave: 0, aus: vec![], werte_standard: 2, transferrekorde: Default::default(), vorab: None, vorab_pokal: None, sandbox: vec![], sandbox_aktiv: None, schule: Default::default(), sichtung_saison: 0, jugend_tor: false, trainees_ab: 0, plan_b: Default::default(), duelle: vec![], msg_id: 0, v4: Default::default(), praesidium: vec![], praesidium_verein: 0, nebenziele: vec![], rel_cache: Default::default(), anbahnung: vec![], dl_stunde: 0, rivalen: vec![], rekordhalter: None, rekord_gemeldet: vec![], sd_einwaende: vec![], hz_wirkung: 0.0, wochenplan: Default::default(), tr_gewinn: vec![], tr_verletzt: 0,
             co_name: [crate::inhalt::t("ui.game.thomas_brueck"), crate::inhalt::t("ui.game.mehmet_ayd_n"), crate::inhalt::t("ui.game.rafael_ortega"), crate::inhalt::t("ui.game.sven_lindqvist"), crate::inhalt::t("ui.game.marco_ferri")][own % 5].to_string(),
-            rueckblick: Default::default(), inbox: vec![], feed: vec![], merkliste: vec![], notizen: Default::default(), moral_verlauf: Default::default(), db_live: true, akzent_wappen: true, kaderregeln: true, liga_nicht: Default::default(), meilensteine: vec![], ms_start: None, spieler_ms: None, titel_gefeiert: 0, feiern: vec![], ingame_bilder: vec![], momente: vec![], marktstatus: vec![], liste_ab: vec![], berater_bez: vec![], db_zuletzt: String::new(), fl27_auto_ende: false, vorgaben_gesetzt: vec![], db_nach_spiel_aus: false, wirkung: None, pool_antworten: vec![], pool_rauschen: vec![], pool_zuletzt: vec![], pool_gezeigt: vec![], pool_ketten: vec![], pool_folgen: vec![], erste_woche: [false; 5], erste_woche_aus: false, erste_woche_ab: 0, verlauf: vec![], spiele: vec![], spieler_saison: vec![], noten_verlauf: Default::default(), ml_tore_ausstehend: false, fl27_saison: Default::default(), fl27_team: vec![], ehrungen: vec![], elf_der_woche: vec![], letzte_elf: vec![], lesezeichen: vec![], klauseln_gesaet: false, termine: vec![], touren: vec![], teamevents: vec![], event_punkte: vec![], db_abdruck: 0, db_unruhe: None, db_schreibvorgaenge: 0, db_zeiten: String::new(), db_hinweis: false, fl27_letzte: (0, 0, 0), live_aenderung: Default::default(), fl27_offen: false, live_nachladen: vec![], live_stand: 0, koop_suche: None, koop_angebote: vec![], vorkauf: vec![], welt_post: (0, 0), suchprofile: vec![], vorvertraege: vec![], sondierungen: vec![], ansprache_vor: None, welt_tag: vec![], strom_log: vec![], wg: Default::default(), spielplan_gemeldet: 0, bedingungen: vec![], geschichten: Default::default(), kredite: vec![], undo: None, geplant: vec![], trainerprofil: Default::default(), ki_fotos: vec![], angebot_ligen: vec![], unverkaeuflich: vec![], krise: Default::default(), neubau: Default::default(), stadion: Default::default(), stadien_alt: Default::default(), experten_platz: None, negs: vec![], scouts: vec![
+            rueckblick: Default::default(), inbox: vec![], feed: vec![], merkliste: vec![], notizen: Default::default(), moral_verlauf: Default::default(), db_live: true, akzent_wappen: true, kaderregeln: true, liga_nicht: Default::default(), ffp_ki: vec![], meilensteine: vec![], ms_start: None, spieler_ms: None, titel_gefeiert: 0, feiern: vec![], ingame_bilder: vec![], momente: vec![], marktstatus: vec![], liste_ab: vec![], berater_bez: vec![], db_zuletzt: String::new(), fl27_auto_ende: false, vorgaben_gesetzt: vec![], db_nach_spiel_aus: false, wirkung: None, pool_antworten: vec![], pool_rauschen: vec![], pool_zuletzt: vec![], pool_gezeigt: vec![], pool_ketten: vec![], pool_folgen: vec![], erste_woche: [false; 5], erste_woche_aus: false, erste_woche_ab: 0, verlauf: vec![], spiele: vec![], spieler_saison: vec![], noten_verlauf: Default::default(), ml_tore_ausstehend: false, fl27_saison: Default::default(), fl27_team: vec![], ehrungen: vec![], elf_der_woche: vec![], letzte_elf: vec![], lesezeichen: vec![], klauseln_gesaet: false, termine: vec![], touren: vec![], teamevents: vec![], event_punkte: vec![], db_abdruck: 0, db_unruhe: None, db_schreibvorgaenge: 0, db_zeiten: String::new(), db_hinweis: false, fl27_letzte: (0, 0, 0), live_aenderung: Default::default(), fl27_offen: false, live_nachladen: vec![], live_stand: 0, koop_suche: None, koop_angebote: vec![], vorkauf: vec![], welt_post: (0, 0), suchprofile: vec![], vorvertraege: vec![], sondierungen: vec![], ansprache_vor: None, welt_tag: vec![], strom_log: vec![], wg: Default::default(), spielplan_gemeldet: 0, bedingungen: vec![], geschichten: Default::default(), kredite: vec![], undo: None, geplant: vec![], trainerprofil: Default::default(), ki_fotos: vec![], angebot_ligen: vec![], unverkaeuflich: vec![], krise: Default::default(), neubau: Default::default(), stadion: Default::default(), stadien_alt: Default::default(), experten_platz: None, negs: vec![], scouts: vec![
                 Scout { name: crate::inhalt::t("ui.game.erik_haldorsen").into(), q: 6, league: Some(own_league), pos: 0, watch: None, seen: 0, p: None },
                 Scout { name: crate::inhalt::t("ui.game.bruno_valente").into(), q: 4, league: None, pos: 0, watch: None, seen: 0, p: None },
             ],
             ticket: 1, merch: 1, fans: 60.0, media: 50.0, warned: false, ultimatum: None, ultimatum_ab: None, lockruf_bis: 0, bleibt_bis: 0, bitten: vec![], gehalt_plus: 0.0, ruhe_bis: 0, verhandlungstempo: if cfg!(test) { 0 } else { TEMPO_NEU }, infra_topf: None, stab_alt: vec![], gala: vec![], preise: vec![], preis_kand: vec![], preis_kand_saison: 0, thema_wettbewerb: false, privat: Default::default(), meldungen: vec![], start_stamina: false, direktstart: false, schnellstart: false, salz: if cfg!(test) { String::new() } else { format!("{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos())) }, fl27_trotzdem: false, fl27_neustart: false, spielminuten: 0, trikotwahl: None, wetter_wahl: 0, tageszeit_wahl: 0, schwierigkeit: 0, anpfiff_fest: false, drama: 0, tempo: tempo_standard(), vfristen: vec![], wm: Default::default(), ds_nicht_erinnern: false, ohne_ki_vorvertraege: false, ohne_ki_klauseln: false, ki_transfers: 0, boykott_bis: 0, marktwert_aera: 0, datenpakete: vec![], auslosungen: vec![], auslosung_gesehen: vec![], fired: false,
             mgr_rep: (world.clubs[own].rep * 0.6 + 10.0).min(80.0), mgr_wage: (rev * 0.004).max(120000.0), mgr_money: 0.0, mgr_since: 0,
             book: vec![], balance_hist: vec![world.clubs[own].balance], youth: Default::default(), history: vec![],
-            transfer_budget: 0.0, echt: vec![], szenario: None, last_result: None, press: None, hard_streak: 0, results: vec![], fl27_erlaubt: false, fl27_bestaetigt: false, fl27_spiele: vec![], fl27_cpk: String::new(), fl27_welt: String::new(), mensch: Default::default(), wi: Default::default(), me: Default::default(), stab: vec![], stab_abwerbung_zuletzt: 0, std: Default::default(), mgr: Default::default(), mst: Default::default(), gespraech_termine: vec![],
+            transfer_budget: 0.0, echt: vec![], szenario: None, last_result: None, press: None, hard_streak: 0, results: vec![], fl27_erlaubt: false, fl27_bestaetigt: false, fl27_spiele: vec![], fl27_cpk: String::new(), fl27_welt: String::new(), mensch: Default::default(), wi: Default::default(), me: Default::default(), stab: vec![], stab_abwerbung_zuletzt: 0, std: Default::default(), mgr: Default::default(), mst: Default::default(), social: Default::default(), gespraech_termine: vec![],
             world,
         };
         crate::world::WERT_AERA.store(100, std::sync::atomic::Ordering::Relaxed); // a new career starts with the game's values
@@ -1626,6 +1635,7 @@ impl Career {
         self.eingespielt_merken(&res, freundschaft);
         self.nach_spiel(&res);
         if !freundschaft { self.klima_nach_spiel(); }
+        self.social_nach_spiel(&res, derby.is_some(), freundschaft);
         if !freundschaft { self.rekordjagd(); }
         self.story_takt();
         self.manager_nach_spiel();
@@ -1799,6 +1809,7 @@ impl Career {
         // yesterday's moves into the transfer log (the window view of every club)
         self.world.wechsel_pruefen();
         self.transferrekord_merken();
+        self.b4_tag();
         self.bewerbungen_tag();
         self.auftraege_tag();
         self.probetraining_tag();
@@ -1930,6 +1941,7 @@ impl Career {
         self.negotiations(None);
         self.drama_tag();
         self.medien_tag();
+        self.social_tick();
         self.stab_tag();
         self.zusagen_erinnern();
         self.merkliste_erinnern();
@@ -3059,6 +3071,7 @@ impl Career {
         pl.joined = day;
         pl.morale = 70.0;
         self.world.clubs[self.own].squad.push(p);
+        if self.ffp_sperre().is_some() && !self.wi.ffp.nicht_registriert.contains(&p) { self.wi.ffp.nicht_registriert.push(p); }
         self.klauseln_unterschrift(&n);
         let ausgleich = n.fee;
         // what we paid for him: money we got on top is no fee
@@ -3108,7 +3121,7 @@ impl Career {
         self.msg(4, crate::inhalt::t("zentrale.k.medien"), &crate::tf!("ui.echo.titel", nm), &z.join(crate::id("\n")), Action::None);
         self.meldung_art(crate::pages::Art::Presse, vec![p]);
     }
-    pub fn sell(&mut self, p: usize, to: usize, fee: f64) { self.abgeben(p, to, fee, None); }
+    pub fn sell(&mut self, p: usize, to: usize, fee: f64) { self.ffp_verkauf(p, fee); self.abgeben(p, to, fee, None); }
     /// `fuer`: he goes in exchange for that player, so the news names him and no fee of 0.
     fn abgeben(&mut self, p: usize, to: usize, fee: f64, fuer: Option<usize>) {
         self.world.abloese.insert(p, fee);
@@ -3499,6 +3512,7 @@ impl Career {
     // ------------------------------------------------------------ press (medien.toml)
     // ------------------------------------------------------------ season end
     fn season_end(&mut self) {
+        self.b4_saisonende();
         self.beobachtet_saisonende();
         self.world.saison_archivieren();
         self.world.vstat_vor = std::mem::take(&mut self.world.vstat);
@@ -3562,6 +3576,7 @@ impl Career {
         self.tv_zuschlag_saison(rank);
         self.tv_platz_ki();
         self.ffp_saison();
+        self.ffp_saison_ki();
         self.experten_bilanz(rank);
         self.fans_saisonende(rank);
         self.geschichten_saisonende();

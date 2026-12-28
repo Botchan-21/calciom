@@ -1,6 +1,7 @@
-//! Financial fair play of the own club, wage limits per league and TV money by table place (ligaregeln.toml: `verlustgrenze`,
-//! `kaderkosten`, `kaderkosten_sperre`, `gehaltsquote`, `gehaltsdeckel`, `deckel_ausnahmen`, `tv_spreizung`).
-//! Three switches: ffp, gehaltsgrenzen, tv_platz. AI clubs keep their fee limit (transfers.toml [ffp]) and obey the wage limits.
+//! Financial fair play of the own club and of every AI club, wage limits per league and TV money by table place
+//! (ligaregeln.toml: `verlustgrenze`, `kaderkosten`, `kaderkosten_sperre`, `gehaltsquote`, `gehaltsdeckel`,
+//! `deckel_ausnahmen`, `tv_spreizung`). Three switches: ffp, gehaltsgrenzen, tv_platz. A sale counts with its
+//! profit over the remaining book value, a first breach can be settled, and AI clubs face the same sanctions.
 use crate::game::*;
 use crate::inhalt::t;
 use crate::regeln::f;
@@ -23,6 +24,29 @@ pub struct Ffp {
     pub gewarnt: u32,
     /// Prize money of last season (counts as income until this season's is higher).
     pub praemien: f64,
+    /// Book value written off by this season's sales (the sale itself is booked in full; only the profit counts).
+    pub verkauf_buchwert: f64,
+    /// Settlement with the league/UEFA: squad-cost target for the season `vergleich_bis`, 0 = none.
+    pub vergleich_ziel: f64,
+    pub vergleich_bis: u32,
+    /// The rest of the fine, due when the settlement offer is turned down.
+    pub vergleich_rest: f64,
+    /// New signings who may not be registered while the purchase ban runs.
+    pub nicht_registriert: Vec<usize>,
+}
+
+/// What a signing (or a new contract) does to the fair-play account, before it is signed.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FfpPrognose {
+    pub quote_vorher: f64,
+    pub quote_nachher: f64,
+    pub grenze: Option<f64>,
+    pub ergebnis_vorher: f64,
+    pub ergebnis_nachher: f64,
+    /// Loss of the last three seasons including this one, after the signing.
+    pub verlust3_nachher: f64,
+    pub verlust_grenze: Option<f64>,
+    pub ok: bool,
 }
 
 fn r(k: &str) -> f64 { f("praemien", &format!("ffp.{k}")) as f64 } // roh
@@ -54,17 +78,50 @@ impl Career {
     pub fn ffp_kauf(&mut self, p: usize, fee: f64, jahre: u32) {
         if fee > 0.0 { let s = self.world.season; self.wi.ffp.kaeufe.push((p, fee, s, jahre.max(1))); }
     }
+    /// What is left of the fee paid for `p` on the books: the share of the contract years still to run.
+    pub fn ffp_buchwert(&self, p: usize) -> f64 {
+        let s = self.world.season;
+        self.wi.ffp.kaeufe.iter().filter(|k| k.0 == p && s < k.2 + k.3)
+            .map(|k| k.1 * (k.2 + k.3 - s) as f64 / k.3.max(1) as f64).sum()
+    }
+    /// A sale of our player for `fee`: only the profit over the book value counts for fair play, so the book
+    /// value is written off against the season's result. Academy and free players have a book value of 0.
+    /// Returns the profit.
+    pub fn ffp_verkauf(&mut self, p: usize, fee: f64) -> f64 {
+        let buchwert = self.ffp_buchwert(p);
+        self.wi.ffp.verkauf_buchwert += buchwert;
+        self.wi.ffp.kaeufe.retain(|k| k.0 != p);
+        fee - buchwert
+    }
+    /// The fair-play effect of paying `fee` over `jahre` contract years and `gehalt` a year instead of
+    /// `alt_gehalt` (0 for a new signing, the old wage for a renewal).
+    pub fn ffp_prognose(&self, fee: f64, gehalt: f64, jahre: u32, alt_gehalt: f64) -> FfpPrognose {
+        let umsatz = self.ffp_umsatz();
+        let amort = fee.max(0.0) / jahre.max(1) as f64;
+        let quote_vorher = self.ffp_quote();
+        let quote_nachher = quote_vorher + (gehalt - alt_gehalt + amort) / umsatz;
+        let ergebnis_vorher = self.ffp_ergebnis();
+        let ergebnis_nachher = ergebnis_vorher - (gehalt - alt_gehalt) - amort;
+        // the three-year window with this season in place of the oldest completed one
+        let alt: Vec<&(f64, f64)> = self.wi.ffp.jahre.iter().rev().take(2).collect();
+        let verlust3_nachher = -(alt.iter().map(|x| x.0).sum::<f64>() + ergebnis_nachher);
+        let mittel = (alt.iter().map(|x| x.1).sum::<f64>() + umsatz) / (alt.len() + 1) as f64;
+        let grenze = self.ffp_kaderkosten_grenze();
+        let verlust_grenze = self.ffp_verlustgrenze().map(|g| g * mittel);
+        let ok = grenze.is_none_or(|g| quote_nachher <= g) && verlust_grenze.is_none_or(|g| verlust3_nachher <= g);
+        FfpPrognose { quote_vorher, quote_nachher, grenze, ergebnis_vorher, ergebnis_nachher, verlust3_nachher, verlust_grenze, ok }
+    }
     fn buch(&self, k: &str) -> f64 { let n = t(k); self.book.iter().filter(|b| b.0 == n).map(|b| b.1).sum() }
     fn preisgeld(&self) -> f64 { ["ui.game.siegpraemien", "ui.game.praemien_europapokal", "vw.art.praemie_wettbewerb"].iter().map(|k| self.buch(k)).sum() } // roh
     pub fn ffp_umsatz(&self) -> f64 { (self.umsatz_prognose() + self.preisgeld().max(self.wi.ffp.praemien)).max(1.0) }
     /// Squad cost as a share of the revenue.
     pub fn ffp_quote(&self) -> f64 { (self.gehaelter_netto() + self.ffp_abschreibung()) / self.ffp_umsatz() }
-    /// The season's result for fair play: fees spread over the contracts; buildings and loans do not count.
-    /// shortcut: a sale counts in full, the rest value of the sold player is not taken off.
+    /// The season's result for fair play: fees spread over the contracts, a sale with its profit over the
+    /// book value; buildings and loans do not count.
     pub fn ffp_ergebnis(&self) -> f64 {
         let saldo: f64 = self.book.iter().map(|b| b.1).sum();
         let ohne: f64 = ["vw.art.ausbau", "vw.art.umbau", "nb.buchung", "kr.auszahlung", "kr.tilgung", "ui.game.abloesen_kauf", "ui.ffp.buchung"].iter().map(|k| self.buch(k)).sum(); // roh
-        saldo - ohne - self.ffp_abschreibung()
+        saldo - ohne - self.ffp_abschreibung() - self.wi.ffp.verkauf_buchwert
     }
     /// Bought players are blocked until this day (free transfers, loans and contract extensions stay possible).
     pub fn ffp_sperre(&self) -> Option<u32> { (self.feature("ffp") && self.abs() < self.wi.ffp.sperre_bis).then_some(self.wi.ffp.sperre_bis) } // roh
@@ -76,7 +133,9 @@ impl Career {
         self.wi.ffp.gewarnt = self.world.season + 1;
         self.msg(3, t("vw.figur.finanz"), t("ui.ffp.warnung.titel"), &crate::tf!("ui.ffp.warnung.text", prozent(q), prozent(g)), Action::None);
     }
-    /// Season end: the result goes into the three-year account, a breach leads to the next sanction, a clean season one step back.
+    /// Season end: the result goes into the three-year account, a breach leads to the next sanction, a clean
+    /// season one step back. A first breach can be settled: half the fine and a squad-cost target for the
+    /// next season; breaking the settlement escalates the sanction at once.
     pub fn ffp_saison(&mut self) {
         if !self.feature("ffp") || self.fired { return; } // roh
         let u = self.ffp_umsatz();
@@ -91,24 +150,149 @@ impl Career {
         let zu_rot = self.ffp_verlustgrenze().map_or(0.0, |g| (verlust - g * mittel).max(0.0));
         let drueber = zu_teuer.max(zu_rot);
         self.wi.ffp.praemien = self.preisgeld();
+        self.wi.ffp.verkauf_buchwert = 0.0;
         let s = self.world.season;
         self.wi.ffp.kaeufe.retain(|k| s + 1 < k.2 + k.3);
-        if drueber <= 0.0 { self.wi.ffp.stufe = self.wi.ffp.stufe.saturating_sub(1); return; }
-        self.wi.ffp.stufe = (self.wi.ffp.stufe + 1).min(3);
+        if self.ffp_sperre().is_none() { self.wi.ffp.nicht_registriert.clear(); }
+        // a running settlement is judged on its target, whatever the general limits say
+        let vergleich = self.wi.ffp.vergleich_ziel > 0.0 && self.wi.ffp.vergleich_bis == s;
+        if vergleich && q <= self.wi.ffp.vergleich_ziel && zu_rot <= 0.0 {
+            self.wi.ffp.vergleich_ziel = 0.0;
+            self.wi.ffp.stufe = 0;
+            self.msg(3, t("vw.figur.finanz"), t("ui.ffp.vergleich_erfuellt.titel"), &crate::tf!("ui.ffp.vergleich_erfuellt.text", prozent(q)), Action::None);
+            self.klima(1.0, 2.0, -r("vorstand") as f32, t("ui.ffp.vergleich_erfuellt.titel"));
+            return;
+        }
+        if drueber <= 0.0 {
+            if self.wi.ffp.stufe > 0 {
+                self.msg(3, t("vw.figur.finanz"), t("ui.ffp.sauber.titel"), &crate::tf!("ui.ffp.sauber.text", prozent(q)), Action::None);
+                self.klima(0.5, 1.0, -r("vorstand") as f32 / 2.0, t("ui.ffp.sauber.titel"));
+            }
+            self.wi.ffp.stufe = self.wi.ffp.stufe.saturating_sub(1);
+            return;
+        }
+        let erste = self.wi.ffp.stufe == 0 && !vergleich;
+        self.wi.ffp.stufe = if vergleich { (self.wi.ffp.stufe + 1).max(2).min(3) } else { (self.wi.ffp.stufe + 1).min(3) };
+        if vergleich { self.wi.ffp.vergleich_ziel = 0.0; }
         let st = self.wi.ffp.stufe;
-        let strafe = round_money((drueber * r("strafe_anteil")).min(u * r("strafe_max")));
+        let voll = round_money((drueber * r("strafe_anteil")).min(u * r("strafe_max")));
+        // a first breach is offered as a settlement: half the fine now, the rest only if the offer is refused
+        let strafe = if erste { round_money(voll * r("vergleich_strafe_anteil")) } else { voll };
         if strafe > 0.0 { self.book(t("ui.ffp.buchung"), -strafe); }
         if st >= 2 { self.wi.ffp.sperre_bis = abs_day(s + 1, if st == 2 { WINDOWS[0].1 } else { WINDOWS[1].1 } + 1); }
         if st >= 3 { self.wi.ffp.abzug = r(crate::id("punktabzug")) as i32; }
         let grund = if zu_teuer >= zu_rot { crate::tf!("ui.ffp.grund.kader", prozent(q), prozent(self.ffp_kaderkosten_grenze().unwrap_or(0.0))) } else { crate::tf!("ui.ffp.grund.verlust", money(verlust), money(self.ffp_verlustgrenze().unwrap_or(0.0) * mittel)) };
         let folge = match st { 1 => t("ui.ffp.folge.1").to_string(), 2 => t("ui.ffp.folge.2").to_string(), _ => crate::tf!("ui.ffp.folge.3", r(crate::id("punktabzug")) as i32) };
-        self.msg(5, t("vw.figur.finanz"), t("ui.ffp.titel"), &format!("{grund} {} {folge}", crate::tf!("ui.ffp.strafe", money(strafe))), Action::None);
-        self.klima(0.0, -2.0, f("praemien", "ffp.vorstand"), t("ui.ffp.titel"));
+        let text = format!("{grund} {} {folge}", crate::tf!("ui.ffp.strafe", money(strafe)));
+        if erste {
+            self.wi.ffp.vergleich_rest = voll - strafe;
+            let ziel = self.ffp_kaderkosten_grenze().unwrap_or(q) * r("vergleich_ziel_anteil");
+            let opts = vec![(crate::id("annehmen").to_string(), crate::tf!("ui.ffp.vergleich.ja", prozent(ziel))), (crate::id("ablehnen").to_string(), crate::tf!("ui.ffp.vergleich.nein", money(self.wi.ffp.vergleich_rest)))];
+            let angebot = crate::tf!("ui.ffp.vergleich.text", prozent(ziel), money(strafe));
+            self.msg(5, t("vw.figur.finanz"), t("ui.ffp.titel"), &format!("{text}\n\n{angebot}"), Action::Wahl { art: "ffp:vergleich".into(), bezug: vec![], optionen: opts });
+        } else {
+            self.msg(5, t("vw.figur.finanz"), t("ui.ffp.titel"), &text, Action::None);
+        }
+        self.klima(-1.0, -2.0, r("vorstand") as f32, t("ui.ffp.titel"));
+    }
+    /// The answer to the settlement offer (inbox choice "ffp:vergleich").
+    pub fn ffp_vergleich_antwort(&mut self, key: &str) -> String {
+        if key == crate::id("annehmen") {
+            let ziel = self.ffp_kaderkosten_grenze().unwrap_or(0.7) * r("vergleich_ziel_anteil");
+            self.wi.ffp.vergleich_ziel = ziel;
+            self.wi.ffp.vergleich_bis = self.world.season + 1;
+            self.wi.ffp.vergleich_rest = 0.0;
+            self.klima(0.0, 1.0, -r("vorstand") as f32 / 2.0, t("ui.ffp.vergleich.titel"));
+            crate::tf!("ui.ffp.vergleich.angenommen", prozent(ziel))
+        } else {
+            let rest = std::mem::take(&mut self.wi.ffp.vergleich_rest);
+            if rest > 0.0 { self.book(t("ui.ffp.buchung"), -rest); }
+            self.klima(0.0, -1.0, r("vorstand") as f32 / 2.0, t("ui.ffp.vergleich.titel"));
+            crate::tf!("ui.ffp.vergleich.abgelehnt", money(rest))
+        }
+    }
+    /// May this new signing not be registered while the purchase ban runs?
+    pub fn ffp_registrierung_gesperrt(&self, p: usize) -> bool {
+        self.ffp_sperre().is_some() && self.wi.ffp.nicht_registriert.contains(&p)
+    }
+
+    // ------------------------------------------------------------ AI clubs under the same rules
+    /// The fair-play account of AI club `c`, created on first use.
+    fn ffp_ki_konto(&mut self, c: usize) -> &mut Ffp {
+        if self.ffp_ki.len() <= c { self.ffp_ki.resize_with(c + 1, Ffp::default); }
+        &mut self.ffp_ki[c]
+    }
+    /// Is AI club `c` under a purchase ban?
+    pub fn ffp_ki_sperre(&self, c: usize) -> Option<u32> {
+        if !self.feature("ffp") { return None; } // roh
+        self.ffp_ki.get(c).and_then(|k| (self.abs() < k.sperre_bis).then_some(k.sperre_bis))
+    }
+    /// Squad cost share of AI club `c`: wages plus the spread fees of the squad (from the last fees paid).
+    pub fn ffp_ki_quote(&self, c: usize) -> f64 {
+        let umsatz = self.world.revenue(c).max(1.0);
+        (self.world.wage_bill(c) + self.ffp_ki_abschreibung(c)) / umsatz
+    }
+    fn ffp_ki_abschreibung(&self, c: usize) -> f64 {
+        let s = self.world.season;
+        self.world.clubs[c].squad.iter().map(|&p| {
+            let pl = &self.world.players[p];
+            let fee = self.world.abloese.get(&p).copied().unwrap_or(0.0);
+            if fee <= 0.0 || pl.youth != 0 { return 0.0; }
+            let rest = (pl.contract_end + 1).saturating_sub(s).max(1);
+            let her = (self.abs().saturating_sub(pl.joined) / crate::date::SEASON_DAYS).min(6);
+            fee / (rest + her) as f64
+        }).sum()
+    }
+    /// Season end for the AI clubs: the same account and sanctions as ours, computed once a season.
+    /// Their result is estimated: revenue less running costs, wages and spread fees, plus sale profits.
+    pub fn ffp_saison_ki(&mut self) {
+        if !self.feature("ffp") { return; } // roh
+        let s = self.world.season;
+        let mut meldungen: Vec<(usize, u8, f64)> = vec![];
+        for c in 0..self.world.clubs.len() {
+            if c == self.own || self.world.erste_von(c).is_some() || self.world.amateur(c) { continue; }
+            let l = self.world.clubs[c].league;
+            let regel = self.world.finanz(l);
+            if regel.kaderkosten.is_none() && regel.verlustgrenze.is_none() { continue; }
+            let umsatz = self.world.revenue(c).max(1.0);
+            let quote = self.ffp_ki_quote(c);
+            let verkauf: f64 = self.world.wechsel.iter()
+                .filter(|w| w.von == c as i32 && w.fee > 0.0 && w.abs >= abs_day(s, 0))
+                .map(|w| w.fee * 0.5).sum();
+            let erg = umsatz * (1.0 - r("ki_betriebskosten")) - self.world.wage_bill(c) - self.ffp_ki_abschreibung(c) + verkauf;
+            let konto = self.ffp_ki_konto(c);
+            konto.jahre.push((erg, umsatz));
+            if konto.jahre.len() > 3 { konto.jahre.remove(0); }
+            let n = konto.jahre.len() as f64;
+            let verlust = -konto.jahre.iter().map(|x| x.0).sum::<f64>();
+            let mittel = konto.jahre.iter().map(|x| x.1).sum::<f64>() / n;
+            let zu_teuer = regel.kaderkosten.map_or(0.0, |g| ((quote - g) * umsatz).max(0.0));
+            let zu_rot = regel.verlustgrenze.map_or(0.0, |g| (verlust - g * mittel).max(0.0));
+            let drueber = zu_teuer.max(zu_rot);
+            if drueber <= 0.0 { konto.stufe = konto.stufe.saturating_sub(1); continue; }
+            konto.stufe = (konto.stufe + 1).min(3);
+            let st = konto.stufe;
+            let strafe = round_money((drueber * r("strafe_anteil")).min(umsatz * r("strafe_max")));
+            if st >= 2 { konto.sperre_bis = abs_day(s + 1, if st == 2 { WINDOWS[0].1 } else { WINDOWS[1].1 } + 1); }
+            if st >= 3 { konto.abzug = r(crate::id("punktabzug")) as i32; }
+            self.world.clubs[c].balance -= strafe;
+            if l == self.league() || st >= 2 { meldungen.push((c, st, quote)); }
+        }
+        for (c, st, quote) in meldungen.into_iter().take(6) {
+            let name = self.world.clubs[c].name.clone();
+            let folge = match st { 1 => t("ui.ffp.ki.folge.1").to_string(), 2 => t("ui.ffp.ki.folge.2").to_string(), _ => crate::tf!("ui.ffp.ki.folge.3", r(crate::id("punktabzug")) as i32) };
+            self.msg(4, t("zentrale.k.medien"), &crate::tf!("ui.ffp.ki.titel", name), &format!("{} {folge}", crate::tf!("ui.ffp.ki.text", name, prozent(quote))), Action::None);
+        }
     }
     /// After the new season's tables are set up: the points deduction.
     pub fn ffp_abzug_setzen(&mut self) {
+        if !self.feature("ffp") { return; } // roh
         let a = std::mem::take(&mut self.wi.ffp.abzug);
-        if a > 0 && self.feature("ffp") { let (l, own) = (self.league(), self.own); self.world.leagues[l].deduct.push((own, a)); } // roh
+        if a > 0 { let (l, own) = (self.league(), self.own); self.world.leagues[l].deduct.push((own, a)); }
+        for c in 0..self.ffp_ki.len() {
+            let a = std::mem::take(&mut self.ffp_ki[c].abzug);
+            if a > 0 && c < self.world.clubs.len() { let l = self.world.clubs[c].league; self.world.leagues[l].deduct.push((c, a)); }
+        }
     }
 
     // ------------------------------------------------------------ wage limits
@@ -251,6 +435,77 @@ mod tests {
         assert_eq!(c.wi.ffp.stufe, 2, "a clean season: one step back");
         c.aus.push("ffp".into());
         assert!(c.ffp_sperre().is_none(), "switched off: no ban");
+    }
+    #[test]
+    fn prognose_und_verkaufsprofit() {
+        let mut c = karriere();
+        regel(&mut c, |r| { r.kaderkosten = Some(0.7); r.verlustgrenze = Some(0.3); });
+        let umsatz = c.ffp_umsatz();
+        let pr = c.ffp_prognose(umsatz * 0.4, umsatz * 0.05, 4, 0.0);
+        assert!((pr.quote_nachher - pr.quote_vorher - 0.15).abs() < 1e-9, "{pr:?}");
+        assert!((pr.ergebnis_vorher - pr.ergebnis_nachher - umsatz * 0.15).abs() < 1e-6, "{pr:?}");
+        assert_eq!(pr.grenze, Some(0.7));
+        // bought for 40, sold after two of four years for 50: book value 20, profit 30
+        let p = c.world.clubs[0].squad[0];
+        c.wi.ffp.kaeufe.push((p, 40e6, c.world.season.saturating_sub(2), 4));
+        if c.world.season < 2 { c.world.season = 2; }
+        assert!((c.ffp_buchwert(p) - 20e6).abs() < 1.0);
+        let erg_vorher = c.ffp_ergebnis() + c.ffp_abschreibung();
+        c.book(t("ui.game.abloesen_verkauf"), 50e6);
+        assert!((c.ffp_verkauf(p, 50e6) - 30e6).abs() < 1.0);
+        assert!((c.ffp_ergebnis() - erg_vorher - 30e6).abs() < 1.0, "only the profit counts");
+        assert_eq!(c.ffp_buchwert(p), 0.0);
+        // an academy player has no book value: the whole fee is profit
+        let q = c.world.clubs[0].squad[1];
+        assert_eq!(c.ffp_verkauf(q, 5e6), 5e6);
+    }
+    #[test]
+    fn vergleich_beim_ersten_verstoss() {
+        let mut c = karriere();
+        regel(&mut c, |r| { r.kaderkosten = Some(0.2); r.verlustgrenze = None; });
+        c.wi.ffp.kaeufe.push((c.world.clubs[0].squad[0], c.ffp_umsatz() * 4.0, 0, 4));
+        c.ffp_saison();
+        assert_eq!(c.wi.ffp.stufe, 1);
+        assert!(c.wi.ffp.vergleich_rest > 0.0, "half the fine is still open");
+        assert!(c.inbox.iter().any(|m| matches!(&m.action, Action::Wahl { art, .. } if art == "ffp:vergleich")), "the offer is in the inbox");
+        c.ffp_vergleich_antwort(crate::id("annehmen"));
+        assert!(c.wi.ffp.vergleich_ziel > 0.0 && c.wi.ffp.vergleich_rest == 0.0);
+        // the settlement season: still over the target, so the sanction escalates to the ban
+        c.world.season += 1;
+        c.ffp_saison();
+        assert!(c.wi.ffp.stufe >= 2 && c.ffp_sperre().is_some(), "breaking the settlement brings the ban");
+        // refusing pays the rest
+        let mut c = karriere();
+        regel(&mut c, |r| { r.kaderkosten = Some(0.2); r.verlustgrenze = None; });
+        c.wi.ffp.kaeufe.push((c.world.clubs[0].squad[0], c.ffp_umsatz() * 4.0, 0, 4));
+        c.ffp_saison();
+        let rest = c.wi.ffp.vergleich_rest;
+        let kasse = c.club().balance;
+        c.ffp_vergleich_antwort(crate::id("ablehnen"));
+        assert!(rest > 0.0 && c.club().balance < kasse && c.wi.ffp.vergleich_ziel == 0.0);
+    }
+    #[test]
+    fn ki_vereine_werden_bestraft() {
+        let mut c = karriere();
+        regel(&mut c, |r| { r.kaderkosten = Some(0.2); r.verlustgrenze = None; });
+        let fremd = (1..c.world.clubs.len()).find(|&x| c.world.erste_von(x).is_none() && !c.world.amateur(x)).unwrap();
+        let kasse = c.world.clubs[fremd].balance;
+        c.ffp_saison_ki();
+        assert_eq!(c.ffp_ki[fremd].stufe, 1, "first breach: a fine");
+        assert!(c.world.clubs[fremd].balance < kasse);
+        c.ffp_saison_ki();
+        assert_eq!(c.ffp_ki[fremd].stufe, 2, "second breach: the embargo");
+        assert!(c.ffp_ki_sperre(fremd).is_some());
+        let p = c.world.clubs[0].squad[0];
+        assert_eq!(c.zugang_verstoss(p, fremd, 1e6, false), Some("ffp_embargo"));
+        c.ffp_saison_ki();
+        assert_eq!(c.ffp_ki[fremd].stufe, 3, "third breach: points");
+        c.ffp_abzug_setzen();
+        let l = c.world.clubs[fremd].league;
+        assert!(c.world.leagues[l].deduct.iter().any(|d| d.0 == fremd && d.1 == 6));
+        regel(&mut c, |r| { r.kaderkosten = None; r.verlustgrenze = None; });
+        c.ffp_saison_ki();
+        assert_eq!(c.ffp_ki[fremd].stufe, 3, "no rule, no judgement");
     }
     #[test]
     fn gehaltsgrenzen_greifen() {

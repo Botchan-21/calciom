@@ -137,6 +137,7 @@ impl Career {
     /// May this own player not play in the next own match? Off the league list in the league, not registered in Europe
     /// (Kai 20.12.: both still sat on the bench).
     pub fn liga_gesperrt(&self, p: usize) -> bool {
+        if self.ffp_registrierung_gesperrt(p) { return true; }
         match self.next_termin() {
             Some((Wo::Liga(_), _)) => self.liga_nicht.contains(&p),
             Some((Wo::Pokal(ci), _)) if (1..=3).contains(&self.world.cups[ci].kind) => !self.liste_b(p)

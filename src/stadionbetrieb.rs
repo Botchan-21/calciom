@@ -208,6 +208,13 @@ impl Career {
         let mut s = self.spiel_rechnen(&e, self.ctx_heute(), self.wi.stufen[0]);
         let b = self.boykott_faktor();
         if b < 1.0 { s.ein[0] *= b; s.zuschauer *= b; }
+        // big-match surcharge from the phone (verein4.rs): more gate money, a few stay away
+        let ctx = self.ctx_heute();
+        if (ctx.top || ctx.derby) && self.v4.ticket_top != 0 {
+            let z = self.v4.ticket_top as f64 / 100.0;
+            s.ein[0] *= 1.0 + z;
+            s.zuschauer *= 1.0 - z.max(0.0) * 0.3;
+        }
         s
     }
     /// The crowd at today's match (spectators, capacity, sold out), None for a friendly or no match. At home exactly what

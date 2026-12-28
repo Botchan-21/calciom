@@ -185,7 +185,7 @@ impl Career {
     /// The outlet of journalist `j` ("" when unknown).
     pub fn blatt(&self, j: usize) -> String { self.me.blaetter.get(j).cloned().unwrap_or_default() }
 
-    fn journalisten_an(&mut self) {
+    pub(crate) fn journalisten_an(&mut self) {
         if !self.me.journalisten.is_empty() { self.blaetter_an(); return; }
         let seed = self.club().id.to_string();
         let n = f("medien", "journalist.anzahl") as usize;

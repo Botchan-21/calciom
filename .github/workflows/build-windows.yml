@@ -1,0 +1,47 @@
+# Builds the Windows package for the mobile fork and publishes it as a release
+# on this fork, so the game can be downloaded ready to run instead of built locally.
+name: build-windows
+on:
+  workflow_dispatch:
+  push:
+    branches: ["mobile-v4"]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.0"
+      - run: cargo build --release --locked
+      - name: Package
+        shell: bash
+        run: |
+          P=calciom-mobile-v4-windows-x86_64
+          mkdir $P
+          cp target/release/calciom.exe $P/
+          cp -r assets README.md LICENSE CREDITS.md $P/
+          mkdir -p $P/tools
+          cp tools/autostart-calciom.ps1 tools/AUTOSTART.md $P/tools/
+          7z a $P.zip $P
+          sha256sum $P.zip > $P.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: calciom-mobile-v4-windows-x86_64
+          path: |
+            calciom-mobile-v4-windows-x86_64.zip
+            calciom-mobile-v4-windows-x86_64.sha256
+      - name: Publish release on this fork
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=mobile-v4-2.3.0
+          gh release delete "$TAG" --yes --cleanup-tag || true
+          gh release create "$TAG" \
+            calciom-mobile-v4-windows-x86_64.zip \
+            calciom-mobile-v4-windows-x86_64.sha256 \
+            --title "CalcioM mobile v4 (based on 2.3.0)" \
+            --notes "Windows build of the mobile fork: landscape phone UI over Tailscale/LAN, FFP, Social Media. Unpack and run calciom.exe; enable Settings > Phone to connect your phone."

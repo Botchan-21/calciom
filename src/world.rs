@@ -652,7 +652,7 @@ pub struct World {
     pub taktik_faktor: Option<(usize, f32, f32)>,
     /// The own club and its chosen takers: penalties, free kicks, corners (player ids; standards.rs).
     #[serde(skip)]
-    pub standards_eigen: Option<(usize, [Option<u32>; 3])>,
+    pub standards_eigen: Option<(usize, [Option<u32>; 3], [u8; 2])>,
     /// Grades of league matches since the last team of the week / player of the month: (player, grade, goals) (ehrungen.rs).
     #[serde(default)]
     pub noten_woche: Vec<(usize, f32, u8)>,

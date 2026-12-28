@@ -6,7 +6,8 @@
 pub mod ansicht;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{ConnectInfo, Path, Request, State};
+use axum::body::Bytes;
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Request, State};
 use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
@@ -22,9 +23,16 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 fn r(k: &str) -> f32 { crate::regeln::f("handy", k) }
 
 /// What the server asks of the main loop: a page view or a command; the answer goes back on `antwort`.
-pub enum Auftrag { Seite(String), Befehl(Value), Bild(String, u32) }
-/// The main loop's answer: JSON, or the bytes of a PNG picture.
-pub enum Antwort { Json(Value), Png(Vec<u8>) }
+pub enum Auftrag { Seite(String), Befehl(Value), Bild(String, u32),
+    /// Social-media photo upload (stage 3): the checked picture bytes and
+    /// their extension ("jpg"/"png"/"webp"); the main loop stores them in
+    /// the career folder and answers JSON with the stored name.
+    SocialUpload(Vec<u8>, &'static str),
+    /// An uploaded social-media photo by its file name (never a client path).
+    SocialFoto(String) }
+/// The main loop's answer: JSON, or the bytes of a PNG picture, or a picture
+/// in its stored format with its content type (uploaded photos).
+pub enum Antwort { Json(Value), Png(Vec<u8>), Bild(Vec<u8>, &'static str) }
 pub struct Bote { pub auftrag: Auftrag, pub antwort: tokio::sync::oneshot::Sender<Antwort> }
 
 /// The pairing state the PC shows (code, valid until) and the server checks.
@@ -65,17 +73,25 @@ fn log(zeile: &str) {
     let _ = std::fs::write(&p, z[n..].join("\n") + "\n");
 }
 
-/// Private addresses only (Teil 4.1): 10/8, 172.16/12, 192.168/16, 169.254/16, 127/8, fc00::/7, fe80::/10, ::1.
+/// Tailscale IPv4 addresses come from the CGNAT range 100.64.0.0/10.
+/// (Tailscale IPv6 addresses are unique-local and already covered by fc00::/7 below.)
+pub fn tailscale(ip: IpAddr) -> bool {
+    matches!(ip, IpAddr::V4(a) if a.octets()[0] == 100 && (64..=127).contains(&a.octets()[1]))
+}
+
+/// Private addresses only (Teil 4.1): 10/8, 172.16/12, 192.168/16, 169.254/16, 127/8, fc00::/7, fe80::/10, ::1,
+/// plus Tailscale's 100.64/10, so the phone can reach the laptop from outside the home network.
 pub fn privat(ip: IpAddr) -> bool {
     match ip {
-        IpAddr::V4(a) => a.is_private() || a.is_loopback() || a.is_link_local(),
+        IpAddr::V4(a) => a.is_private() || a.is_loopback() || a.is_link_local() || tailscale(ip),
         IpAddr::V6(a) => { let s = a.segments()[0]; a.is_loopback() || (s & 0xfe00) == 0xfc00 || (s & 0xffc0) == 0xfe80 || a.to_ipv4_mapped().map_or(false, |v| v.is_private() || v.is_loopback()) }
     }
 }
 /// The host a request names must be this PC (its own addresses, localhost), never a foreign name (DNS rebinding).
+/// A Tailscale MagicDNS name (*.ts.net) is also accepted; pairing is still required for every API call.
 fn host_ok(host: &str, eigene: &[String]) -> bool {
     let h = if let Some(r) = host.strip_prefix('[') { r.split(']').next().unwrap_or("") } else { host.rsplit_once(':').filter(|(_, p)| p.chars().all(|c| c.is_ascii_digit())).map(|x| x.0).unwrap_or(host) };
-    h == "localhost" || h == "127.0.0.1" || h == "::1" || eigene.iter().any(|e| e == h) // roh
+    h == "localhost" || h == "127.0.0.1" || h == "::1" || h.ends_with(".ts.net") || eigene.iter().any(|e| e == h) // roh
 }
 
 #[derive(Clone)]
@@ -92,8 +108,9 @@ impl Handy {
 
 pub fn port() -> u16 { std::env::var("CALCIOM_HANDY_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(r("server.port") as u16) }
 fn schalter() -> std::path::PathBuf { crate::game::save_dir().join("../handy.txt") } // roh
-/// Fabian 01.12.: the phone access is out for now; the code stays. True brings back the settings tab and the server.
-pub const AKTIV: bool = false;
+/// Phone access enabled in this fork: the settings tab and the server are available again.
+/// It still stays off until switched on in the settings (see `an()` below).
+pub const AKTIV: bool = true;
 /// "Handy-Zugang" in the settings (off unless switched on).
 pub fn an() -> bool { AKTIV && std::fs::read_to_string(schalter()).map_or(false, |s| s.trim() == "an") } // roh
 pub fn setzen(an: bool) { let _ = std::fs::create_dir_all(crate::game::save_dir()); let _ = std::fs::write(schalter(), if an { "an" } else { "aus" }); FEHLER.store(false, Ordering::Relaxed); } // roh
@@ -115,7 +132,13 @@ pub fn starten() -> Result<Handy, String> {
     let zuletzt = Arc::new(AtomicU64::new(0));
     let mut eigene: Vec<String> = local_ip_address::list_afinet_netifas().map(|v| v.into_iter().map(|x| x.1.to_string()).collect()).unwrap_or_default();
     if let Ok(ip) = local_ip_address::local_ip() { eigene.push(ip.to_string()); }
-    let adresse = format!("http://{}:{}/", local_ip_address::local_ip().map(|i| i.to_string()).unwrap_or_else(|_| "127.0.0.1".into()), port()); // roh
+    // Show the Tailscale address on the PC when there is one, so the phone can use it from anywhere.
+    let anzeige = eigene.iter()
+        .find(|ip| ip.parse::<IpAddr>().map_or(false, tailscale))
+        .cloned()
+        .or_else(|| local_ip_address::local_ip().ok().map(|i| i.to_string()))
+        .unwrap_or_else(|| "127.0.0.1".into()); // roh
+    let adresse = format!("http://{}:{}/", anzeige, port()); // roh
     let z = Zustand { bote: Arc::new(Mutex::new(tx)), stand: stand.clone(), kopplung: kopplung.clone(), eigene: Arc::new(eigene), zuletzt: zuletzt.clone() };
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
     let listener = std::net::TcpListener::bind(("0.0.0.0", port())).map_err(|e| e.to_string())?; // roh
@@ -135,6 +158,10 @@ pub fn starten() -> Result<Handy, String> {
                 .route("/api/befehl", post(|s: State<Zustand>, h: HeaderMap, Json(b): Json<Value>| async move { mit_geraet(&s, &h, Auftrag::Befehl(b)).await }))
                 .route("/api/ws", get(ws))
                 .route("/img/{art}/{id}", get(|s: State<Zustand>, h: HeaderMap, Path((a, i)): Path<(String, u32)>| async move { mit_geraet(&s, &h, Auftrag::Bild(a, i)).await }))
+                // social-media photo upload (stage 3, separate from the Tailscale patch):
+                // paired phones only, raw picture bytes, at most UPLOAD_MAX
+                .route("/api/social/upload", post(social_upload).layer(DefaultBodyLimit::max(UPLOAD_MAX + 1024)))
+                .route("/api/social/foto/{name}", get(|s: State<Zustand>, h: HeaderMap, Path(n): Path<String>| async move { mit_geraet(&s, &h, Auftrag::SocialFoto(n)).await }))
                 .layer(middleware::from_fn_with_state(z.clone(), wache))
                 .with_state(z);
             let _ = axum::serve(l, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(async { let _ = stop_rx.await; }).await;
@@ -150,7 +177,8 @@ async fn wache(State(z): State<Zustand>, ConnectInfo(von): ConnectInfo<SocketAdd
     if !host_ok(&host, &z.eigene) { return (StatusCode::FORBIDDEN, "").into_response(); }
     let ws = req.headers().get(header::UPGRADE).is_some();
     if req.method() == Method::POST || ws {
-        if let Some(o) = req.headers().get(header::ORIGIN).and_then(|h| h.to_str().ok()) { if o != format!("http://{host}") { return (StatusCode::FORBIDDEN, "").into_response(); } } // roh
+        // https is allowed too, for Tailscale Serve in front of this server.
+        if let Some(o) = req.headers().get(header::ORIGIN).and_then(|h| h.to_str().ok()) { if o != format!("http://{host}") && o != format!("https://{host}") { return (StatusCode::FORBIDDEN, "").into_response(); } } // roh
     }
     next.run(req).await
 }
@@ -176,8 +204,36 @@ async fn mit_geraet(z: &Zustand, h: &HeaderMap, a: Auftrag) -> Response {
     match tokio::time::timeout(Duration::from_secs(10), rx).await {
         Ok(Ok(Antwort::Json(v))) => Json(v).into_response(),
         Ok(Ok(Antwort::Png(b))) => if b.is_empty() { StatusCode::NOT_FOUND.into_response() } else { ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "private, max-age=86400")], b).into_response() }, // roh
+        Ok(Ok(Antwort::Bild(b, typ))) => if b.is_empty() { StatusCode::NOT_FOUND.into_response() } else { ([(header::CONTENT_TYPE, typ), (header::CACHE_CONTROL, "private, max-age=86400")], b).into_response() }, // roh
         _ => (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"fehler": crate::inhalt::t("ui.handy.pc_beschaeftigt")}))).into_response(), // roh
     }
+}
+
+// ------------------------------------------------------------ social-media photo upload (stage 3)
+// Kept apart from the Tailscale changes above: a paired phone posts the raw
+// bytes of one picture; type (magic bytes, never the client's word) and size
+// are checked here, the main loop stores it under a fresh name in the career
+// folder (social_uploads/) and serves it back through /api/social/foto.
+pub const UPLOAD_MAX: usize = 5 * 1024 * 1024;
+
+/// The picture kind by its magic bytes: "jpg", "png" or "webp", else None.
+pub fn bild_art(b: &[u8]) -> Option<&'static str> {
+    if b.len() >= 3 && b[..3] == [0xff, 0xd8, 0xff] { Some("jpg") }
+    else if b.len() >= 8 && b[..8] == [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] { Some("png") }
+    else if b.len() >= 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WEBP" { Some("webp") } // roh
+    else { None }
+}
+
+async fn social_upload(State(z): State<Zustand>, h: HeaderMap, body: Bytes) -> Response {
+    let Some(name) = geraet_von(&h) else { return (StatusCode::UNAUTHORIZED, Json(json!({"koppeln": true}))).into_response(); }; // roh
+    if body.len() > UPLOAD_MAX {
+        return (StatusCode::PAYLOAD_TOO_LARGE, Json(json!({"fehler": crate::inhalt::t("ui.soc.upload.fehler_gross")}))).into_response(); // roh
+    }
+    let Some(art) = bild_art(&body) else {
+        return (StatusCode::BAD_REQUEST, Json(json!({"fehler": crate::inhalt::t("ui.soc.upload.fehler_typ")}))).into_response(); // roh
+    };
+    log(&format!("{name} social-upload {art} {} bytes", body.len())); // roh
+    mit_geraet(&z, &h, Auftrag::SocialUpload(body.to_vec(), art)).await
 }
 
 #[derive(Deserialize)]
@@ -227,15 +283,26 @@ mod tests {
     use super::*;
     #[test]
     fn nur_heimnetz_und_eigener_host() {
-        for a in ["10.0.0.5", "172.16.3.1", "192.168.1.20", "169.254.1.1", "127.0.0.1", "::1", "fd00::1", "fe80::1"] { assert!(privat(a.parse().unwrap()), "{a}"); }
-        for a in ["8.8.8.8", "172.32.0.1", "2001:db8::1", "100.64.0.1"] { assert!(!privat(a.parse().unwrap()), "{a}"); }
+        for a in ["10.0.0.5", "172.16.3.1", "192.168.1.20", "169.254.1.1", "127.0.0.1", "::1", "fd00::1", "fe80::1", "100.64.0.1", "100.100.1.2", "100.127.255.254"] { assert!(privat(a.parse().unwrap()), "{a}"); }
+        for a in ["8.8.8.8", "172.32.0.1", "2001:db8::1", "100.63.0.1", "100.128.0.1"] { assert!(!privat(a.parse().unwrap()), "{a}"); }
         let eigene = vec!["192.168.1.10".to_string()];
-        for h in ["localhost:8320", "127.0.0.1:8320", "192.168.1.10:8320", "192.168.1.10", "[::1]:8320"] { assert!(host_ok(h, &eigene), "{h}"); }
-        for h in ["evil.example:8320", "192.168.1.11:8320", "attacker.com"] { assert!(!host_ok(h, &eigene), "{h}"); }
+        for h in ["localhost:8320", "127.0.0.1:8320", "192.168.1.10:8320", "192.168.1.10", "[::1]:8320", "laptop.tailnet.ts.net:8320"] { assert!(host_ok(h, &eigene), "{h}"); }
+        for h in ["evil.example:8320", "192.168.1.11:8320", "attacker.com", "laptop.ts.net.evil.example:8320"] { assert!(!host_ok(h, &eigene), "{h}"); }
         let c = neuer_code();
         assert_eq!(c.len(), 6);
         assert!(c.chars().all(|x| x.is_ascii_digit()));
         assert_eq!(hash("x").len(), 64);
+    }
+
+    #[test]
+    fn upload_bild_art_und_groesse() {
+        assert_eq!(bild_art(&[0xff, 0xd8, 0xff, 0xe0]), Some("jpg"));
+        assert_eq!(bild_art(&[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]), Some("png"));
+        assert_eq!(bild_art(b"RIFF\x00\x00\x00\x00WEBPVP8 "), Some("webp"));
+        assert_eq!(bild_art(b"GIF89a"), None);
+        assert_eq!(bild_art(b""), None);
+        assert_eq!(bild_art(&[0xff, 0xd8]), None, "too short is no picture");
+        assert_eq!(UPLOAD_MAX, 5 * 1024 * 1024);
     }
 
     /// One raw HTTP request to the test server; returns (status, headers and body as text).
@@ -258,7 +325,7 @@ mod tests {
         let code = h.code();
         // the main loop stand-in answers every request
         let rx = std::mem::replace(&mut h.rx, mpsc::channel().1);
-        std::thread::spawn(move || { while let Ok(b) = rx.recv() { let v = match b.auftrag { Auftrag::Seite(n) => Antwort::Json(json!({"seite": n})), Auftrag::Befehl(v) => Antwort::Json(json!({"ok": true, "befehl": v})), Auftrag::Bild(..) => Antwort::Png(vec![]) }; let _ = b.antwort.send(v); } });
+        std::thread::spawn(move || { while let Ok(b) = rx.recv() { let v = match b.auftrag { Auftrag::Seite(n) => Antwort::Json(json!({"seite": n})), Auftrag::Befehl(v) => Antwort::Json(json!({"ok": true, "befehl": v})), Auftrag::Bild(..) => Antwort::Png(vec![]), Auftrag::SocialUpload(bytes, art) => Antwort::Json(json!({"ok": true, "foto": format!("social_uploads/test.{art}"), "bytes": bytes.len()})), Auftrag::SocialFoto(n) => Antwort::Bild(b"jpg".to_vec(), if n.ends_with(".png") { "image/png" } else { "image/jpeg" }) }; let _ = b.antwort.send(v); } });
         std::thread::sleep(Duration::from_millis(300));
         let host = format!("Host: 127.0.0.1:{port}\r\nConnection: close\r\n");
         // the page is there, the data needs a paired phone
@@ -277,6 +344,27 @@ mod tests {
         assert!(antwort.contains("HttpOnly") && antwort.contains("SameSite=Strict"));
         let (st, a) = anfrage(port, &format!("GET /api/seite/kader HTTP/1.1\r\n{host}Cookie: {cookie}\r\n\r\n"));
         assert!(st == 200 && a.contains("kader"), "{a}");
+        // social upload (stage 3): unpaired refused, wrong type refused, a JPEG goes through
+        let jpg: &[u8] = &[0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4];
+        let roh = |kopf: &str, body: &[u8]| {
+            let mut r = format!("POST /api/social/upload HTTP/1.1\r\n{host}{kopf}Content-Type: image/jpeg\r\nContent-Length: {}\r\n\r\n", body.len()).into_bytes();
+            r.extend_from_slice(body);
+            // anfrage() speaks text; the status line is what counts here
+            use std::io::{Read, Write};
+            let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+            s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            s.write_all(&r).unwrap();
+            let mut out = String::new();
+            let _ = s.read_to_string(&mut out);
+            (out.split_whitespace().nth(1).and_then(|x| x.parse::<u16>().ok()).unwrap_or(0), out)
+        };
+        assert_eq!(roh("", jpg).0, 401, "upload without pairing");
+        assert_eq!(roh(&format!("Cookie: {cookie}\r\n"), b"not a picture").0, 400, "upload of a non-picture");
+        let (st, a) = roh(&format!("Cookie: {cookie}\r\n"), jpg);
+        assert!(st == 200 && a.contains("social_uploads/test.jpg"), "{a}");
+        // the stored photo comes back only to a paired phone
+        assert_eq!(anfrage(port, &format!("GET /api/social/foto/test.jpg HTTP/1.1\r\n{host}\r\n")).0, 401);
+        assert_eq!(anfrage(port, &format!("GET /api/social/foto/test.jpg HTTP/1.1\r\n{host}Cookie: {cookie}\r\n\r\n")).0, 200);
         // only the hash is stored, never the key
         let gespeichert = std::fs::read_to_string(dir.join("handy_geraete.json")).unwrap();
         assert!(!gespeichert.contains(cookie.trim_start_matches("pesm_geraet=")) && gespeichert.contains("Testhandy"));

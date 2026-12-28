@@ -31,7 +31,10 @@ pub struct Standards { pub elfer: Option<u32>, pub freistoss: Option<u32>, pub e
     /// Role per slot of the starting eleven (rollen.json ids) and instruction per player (anweisungen_t()).
     pub rollen: Vec<(usize, String)>, pub anweisungen: Vec<(u32, u8)>,
     /// Role per slot without the ball (spielideen.toml [ohne_ball]); `rollen` is the one with the ball.
-    pub rollen_ohne: Vec<(usize, String)> }
+    pub rollen_ohne: Vec<(usize, String)>,
+    /// Set-piece routines from the phone (standards.rs): [corners, free kicks],
+    /// 0 mixed, corners 1 near post / 2 far post / 3 short, free kicks 1 direct / 2 cross / 3 short.
+    pub routinen: [u8; 2] }
 
 /// What a saved tactic keeps beside formation and style: the men (by id) and everything set for their places.
 #[derive(Serialize, Deserialize, Clone, Default)]

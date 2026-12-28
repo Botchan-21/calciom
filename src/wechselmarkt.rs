@@ -403,6 +403,7 @@ impl Career {
         pl.profil.klauseln = Default::default();
         pl.profil.klauseln.weiterverkauf = sell_on;
         if l.von == self.own {
+            self.ffp_verkauf(p, l.option);
             self.book(t("ui.game.abloesen_verkauf"), l.option);
             self.transfer_budget += l.option * 0.5;
             let key = self.wm_text(if l.pflicht { "ui.wm.leihe.pflicht" } else { "ui.wm.leihe.gezogen" }, p);

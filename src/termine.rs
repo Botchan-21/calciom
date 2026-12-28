@@ -132,7 +132,7 @@ impl Career {
             let nm = self.world.players[v.pid].name.clone();
             // a real move's fee: paid by the own club or to it
             if v.ablose != 0.0 && v.nach == self.own { self.book(t("ui.game.abloesen_kauf"), -v.ablose); }
-            if v.ablose != 0.0 && v.von == self.own { self.book(t("ui.game.abloesen_verkauf"), v.ablose); }
+            if v.ablose != 0.0 && v.von == self.own { if v.ablose > 0.0 { self.ffp_verkauf(v.pid, v.ablose); } self.book(t("ui.game.abloesen_verkauf"), v.ablose); }
             // a deal signed in the game by a coach who has left since: both clubs pay and receive like any other
             if v.kl.is_some() && v.ablose != 0.0 {
                 if v.nach == self.own { self.transfer_budget -= v.ablose; } else { self.world.clubs[v.nach].balance -= v.ablose; }

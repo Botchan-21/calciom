@@ -40,3 +40,6 @@ strafe_anteil = 0.3    # Geldstrafe: Anteil des Betrags über der Grenze …
 strafe_max = 0.05      # … höchstens so viel vom Jahresumsatz
 punktabzug = 6         # dritter Verstoß
 vorstand = -4
+vergleich_strafe_anteil = 0.5  # Vergleich beim ersten Verstoß: dieser Anteil der Strafe sofort, der Rest nur bei Ablehnung
+vergleich_ziel_anteil = 1.0    # Ziel-Quote der Vergleichssaison als Anteil der Grenze
+ki_betriebskosten = 0.25       # KI-Vereine: laufende Kosten als Anteil des Umsatzes (Ergebnis-Schätzung)

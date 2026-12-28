@@ -234,7 +234,7 @@ impl Career {
             for (gr, dringend, bedarf_grund) in self.bedarf(c) {
             // financial fair play: a season's fees at most a share of the revenue (plus what the club really has)
             let ffp = self.world.revenue(c) * crate::regeln::f("transfers", "ffp.anteil_umsatz") as f64 + self.world.clubs[c].balance.max(0.0) * crate::regeln::f("transfers", "ffp.anteil_kasse") as f64 - self.world.ki_ausgaben.get(&c).copied().unwrap_or(0.0);
-            let budget = self.ki_budget(c).min(ffp).max(0.0);
+            let budget = if self.ffp_ki_sperre(c).is_some() { 0.0 } else { self.ki_budget(c).min(ffp).max(0.0) };
             let g = self.gruppen(c);
             let ziel = g[gr].iter().take(SOLL[gr].0).map(|&x| self.world.players[x].ovr).fold(0.0f32, f32::max).max(self.world.clubs[c].level);
             let ph = self.philosophie(c).0;

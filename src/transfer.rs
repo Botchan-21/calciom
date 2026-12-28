@@ -139,6 +139,8 @@ impl Career {
         if self.world.clubs[c].squad.len() <= 20 && self.kaderrolle(p) == 0 { v *= 1.1; }
         // a key man or the last cover: not a no, but a price well above his value (Fabian 29.11.)
         if self.verkaufsbereitschaft(p) < 0.25 { v *= crate::regeln::f("transfers", "unverkaeuflich.schluessel_aufschlag") as f64; }
+        // a viral rumour heats his market for a fortnight (social.rs stage 3)
+        v *= 1.0 + self.social_hitze(p) as f64;
         round_money(v.max(50000.0))
     }
 
@@ -155,14 +157,16 @@ impl Career {
             if n >= 2 { break; }
             let pl = &self.world.players[p];
             if pl.ovr < 55.0 || pl.youth > 0 || self.verkauf_gesperrt(p).is_some() { continue; }
-            let chance = if pl.listed { 0.5 } else if pl.ps.wunsch { 0.4 } else if pl.ovr >= self.club().level { 0.08 } else { 0.03 };
+            // a viral rumour about him draws interest and lifts offers (social.rs stage 3)
+            let hitze = self.social_hitze(p);
+            let chance = (if pl.listed { 0.5 } else if pl.ps.wunsch { 0.4 } else if pl.ovr >= self.club().level { 0.08 } else { 0.03 }) + hitze * 2.0;
             let id = pl.id.to_string();
             if zufall(&["2026", crate::id("angebot"), &id, &woche]) >= chance { continue; }
             let (ovr, value, wunsch) = (pl.ovr, pl.value, pl.ps.wunsch);
             let cands: Vec<usize> = (0..self.world.clubs.len()).filter(|&c| c != self.own && self.world.erste_von(c).is_none() && (self.world.clubs[c].level - ovr).abs() <= 4.0 && self.world.clubs[c].balance > value && self.kein_platz(c, p).is_none() && !self.rivale_tabu(p, self.own, c)).collect();
             if cands.is_empty() { continue; }
             let c = cands[(zufall(&["2026", "angebot_verein", &id, &woche]) * cands.len() as f32) as usize % cands.len()];
-            let f = 0.85 + 0.4 * zufall(&["2026", "angebot_hoehe", &id, &woche]) as f64 + if wunsch { 0.1 } else { 0.0 };
+            let f = 0.85 + 0.4 * zufall(&["2026", "angebot_hoehe", &id, &woche]) as f64 + if wunsch { 0.1 } else { 0.0 } + hitze as f64;
             let fee = round_money(value * f);
             // on the list with a minimum price: lower offers are turned down without asking
             if self.world.players[p].listed && self.world.players[p].profil.mindestpreis > fee { continue; }
