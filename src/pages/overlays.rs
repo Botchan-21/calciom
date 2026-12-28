@@ -41,7 +41,7 @@ pub fn wirkung_karte(ui: &mut Ui, c: &mut Career) {
 /// Every page reachable from the menu, with its name (for the search and the bookmarks).
 pub fn alle_seiten(c: &Career) -> Vec<(Page, String)> {
     let mut v: Vec<(Page, String)> = vec![];
-    for (_, haupt) in MENU.iter().chain([&EINSTELLUNGEN]) {
+    for (_, haupt) in MENU.iter() {
         for h in haupt.iter() { for (p, n) in reiter(*h, c) { if !v.iter().any(|x| x.0 == p) { v.push((p, n.to_string())); } } }
     }
     v

@@ -15,7 +15,15 @@ pub(super) fn praesidium(ui: &mut Ui, v: &mut View, c: &mut Career) {
     }
     ui.title(&format!("{:.0}", conf), cx - 30.0, cy - 10.0, 52.0, col);
     ui.text_center(c.confidence_label(), cx, cy + 30.0, 20.0, Theme::text());
-    if let Some(dl) = c.ultimatum { ui.text_center(&crate::tf!("ui.pages.ultimatum_noch_tage", dl.saturating_sub(c.abs())), cx, cy + 64.0, 18.0, Theme::problem()); }
+    if let Some(dl) = c.ultimatum {
+        ui.text_center(&crate::tf!("ui.pages.ultimatum_noch_tage", dl.saturating_sub(c.abs())), cx, cy + 64.0, 18.0, Theme::problem());
+        // how the ultimatum stands: points from the matches since it was set (as on the phone)
+        let (n, ziel) = (crate::regeln::f("vereinswelt", "praesidium.ultimatum_spiele") as usize,
+                         crate::regeln::f("vereinswelt", "praesidium.ultimatum_punkte") as i32);
+        let seit = c.ultimatum_ab.map(|ab| c.spiele_seit(ab, false)).unwrap_or_default();
+        let punkte: i32 = seit.iter().take(n).map(|x| match x.1 { 'S' => 3, 'U' => 1, _ => 0 }).sum();
+        ui.text_center(&crate::tf!("ui.par.board.ultimatum", punkte, ziel, seit.len().min(n), n), cx, cy + 90.0, 15.0, Theme::text2());
+    }
     let r2 = Rect::new(x0() + 438.0, y, cbreite() - 434.0, 160.0);
     ui.card_titled(r2, crate::inhalt::t("zentrale.k.ziel"), Theme::gold());
     ui.title(&c.club().goal_kind, r2.x + 14.0, r2.y + 70.0, 34.0, Theme::text());
@@ -69,12 +77,37 @@ pub(super) fn praesidium(ui: &mut Ui, v: &mut View, c: &mut Career) {
         ui.text_semi(c.nebenziel_name(z), rz.x + 36.0, yy, 15.0, Theme::text());
         ui.text_right(&ui.fit(&zeile, 13.0, rz.w * 0.55), rz.x + rz.w - 14.0, yy, 13.0, Theme::text2());
     }
-    let r4 = Rect::new(x0() + 4.0, y + 496.0, cbreite(), (hoehe() - y - 512.0).max(100.0));
+    // the board meeting waiting for its answer, a takeover in progress, or the owner (verein4.rs, as on the phone)
+    let strip = c.v4.sitzung_offen || c.v4.uebernahme > 0 || c.wi.investor.is_some();
+    let strip_h = if strip { 74.0 } else { 0.0 };
+    if strip {
+        let rs = Rect::new(x0() + 4.0, y + 496.0, cbreite(), 62.0);
+        ui.card(rs);
+        if c.v4.sitzung_offen {
+            ui.text_semi(crate::inhalt::t("ui.b4.sitzung.betreff"), rs.x + 14.0, rs.y + 26.0, 17.0, Theme::achtung());
+            ui.text(&ui.fit(crate::inhalt::t("ui.b4.sitzung.text"), 14.0, rs.w - 660.0), rs.x + 14.0, rs.y + 48.0, 14.0, Theme::text2());
+            for k in 0..3 {
+                let b = Rect::new(rs.x + rs.w - 3.0 * 212.0 - 8.0 + k as f32 * 212.0, rs.y + 15.0, 204.0, 32.0);
+                if ui.button(b, crate::inhalt::t(&format!("ui.par.board.antwort.{k}")), k == 0) {
+                    match c.b4_sitzung_antwort(k) { Ok(m) => v.toast(&m, true), Err(e) => v.toast(&e, false) }
+                }
+            }
+        } else if c.v4.uebernahme > 0 {
+            ui.text_semi(&crate::tf!(&format!("ui.par.board.uebernahme.{}", c.v4.uebernahme.min(2)), c.v4.uebernahme_name.clone()), rs.x + 14.0, rs.y + 38.0, 17.0, Theme::achtung());
+        } else if let Some(inv) = &c.wi.investor {
+            let ambition = crate::inhalt::t(&format!("ui.b4.owner.{}", c.v4.owner_ambition.min(2)));
+            ui.text_semi(&crate::tf!("ui.par.board.owner", inv.name.clone(), money(inv.summe), ambition), rs.x + 14.0, rs.y + 38.0, 17.0, Theme::gold_text());
+        }
+    }
+    let r4 = Rect::new(x0() + 4.0, y + 496.0 + strip_h, cbreite(), (hoehe() - y - 512.0 - strip_h).max(100.0));
     ui.card_titled(r4, crate::inhalt::t("ui.pages.so_denkt_das_praesidium"), Theme::akzent());
-    // requests to the board: transfer funds, wage room, a facility grant
-    for (k, key) in ["ui.bitte.knopf_transfer", "ui.bitte.knopf_gehalt", "ui.bitte.knopf_ausbau"].iter().enumerate() { // roh
-        let b = Rect::new(r4.x + r4.w - 3.0 * 196.0 - 8.0 + k as f32 * 196.0, r4.y + 6.0, 188.0, 28.0);
-        if ui.button(b, crate::inhalt::t(key), false) { match c.vorstand_bitte(k as u8) { Ok(t) => { let gut = !t.is_empty() && c.bitten.last().map_or(false, |x| x.2 > 0.0); c.grund("Präsidium", crate::inhalt::t("ui.bitte.titel"), 0.0, &t); v.toast(&t, gut); } Err(e) => v.toast(&e, false) } } // roh
+    // requests to the board: transfer funds, wage room, a facility grant, a partner club (verein4.rs)
+    for (k, key) in ["ui.bitte.knopf_transfer", "ui.bitte.knopf_gehalt", "ui.bitte.knopf_ausbau", "ui.par.board.satelit"].iter().enumerate() { // roh
+        let b = Rect::new(r4.x + r4.w - 4.0 * 196.0 - 8.0 + k as f32 * 196.0, r4.y + 6.0, 188.0, 28.0);
+        if ui.button(b, crate::inhalt::t(key), false) {
+            let erg = if k == 3 { c.b4_bitte_satelit() } else { c.vorstand_bitte(k as u8) };
+            match erg { Ok(t) => { let gut = !t.is_empty() && c.bitten.last().map_or(false, |x| x.2 > 0.0); c.grund("Präsidium", crate::inhalt::t("ui.bitte.titel"), 0.0, &t); v.toast(&t, gut); } Err(e) => v.toast(&e, false) } // roh
+        }
     }
     let gr: Vec<_> = c.mensch.gruende.iter().rev().filter(|g| g.bezug == "Präsidium").take(((r4.h - 70.0) / 26.0).max(1.0) as usize).cloned().collect(); // roh
     if gr.is_empty() {

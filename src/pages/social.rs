@@ -16,8 +16,14 @@ pub(super) fn sozial_seite(ui: &mut Ui, v: &mut View, c: &mut Career) {
     let ich = c.social_konto("ich").cloned().unwrap_or_default();
     avatar(ui, comp.x + 16.0, comp.y + 16.0, 20.0, &ich);
     ui.text_semi(&ich.name, comp.x + 48.0, comp.y + 24.0, 17.0, Theme::text());
-    ui.text(&format!("@{} · {} {}", ich.handle, crate::social::follower_text(ich.follower), t("ui.soc.follower")),
+    ui.text(&format!("@{} · {} {} · {}", ich.handle, crate::social::follower_text(ich.follower), t("ui.soc.follower"),
+        crate::tf!("ui.par.soc.zahlen", c.social.beitraege.iter().filter(|b| b.autor == "ich").count(), c.social.folgt.len())),
         comp.x + 48.0, comp.y + 44.0, 13.0, Theme::text2());
+    if let Some(l) = c.social.letzte_lage {
+        let derby = if l.3 { t("ui.par.soc.derby") } else { "" };
+        ui.text_right(&crate::tf!("ui.par.soc.lage", l.1, l.2, derby, c.abs().saturating_sub(l.0)),
+            comp.x + comp.w - 16.0, comp.y + 44.0, 13.0, Theme::gedaempft());
+    }
     let feld = Rect::new(comp.x + 16.0, comp.y + 56.0, comp.w - 32.0, 36.0);
     if ui.hit(feld) { v.so_fokus = true; v.so_antwort.0 = None; }
     if ui.input_max(feld, &mut v.so_text, v.so_fokus, t("ui.soc.platzhalter"), 280) { v.so_fokus = false; }

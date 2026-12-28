@@ -831,6 +831,18 @@ fn standards_seite(ui: &mut Ui, v: &mut View, c: &mut Career) {
     if ui.button(Rect::new(r.x + r.w - 140.0, yy - 20.0, 126.0, 30.0), crate::inhalt::t("ui.pages.wechseln"), false) { c.vize_waehlen(); c.hierarchie(); }
     if c.std.vize.is_some() && ui.button(Rect::new(r.x + r.w - 276.0, yy - 20.0, 126.0, 30.0), crate::inhalt::t("ui.pages.binde_auto"), false) { c.std.vize = None; c.hierarchie(); }
     ui.paragraph(crate::inhalt::t("ui.pages.ohne_eigene_wahl_uebernimmt_der"), r.x + 14.0, r.y + 454.0, 15.0, r.w - 28.0, Theme::gedaempft());
+    // the set-piece routines (standards.rs, as on the phone): corner and free-kick, 0 mixed
+    let ry = r.y + 506.0;
+    ui.text_semi(crate::inhalt::t("ui.par.std.routinen"), r.x + 14.0, ry, 16.0, Theme::akzent());
+    for (k, was) in ["ecke", "freistoss"].into_iter().enumerate() {
+        let y = ry + 14.0 + k as f32 * 64.0;
+        ui.text(crate::inhalt::t(&format!("ui.par.std.{was}")), r.x + 14.0, y + 22.0, 15.0, Theme::text2());
+        let namen: Vec<&str> = (0..4).map(|i| crate::inhalt::t(&format!("ui.par.std.{was}.{i}"))).collect();
+        if let Some(i) = ui.segment(Rect::new(r.x + 190.0, y, r.w - 204.0, 32.0), &namen, c.std.routinen[k] as usize) {
+            c.std.routinen[k] = i as u8;
+            v.toast(crate::inhalt::t("ui.handy.routine_gesetzt"), true);
+        }
+    }
     let r2 = Rect::new(x0() + cbreite() * 0.5 + 10.0, seite_oben(), cbreite() * 0.5 - 6.0, hoehe() - seite_oben() - 16.0);
     ui.card_titled(r2, crate::inhalt::t("ui.wort.taktik_vorlagen"), Theme::gold());
     // Plan B (Taktik-Konzept 1.7): from a minute on, when the score says so, the mentality changes by itself

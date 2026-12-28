@@ -33,15 +33,20 @@ pub(super) fn medizin(ui: &mut Ui, v: &mut View, c: &mut Career) {
                 draw_rectangle(x, y + 58.0, bw / 4.0 - 4.0, 8.0, if i < st.phase { Theme::gut() } else if i == st.phase { Theme::achtung() } else { Theme::ueberlagerung() });
             }
             let bx = area.x + area.w - 16.0;
-            let risiko = if st.rueckfall > 1.0 { crate::tf!("med.hinweis.rueckfall_frueh", format!("{:.1}", st.rueckfall), crate::regeln::f("medizin", "reha.rueckfall_tage")) } else { crate::inhalt::t("med.hinweis.frueh_ohne").to_string() };
-            if ui.button(Rect::new(bx - 600.0, y + 6.0, 190.0, 32.0), crate::inhalt::t("ui.med.einsetzen"), false) { meldung = Some((p, c.frueh_einsetzen(p))); }
+            // the physio's relapse estimate and the recorded decision (menschen3.rs, as on the phone)
+            let risiko = match c.medizin_risiko(p) {
+                Some(r) => format!("{} · {}", crate::tf!("ui.par.med.risiko", format!("{r:.0}")),
+                    if st.rueckfall > 1.0 { crate::tf!("med.hinweis.rueckfall_frueh", format!("{:.1}", st.rueckfall), crate::regeln::f("medizin", "reha.rueckfall_tage")) } else { crate::inhalt::t("med.hinweis.frueh_ohne").to_string() }),
+                None => crate::inhalt::t("med.hinweis.frueh_ohne").to_string(),
+            };
+            if ui.button(Rect::new(bx - 600.0, y + 6.0, 190.0, 32.0), crate::inhalt::t("ui.med.einsetzen"), false) { meldung = Some((p, c.medizin_zwingen(p, false))); }
             ui.text_passend(&risiko, bx - 600.0, y + 58.0, 13.0, 190.0, 2, Theme::gedaempft());
             if let Some((_, _, _, kosten)) = c.reha_wirkung(p) {
                 if ui.button(Rect::new(bx - 400.0, y + 6.0, 190.0, 32.0), crate::inhalt::t("med.akt.reha"), false) { meldung = Some((p, c.reha_programm(p))); }
                 ui.text_passend(&crate::tf!("ui.med.kosten", money(kosten)), bx - 400.0, y + 58.0, 13.0, 190.0, 2, Theme::gedaempft());
             }
             if c.fitspritze_moeglich(p) {
-                if ui.button(Rect::new(bx - 200.0, y + 6.0, 190.0, 32.0), crate::inhalt::t("med.akt.fitspritze"), false) { meldung = Some((p, c.fitspritze(p))); }
+                if ui.button(Rect::new(bx - 200.0, y + 6.0, 190.0, 32.0), crate::inhalt::t("med.akt.fitspritze"), false) { meldung = Some((p, c.medizin_zwingen(p, true))); }
                 ui.text_passend(&crate::tf!("med.hinweis.fit_rueckfall", format!("{:.0}", crate::regeln::f("medizin", "fitspritze.rueckfall_faktor")), crate::regeln::f("medizin", "fitspritze.rueckfall_tage")), bx - 200.0, y + 58.0, 13.0, 190.0, 2, Theme::gedaempft());
             }
             draw_rectangle(area.x + 14.0, y + 96.0, area.w - 28.0, 1.0, Theme::kontur());

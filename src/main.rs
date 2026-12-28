@@ -226,8 +226,8 @@ fn stern(x: f32, y: f32, r: f32, c: Color) {
     let p = |i: i32| { let w = (i as f32 / 10.0 - 0.25) * std::f32::consts::TAU; let r = if i % 2 == 0 { r } else { r * 0.45 }; vec2(x + w.cos() * r, y + w.sin() * r) };
     for i in 0..10 { draw_triangle(vec2(x, y), p(i), p(i + 1), c); }
 }
-/// The icons of the menu bar, drawn in a 24-unit box round (x, y) (the fonts have none): house, person, board, dumbbell,
-/// arrows, sprout, stadium, cup, globe, coach, then settings (10) and match day (11).
+/// The icons of the menu bar, drawn in a 24-unit box round (x, y) (the fonts have none): the eight groups News, Home,
+/// Club, Manager, Board, Transfer, Competition, Settings, then match day (11) at the foot.
 fn menue_zeichen(g: usize, x: f32, y: f32, c: Color) {
     let d = 1.8;
     let zug = |p: &[(f32, f32)]| { for w in p.windows(2) { draw_line(x + w[0].0, y + w[0].1, x + w[1].0, y + w[1].1, d, c); } for q in p { draw_circle(x + q.0, y + q.1, d / 2.0, c); } };
@@ -236,17 +236,14 @@ fn menue_zeichen(g: usize, x: f32, y: f32, c: Color) {
     // part of a round line, from and to in turns (0 right, 0.25 down)
     let bogen = |a: f32, b: f32, r: f32, von: f32, bis: f32| zug(&(0..=10).map(|i| { let w = (von + (bis - von) * i as f32 / 10.0) * std::f32::consts::TAU; (a + r * w.cos(), b + r * w.sin()) }).collect::<Vec<_>>());
     match g {
-        0 => { zug(&[(-9.0, -1.0), (0.0, -9.0), (9.0, -1.0)]); zug(&[(-7.0, -2.5), (-7.0, 9.0), (7.0, 9.0), (7.0, -2.5)]); zug(&[(-2.5, 9.0), (-2.5, 2.5), (2.5, 2.5), (2.5, 9.0)]); }
-        1 => { k(0.0, -4.5, 4.0); bogen(0.0, 10.0, 7.5, 0.5, 1.0); }
-        2 => { q(-10.0, -8.0, 20.0, 16.0); zug(&[(0.0, -7.0), (0.0, -3.0)]); zug(&[(0.0, 3.0), (0.0, 7.0)]); k(0.0, 0.0, 3.0); }
-        3 => { zug(&[(-5.0, 0.0), (5.0, 0.0)]); for s in [-1.0, 1.0] { zug(&[(s * 6.0, -6.5), (s * 6.0, 6.5)]); zug(&[(s * 10.0, -3.5), (s * 10.0, 3.5)]); } }
-        4 => { zug(&[(-9.0, -4.0), (8.0, -4.0)]); zug(&[(4.0, -8.5), (8.5, -4.0)]); zug(&[(9.0, 5.0), (-8.0, 5.0)]); zug(&[(-4.0, 9.5), (-8.5, 5.0)]); }
-        5 => { zug(&[(0.0, 9.5), (0.0, -1.0)]); bogen(-8.0, -1.0, 8.0, 0.75, 1.0); zug(&[(-8.0, -9.0), (-8.0, -5.0)]); bogen(0.0, -9.0, 8.0, 0.25, 0.5); bogen(8.5, 4.0, 8.5, 0.5, 0.75); zug(&[(8.5, -4.5), (8.5, -2.0)]); bogen(0.0, -2.0, 8.5, 0.0, 0.25); }
-        6 => { zug(&[(-9.5, -3.5), (0.0, -9.0), (9.5, -3.5), (-9.5, -3.5)]); for a in [-6.5, -2.2, 2.2, 6.5] { zug(&[(a, -1.0), (a, 5.5)]); } zug(&[(-9.5, 8.5), (9.5, 8.5)]); }
-        7 => { zug(&[(-5.0, -9.0), (5.0, -9.0), (5.0, -3.0)]); zug(&[(-5.0, -9.0), (-5.0, -3.0)]); bogen(0.0, -3.0, 5.0, 0.0, 0.5); zug(&[(0.0, 2.0), (0.0, 8.0)]); zug(&[(-4.5, 9.0), (4.5, 9.0)]); bogen(-5.5, -4.5, 4.0, 0.25, 0.62); bogen(5.5, -4.5, 4.0, -0.12, 0.25); }
-        8 => { k(0.0, 0.0, 9.0); zug(&[(-9.0, 0.0), (9.0, 0.0)]); let l: Vec<(f32, f32)> = (0..=24).map(|i| { let w = i as f32 / 24.0 * std::f32::consts::TAU; (4.0 * w.cos(), 9.0 * w.sin()) }).collect(); zug(&l); }
-        9 => { k(0.0, -5.5, 3.6); bogen(0.0, 9.5, 8.0, 0.5, 1.0); zug(&[(-2.2, 2.5), (0.0, 5.0), (2.2, 2.5)]); zug(&[(0.0, 5.0), (0.0, 9.5)]); }
-        10 => { zug(&[(-9.0, -5.0), (0.5, -5.0)]); k(3.5, -5.0, 2.6); zug(&[(6.5, -5.0), (9.0, -5.0)]); zug(&[(-9.0, 5.0), (-6.5, 5.0)]); k(-3.5, 5.0, 2.6); zug(&[(-0.5, 5.0), (9.0, 5.0)]); }
+        0 => { q(-10.0, -7.0, 20.0, 14.0); zug(&[(-10.0, -7.0), (0.0, 1.0), (10.0, -7.0)]); }
+        1 => { zug(&[(-9.0, -1.0), (0.0, -9.0), (9.0, -1.0)]); zug(&[(-7.0, -2.5), (-7.0, 9.0), (7.0, 9.0), (7.0, -2.5)]); zug(&[(-2.5, 9.0), (-2.5, 2.5), (2.5, 2.5), (2.5, 9.0)]); }
+        2 => { zug(&[(-8.0, -9.0), (8.0, -9.0), (8.0, 1.0), (0.0, 9.5), (-8.0, 1.0), (-8.0, -9.0)]); }
+        3 => { k(0.0, -5.5, 3.6); bogen(0.0, 9.5, 8.0, 0.5, 1.0); zug(&[(-2.2, 2.5), (0.0, 5.0), (2.2, 2.5)]); zug(&[(0.0, 5.0), (0.0, 9.5)]); }
+        4 => { zug(&[(-9.5, -3.5), (0.0, -9.0), (9.5, -3.5), (-9.5, -3.5)]); for a in [-6.5, -2.2, 2.2, 6.5] { zug(&[(a, -1.0), (a, 5.5)]); } zug(&[(-9.5, 8.5), (9.5, 8.5)]); }
+        5 => { zug(&[(-9.0, -4.0), (8.0, -4.0)]); zug(&[(4.0, -8.5), (8.5, -4.0)]); zug(&[(9.0, 5.0), (-8.0, 5.0)]); zug(&[(-4.0, 9.5), (-8.5, 5.0)]); }
+        6 => { zug(&[(-5.0, -9.0), (5.0, -9.0), (5.0, -3.0)]); zug(&[(-5.0, -9.0), (-5.0, -3.0)]); bogen(0.0, -3.0, 5.0, 0.0, 0.5); zug(&[(0.0, 2.0), (0.0, 8.0)]); zug(&[(-4.5, 9.0), (4.5, 9.0)]); bogen(-5.5, -4.5, 4.0, 0.25, 0.62); bogen(5.5, -4.5, 4.0, -0.12, 0.25); }
+        7 => { zug(&[(-9.0, -5.0), (0.5, -5.0)]); k(3.5, -5.0, 2.6); zug(&[(6.5, -5.0), (9.0, -5.0)]); zug(&[(-9.0, 5.0), (-6.5, 5.0)]); k(-3.5, 5.0, 2.6); zug(&[(-0.5, 5.0), (9.0, 5.0)]); }
         _ => { k(0.0, 0.0, 9.5); let e: Vec<(f32, f32)> = (0..=5).map(|i| { let w = (i as f32 / 5.0 - 0.25) * std::f32::consts::TAU; (4.2 * w.cos(), 4.2 * w.sin()) }).collect(); zug(&e); }
     }
 }
@@ -272,7 +269,7 @@ fn stage_text(v: &View) -> (&'static str, &'static str, &'static str) {
         Page::Presse => (crate::inhalt::t("ui.pages.medien"), crate::inhalt::t("feed.art.journalist"), crate::inhalt::t("ui.main.was_schreibt_die_presse")),
         Page::Spieltag => if v.mv.as_ref().map(|m| m.phase == 2).unwrap_or(false) { (crate::inhalt::t("bereich.spieltag"), crate::inhalt::t("bericht.titel"), crate::inhalt::t("ui.main.so_lief_das_spiel")) } else { (crate::inhalt::t("bereich.spieltag"), crate::inhalt::t("gl.anpfiff"), crate::inhalt::t("ui.main.mach_deine_elf_bereit")) },
         Page::Optionen => (crate::inhalt::t("menu.bereich.system"), crate::inhalt::t("bereich.system"), crate::inhalt::t("ui.main.wie_soll_pes_m_aussehen")),
-        Page::Zusagen => (crate::inhalt::t("ui.menu.buero"), crate::inhalt::t("ui.zusagen.seite"), crate::inhalt::t("ui.zusagen.unter")),
+        Page::Zusagen => (crate::inhalt::t("ui.par.menu.home"), crate::inhalt::t("ui.zusagen.seite"), crate::inhalt::t("ui.zusagen.unter")),
         Page::Ziele => (crate::inhalt::t("bereich.verein"), crate::inhalt::t("aktion.ziele"), crate::inhalt::t("ui.main.was_will_der_verein_erreichen")),
         Page::Manager => (crate::inhalt::t("bereich.verein"), crate::inhalt::t("gm.mg.hero"), crate::inhalt::t("ui.main.wie_geht_es_dir")),
         Page::TrainerBaum => (crate::inhalt::t("bereich.verein"), crate::inhalt::t("ui.mst.seite"), crate::inhalt::t("ui.mst.unter")),
@@ -2110,7 +2107,7 @@ impl App {
         let (over, title, question) = stage_text(v);
         let challenge_ende = c.szenario.as_ref().is_some_and(|s| s.lauf.ergebnis.is_some() && !s.lauf.gesehen);
         // what lies behind a window gets no input: head line, page, bar and menu alike
-        let eingabe = (verdeckt || challenge_ende).then(|| ui.eingabe_sperren());
+        let eingabe = (verdeckt || challenge_ende || v.laci_offen).then(|| ui.eingabe_sperren());
         Self::kopf(ui, v, c, title, if over.is_empty() { "" } else { question });
         if let Some(e) = eingabe { ui.eingabe_freigeben(e); }
         // content
@@ -2134,7 +2131,7 @@ impl App {
         let modal_open = v.modal != Modal::None || feier_offen || v.ds_frage > 0 || challenge_ende;
         // an open right-click menu takes the clicks like a window (but without darkening the page)
         let kontext_offen = v.kontext.is_some() || v.verein_kontext.is_some();
-        let eingabe = (modal_open || kontext_offen).then(|| ui.eingabe_sperren());
+        let eingabe = (modal_open || kontext_offen || v.laci_offen).then(|| ui.eingabe_sperren());
         // a page that was slow last time gets one frame with "Loading …" first, so it never looks frozen (Fabian 26.11.)
         let seite = (v.page as u16, v.tab);
         if pages::seitenzeit(seite) > pages::LANGSAM_S && v.vorab != Some(seite) {
@@ -2159,10 +2156,13 @@ impl App {
         ui.rahmen.borrow_mut().clear();
         let t = (get_time() as f32 - v.changed_at) / 0.3;
         if t < 1.0 { draw_rectangle(pages::leiste_breite(), pages::KOPF_H, breite() - pages::leiste_breite(), hoehe() - pages::KOPF_H, alpha(Theme::grund(), 1.0 - crate::ui::sanft(t))); }
-        let eingabe = (modal_open || kontext_offen).then(|| ui.eingabe_sperren());
+        let eingabe = (modal_open || kontext_offen || v.laci_offen).then(|| ui.eingabe_sperren());
         let weiter = Self::top_bar(ui, v, c);
+        if let Some(e) = eingabe { ui.eingabe_freigeben(e); }
+        let eingabe = (modal_open || kontext_offen).then(|| ui.eingabe_sperren());
         Self::sidebar(ui, v, c);
         if let Some(e) = eingabe { ui.eingabe_freigeben(e); }
+        if v.laci_offen && !modal_open { Self::laci(ui, v, c); }
         ui.rahmen.borrow_mut().clear();
         // the selection frame moves only among what is on top: a window, or the page
         if modal_open || kontext_offen { ui.fokus_oben(); ui.pad.freigeben(schultern); }
@@ -2341,7 +2341,8 @@ impl App {
         out
     }
 
-    /// The menu bar: crest, the ten entries, at its foot support, music, settings and match day. Narrow with the icon over
+    /// The menu bar: crest, the eight groups, at its foot support, music and match day (settings is a group now).
+    /// Narrow with the icon over
     /// the name, or folded out with club name, league and the song playing.
     fn sidebar(ui: &mut Ui, v: &mut View, c: &mut Career) {
         let sw = pages::leiste_breite();
@@ -2381,15 +2382,15 @@ impl App {
             if zu { if ui.hover(b) { *ui.tooltip.borrow_mut() = Some(format!("{}: {t}", crate::inhalt::t("ui.musik.jetzt"))); } } // roh
             else { ui.text(crate::inhalt::t("ui.musik.jetzt"), 50.0, b.y + 12.0, 12.0, Theme::gedaempft()); ui.text(&ui.fit(t, 14.0, sw - 60.0), 50.0, b.y + 28.0, 14.0, Theme::text2()); }
         }
-        // settings and match day; on a match day its button wears the club's colour
-        for (i, (label, p)) in [(crate::inhalt::t("bereich.system"), Page::Optionen), (if heute { crate::inhalt::t("ui.main.heute_spieltag") } else { crate::inhalt::t("bereich.spieltag") }, Page::Spieltag)].into_iter().enumerate() {
-            let r = if zu { Rect::new(6.0 + i as f32 * 48.0, hoehe() - 56.0, 44.0, 44.0) } else { Rect::new(10.0, hoehe() - 88.0 + i as f32 * 40.0, sw - 20.0, 38.0) };
-            let (voll, h) = (i == 1 && heute, ui.hover(r));
+        // match day at the foot; on a match day its button wears the club's colour
+        for (label, p) in [(if heute { crate::inhalt::t("ui.main.heute_spieltag") } else { crate::inhalt::t("bereich.spieltag") }, Page::Spieltag)] {
+            let r = if zu { Rect::new(sw / 2.0 - 22.0, hoehe() - 56.0, 44.0, 44.0) } else { Rect::new(10.0, hoehe() - 48.0, sw - 20.0, 38.0) };
+            let (voll, h) = (heute, ui.hover(r));
             if voll { rrect(r.x, r.y, r.w, r.h, r.h / 2.0, Theme::verein()); } else if h || v.page == p { rrect(r.x, r.y, r.w, r.h, r.h / 2.0, Theme::knopf()); }
             let f = if voll { Theme::verein_auf() } else if h || v.page == p { Theme::text() } else { Theme::text2() };
-            menue_zeichen(10 + i, if zu { r.x + 22.0 } else { r.x + 22.0 }, r.y + r.h / 2.0, f);
+            menue_zeichen(11, r.x + 22.0, r.y + r.h / 2.0, f);
             if zu { if h { *ui.tooltip.borrow_mut() = Some(label.to_string()); } } else { ui.text_semi(&ui.fit(label, 16.0, r.w - 52.0), r.x + 44.0, r.y + r.h / 2.0 + 6.0, 16.0, f); }
-            if ui.hit(r) && !(c.fired && nur_mit_verein(p)) { v.go(p); }
+            if ui.hit(r) && !(c.fired && nur_mit_verein(p)) { v.laci_offen = false; v.go(p); }
         }
     }
 
@@ -2402,12 +2403,21 @@ impl App {
         // label, chosen, counter, the page and its inner tab
         let mut links: Vec<(&str, bool, usize, Option<Page>, usize)> = vec![];
         let mut name = titel;
+        let mut laci_knopf: Option<&str> = None;
         if let Some((g, h)) = haupt_von(v.page) {
-            let (schluessel, hs) = MENU.get(g).copied().unwrap_or(EINSTELLUNGEN);
+            let (schluessel, hs) = MENU[g];
             name = crate::inhalt::t(schluessel);
             v.reiter_merk.insert(h.0, v.page);
             v.reiter_merk.insert(schluessel, v.page);
-            for x in hs {
+            // Club's twelve submenus live in the drawer (as on the phone); the head carries its button and,
+            // on the line-up page, the four inner tabs the drawer doors open
+            if g == 2 {
+                laci_knopf = Some(if v.page == Page::Aufstellung {
+                    ["aktion.aufstellung", "ui.stil.reiter", "ui.anw.reiter", "ui.pages.standards_und_vorlagen"][v.tab.min(3)]
+                } else { h.0 });
+                for (i, l) in pages::kopf_reiter(v.page, c).into_iter().enumerate() { links.push((l, v.tab == i, 0, Some(v.page), i)); }
+            }
+            for x in if g == 2 { &[][..] } else { hs } {
                 let Some(p) = reiter_ziel(v, *x, c) else { continue };
                 let innen = pages::kopf_reiter(p, c);
                 if innen.is_empty() { links.push((crate::inhalt::t(x.0), x.0 == h.0, if x.0 == h.0 && x.1.len() > 1 { 0 } else { x.1.iter().map(|y| zaehler(y.0, c)).sum() }, Some(p), 0)); }
@@ -2417,7 +2427,8 @@ impl App {
         let x1 = x0() + 6.0;
         // long languages or narrow windows: first the search shrinks to its icon, then the letters get smaller
         let (gap, w) = (24.0, |ui: &Ui, l: &(&str, bool, usize, Option<Page>, usize), gr: f32| ui.measure_semi(l.0, gr) + if l.2 > 0 { 8.0 + ui.measure(&l.2.to_string(), 14.0) } else { 0.0 });
-        let summe = |ui: &Ui, gr: f32| ui.measure_title(name, 15.0 + gr) + if links.is_empty() { 0.0 } else { 34.0 } + links.iter().map(|l| w(ui, l, gr)).sum::<f32>() + gap * (gr / 17.0) * links.len().saturating_sub(1) as f32;
+        let laci_b = laci_knopf.map(|k| ui.measure_semi(crate::inhalt::t(k), 16.0) + 58.0).unwrap_or(0.0);
+        let summe = |ui: &Ui, gr: f32| ui.measure_title(name, 15.0 + gr) + laci_b + if links.is_empty() { 0.0 } else { 34.0 } + links.iter().map(|l| w(ui, l, gr)).sum::<f32>() + gap * (gr / 17.0) * links.len().saturating_sub(1) as f32;
         let platz = |ui: &Ui, eng: bool| Self::kopf_rechts(ui, v, c, eng).0 - 16.0 - x1;
         let eng = summe(ui, 17.0) > platz(ui, false);
         KOPF_ENG.store(eng, std::sync::atomic::Ordering::Relaxed);
@@ -2425,6 +2436,18 @@ impl App {
         let gr = [17.0, 16.0, 15.0, 14.0, 13.0, 12.0].into_iter().find(|&g| summe(ui, g) <= frei).unwrap_or(11.0);
         ui.title(name, x1, 43.0, 15.0 + gr, Theme::text());
         let mut x = x1 + ui.measure_title(name, 15.0 + gr) + 34.0;
+        // the Club drawer button: the open submenu, a click slides the twelve submenus in
+        if let Some(k) = laci_knopf {
+            let r = Rect::new(x - 10.0, 13.0, laci_b - 24.0, 38.0);
+            let h = ui.hover(r);
+            rrect(r.x, r.y, r.w, r.h, r.h / 2.0, if v.laci_offen { Theme::verein() } else if h { Theme::knopf() } else { Theme::erhoehung() });
+            let f = if v.laci_offen { Theme::verein_auf() } else { Theme::text() };
+            for dy in [-6.0, 0.0, 6.0] { draw_line(r.x + 14.0, r.y + 19.0 + dy, r.x + 28.0, r.y + 19.0 + dy, 2.0, f); }
+            ui.text_semi(crate::inhalt::t(k), r.x + 38.0, r.y + 25.0, 16.0, f);
+            if h { *ui.tooltip.borrow_mut() = Some(crate::inhalt::t("ui.par.menu.laci").to_string()); }
+            if ui.hit(r) { v.laci_offen = !v.laci_offen; }
+            x += laci_b;
+        }
         if links.is_empty() && !frage.is_empty() { ui.text(&ui.fit(frage, 16.0, frei - (x - x1) + 8.0), x - 10.0, 41.0, 16.0, Theme::text2()); }
         let mut ziel = ui.pad.naechster_reiter(controller::LB, controller::RB, links.iter().position(|l| l.1).unwrap_or(0), links.len()).map(|i| (links[i].3, links[i].4));
         for l in &links {
@@ -2460,11 +2483,12 @@ impl App {
         }
     }
 
-    /// One entry of the menu bar. The keys 1 … 9, 0 open the entries; a click on the office's counter opens the inbox.
+    /// One group of the menu bar. The keys 1 … 8 open the groups (Club slides its drawer in); a click on the
+    /// News counter opens the inbox, on the Club counter the dressing room.
     fn menue_zeile(ui: &mut Ui, v: &mut View, c: &Career, g: usize, r: Rect, breit: bool) {
         let Some(ziel) = menue_ziel(v, g, c) else { return };
         let name = crate::inhalt::t(MENU[g].0);
-        let sel = haupt_von(v.page).is_some_and(|x| x.0 == g);
+        let sel = haupt_von(v.page).is_some_and(|x| x.0 == g) || (g == 2 && v.laci_offen);
         let h = ui.hover(r);
         // the pill: round the icon (narrow) or the whole row (folded out)
         let ph = (r.h - 18.0).clamp(26.0, 34.0);
@@ -2484,16 +2508,48 @@ impl App {
             let m = if breit { Rect::new(p.x + p.w - w - 12.0, p.y + p.h / 2.0 - 11.0, w, 22.0) } else { Rect::new((p.x + p.w - 6.0).min(r.x + r.w - w - 4.0), p.y - 6.0, w, 22.0) };
             rrect(m.x, m.y, m.w, m.h, 11.0, Theme::text());
             ui.text_center(&s, m.x + m.w / 2.0, m.y + 16.0, 13.0, Theme::grund());
-            if g == 0 && ui.hit(m) { v.go(Page::Posteingang); }
-            // the number at the squad: who it counts, and the page where they stand (Kai 27.12.)
-            if g == 1 {
+            if g == 0 && ui.hit(m) { v.laci_offen = false; v.go(Page::Posteingang); }
+            // the number at Club: who it counts, and the page where they stand (Kai 27.12.)
+            if g == 2 {
                 if ui.hover(m) { *ui.tooltip.borrow_mut() = Some(crate::tf!("ui.pages.spieler_sind_unzufrieden", z)); }
-                if ui.hit(m) { v.go(Page::Kabine); }
+                if ui.hit(m) { v.laci_offen = false; v.go(Page::Kabine); }
             }
         }
         let key = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6, KeyCode::Key7, KeyCode::Key8, KeyCode::Key9, KeyCode::Key0][g];
         let taste = is_key_pressed(key) && v.modal == Modal::None && !v.market_focus && v.page != Page::Posteingang && v.page != Page::Presse && v.page != Page::Spieltag && v.page != Page::Kabine;
-        if ui.hit(r) || taste { v.go(ziel); }
+        if ui.hit(r) || taste { if g == 2 { v.laci_offen = !v.laci_offen; } else { v.laci_offen = false; v.go(ziel); } }
+    }
+
+    /// The Club drawer: the twelve submenus beside the menu bar, as on the phone. A click on a submenu opens its
+    /// page last used there (the four line-up doors open their inner tab); a click beside the drawer or Esc closes it.
+    fn laci(ui: &mut Ui, v: &mut View, c: &Career) {
+        let panel = Rect::new(pages::leiste_breite(), 0.0, 320.0, hoehe());
+        draw_rectangle(panel.x + panel.w, 0.0, breite() - panel.x - panel.w, hoehe(), Color::new(0.0, 0.0, 0.0, 0.35));
+        draw_rectangle(panel.x, 0.0, panel.w, hoehe(), Theme::leiste());
+        draw_rectangle(panel.x + panel.w - 1.0, 0.0, 1.0, hoehe(), Theme::linie());
+        ui.rahmen(panel);
+        let name = if c.fired { crate::inhalt::t("ui.par.menu.club").to_string() } else { c.club().name.clone() };
+        ui.title(&ui.fit(&name, 22.0, panel.w - 40.0), panel.x + 20.0, 48.0, 22.0, Theme::text());
+        ui.text(crate::inhalt::t("ui.par.menu.laci"), panel.x + 20.0, 72.0, 14.0, Theme::text2());
+        let offen = haupt_von(v.page).filter(|x| x.0 == 2).map(|x| x.1);
+        let zh = ((hoehe() - 104.0) / 12.0).min(52.0);
+        for (i, h) in MENU[2].1.iter().enumerate() {
+            let r = Rect::new(panel.x + 10.0, 92.0 + i as f32 * zh, panel.w - 20.0, zh - 6.0);
+            let ziel = reiter_ziel(v, *h, c);
+            // the open submenu: its page stands open, on the line-up page the door of the open inner tab
+            let sel = match pages::laci_tab(*h) {
+                Some(t) => v.page == Page::Aufstellung && v.tab == t,
+                None => offen.is_some_and(|o| o.0 == h.0),
+            };
+            let hov = ziel.is_some() && ui.hover(r);
+            if sel { rrect(r.x, r.y, r.w, r.h, 10.0, Theme::verein()); } else if hov { rrect(r.x, r.y, r.w, r.h, 10.0, Theme::knopf()); }
+            let f = if sel { Theme::verein_auf() } else if ziel.is_some() { Theme::text() } else { Theme::gedaempft() };
+            ui.text_semi(&ui.fit(crate::inhalt::t(h.0), 17.0, r.w - 44.0), r.x + 16.0, r.y + r.h / 2.0 + 6.0, 17.0, f);
+            draw_line(r.x + r.w - 21.0, r.y + r.h / 2.0 - 6.0, r.x + r.w - 15.0, r.y + r.h / 2.0, 2.0, f);
+            draw_line(r.x + r.w - 15.0, r.y + r.h / 2.0, r.x + r.w - 21.0, r.y + r.h / 2.0 + 6.0, 2.0, f);
+            if let Some(z) = ziel { if ui.hit(r) { v.go(z); if let Some(t) = pages::laci_tab(*h) { v.tab = t; } v.laci_offen = false; } }
+        }
+        if is_key_pressed(KeyCode::Escape) || (is_mouse_button_pressed(MouseButton::Left) && ui.mouse.x > panel.x + panel.w) { v.laci_offen = false; }
     }
 
     /// The button to the donation page (supporter.rs): a heart, with its label in the wide bar, as a tooltip when folded.
@@ -2596,7 +2652,7 @@ impl App {
         let c = self.career.as_mut().unwrap();
         c.feiern.clear(); c.auslosungen.clear();
         self.v.ds_frage = 0; self.v.modal = pages::Modal::None;
-        let seiten: Vec<pages::Page> = [pages::Page::Spieltag].into_iter().chain(pages::MENU.iter().chain([&pages::EINSTELLUNGEN]).flat_map(|m| m.1.iter().flat_map(|h| h.1.iter().map(|x| x.0)))).chain([pages::Page::Spielerprofil]).collect();
+        let seiten: Vec<pages::Page> = [pages::Page::Spieltag].into_iter().chain(pages::MENU.iter().flat_map(|m| m.1.iter().flat_map(|h| h.1.iter().map(|x| x.0)))).chain([pages::Page::Spielerprofil]).collect();
         let p = c.squad()[3];
         let fenster = [pages::Modal::Aktionen(p), pages::Modal::Anfrage(c.world.clubs[(c.own + 1) % c.world.clubs.len()].id as usize % c.world.players.len(), false), pages::Modal::Suche, pages::Modal::Spielplan(c.own), pages::Modal::Details(p), pages::Modal::Entlassen(p)];
         let i = r.i;

@@ -459,6 +459,18 @@ fn liga_meldung(ui: &mut Ui, v: &mut View, c: &mut Career, k: &crate::ligaregeln
     if let Some(n) = k.liste { text.push(crate::tf!("ui.meldung.liga_regel", n, k.frei_bis)); }
     if let Some(n) = k.fremde_max { text.push(crate::tf!("ui.meldung.liga_fremde", n, fremd)); }
     if let Some(n) = k.eigen_min { text.push(crate::tf!("ui.meldung.liga_eigen", n, heim)); }
+    // the full quota as the phone shows it: foreigners, non-EU, home-trained
+    let senioren: Vec<usize> = c.squad().into_iter().filter(|&p| c.world.players[p].youth == 0).collect();
+    let heim_nr = c.land_nr(c.own);
+    if let Some(n) = k.auslaender_max {
+        let fremd = senioren.iter().filter(|&&p| { let nat = c.world.players[p].nat; nat > 0 && nat != heim_nr }).count();
+        text.push(crate::tf!("ui.par.meldung.auslaender", fremd, n));
+    }
+    if let Some(n) = k.nicht_eu_max { text.push(crate::tf!("ui.par.meldung.nicht_eu", n)); }
+    if let Some(n) = k.eigen_min {
+        let heimisch = senioren.iter().filter(|&&p| c.heimisch(c.own, p)).count();
+        text.push(crate::tf!("ui.par.meldung.heimisch", heimisch, n));
+    }
     if !k.sicher { text.push(t("ui.meldung.liga_geschaetzt").into()); }
     let offen = c.liga_meldung_offen(c.own);
     let info = Rect::new(r.x, r.y, r.w, 76.0);

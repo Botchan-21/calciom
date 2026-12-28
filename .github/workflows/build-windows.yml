@@ -38,10 +38,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG=mobile-v4-2.3.0
+          TAG=mobile-v4-2.3.1
           gh release delete "$TAG" --yes --cleanup-tag || true
           gh release create "$TAG" \
             calciom-mobile-v4-windows-x86_64.zip \
             calciom-mobile-v4-windows-x86_64.sha256 \
-            --title "CalcioM mobile v4 (based on 2.3.0)" \
+            --title "CalcioM mobile v4 (based on 2.3.0, phone pairing fix + Windows parity)" \
             --notes "Windows build of the mobile fork: landscape phone UI over Tailscale/LAN, FFP, Social Media. Unpack and run calciom.exe; enable Settings > Phone to connect your phone."

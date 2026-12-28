@@ -15,7 +15,7 @@ thread_local! { static SCHALTER: std::cell::Cell<bool> = const { std::cell::Cell
 pub fn seite_oben() -> f32 { OBEN.with(|o| o.get()) }
 pub(super) fn oben_setzen(p: Page, c: &Career) {
     use Page::*;
-    let ohne = matches!(p, Zentrale | Aufstellung | Spielerprofil | Vergleich | Vorbereitung | Jugendnetz | Ziele | Zusagen | Klima | Fans | Marken | Trainerteam | Personalmarkt | Vereinswelt | Nationalteams | NtWettbewerbe | U21Teams | U21Wettbewerbe | Zeitung | Manager | TrainerBaum | Bilanz | Tagebuch | Handbuch | Regeln | Profi | Portal);
+    let ohne = matches!(p, Zentrale | Aufstellung | Spielerprofil | Vergleich | Vorbereitung | Jugendnetz | Ziele | Zusagen | Klima | Fans | Marken | Trainerteam | Personalmarkt | Vereinswelt | NtWettbewerbe | U21Wettbewerbe | Zeitung | Manager | TrainerBaum | Bilanz | Tagebuch | Handbuch | Regeln | Profi | Portal);
     SCHALTER.with(|s| s.set(!umschalter(p, c).is_empty()));
     OBEN.with(|o| o.set(KOPF_H + 16.0 + if ohne { 0.0 } else { 44.0 } + if umschalter(p, c).is_empty() { 0.0 } else { 44.0 }));
 }
@@ -27,54 +27,62 @@ pub enum Page {
     Awards, TheBest, LigaPreise, Privat, Uefa, Kadermeldung, Spielplan, Vereinsstatistik, TrainerBaum, Ziele, Zusagen, Manager, Stadion, Personalmarkt, Zustaendig, Geschichte, Tagebuch, Klima, Marken, Kaderplanung, Vergleich, Vorbereitung, Analyse, Zeitung, Fans, Ranglisten, Vereine, Vereinswelt, Portal, Handbuch, Regeln, Profi, Spielerprofil, Zentrale, Kooperationen, ZweiteMannschaft, Jugendnetz, Merkliste, Trainerteam, Nationalteams, NtWettbewerbe, U21Teams, U21Wettbewerbe, Spiele, Bilanz, Galerie, Sozial,
 }
 
-/// The side menu (Fabian 01.12.: ten fixed entries): entry → tabs in the page head → the pages of a tab (a switch on the
-/// right of the head). Every page keeps its id; an entry opens the page last used there.
+/// The side menu in Gote's eight groups, as on the phone (UI v4): News, Home, Club, Manager, Board, Transfer,
+/// Competition, Settings. Group → submenus (tabs in the page head) → the pages of a submenu (a switch under the head).
+/// Club has twelve submenus and opens as a drawer instead of head tabs (main.rs); Line-up, Style, Instruction and
+/// Set Pieces are four doors into the line-up page with its inner tabs, as on the phone. Every other page stands in
+/// exactly one place; Social Media, Scouting and Calendar keep one door on the desktop (News, Transfer, Home).
+/// An entry opens the page last used there.
 pub type Haupt = (&'static str, &'static [(Page, &'static str)]);
-pub const MENU: [(&str, &[Haupt]); 10] = [
-    ("ui.menu.buero", &[("ui.menu.zentrale", &[(Page::Zentrale, "bereich.zentrale")]),
-        ("zentrale.k.posteingang", &[(Page::Posteingang, "zentrale.k.posteingang")]),
+pub const MENU: [(&str, &[Haupt]); 8] = [
+    ("ui.par.menu.news", &[("zentrale.k.posteingang", &[(Page::Posteingang, "zentrale.k.posteingang")]),
+        ("zentrale.k.medien", &[(Page::Presse, "feed.art.journalist"), (Page::Zeitung, "md.pool.typ.zeitung")]),
+        ("ui.soc.seite", &[(Page::Sozial, "ui.soc.seite")])]),
+    ("ui.par.menu.home", &[("ui.menu.zentrale", &[(Page::Zentrale, "bereich.zentrale")]),
         ("ui.zusagen.seite", &[(Page::Zusagen, "ui.zusagen.seite")]),
         ("gl.kopf.ergebnisse.alle", &[(Page::Kalender, "gl.kopf.ergebnisse.alle"), (Page::Spiele, "ui.pages.spielplan_eigen")])]),
-    ("ui.menu.kader", &[("ui.menu.spieler", &[(Page::Kader, "zentrale.k.kader")]),
-        ("vg.pg.dim.kabine", &[(Page::Kabine, "vg.pg.dim.kabine")]),
-        // KIT (dcMario83): the club's kits in 3D and the PES Kit Studio editor (kitstudio.rs)
-        ("kit.menu", &[(Page::Kits, "kit.menu")]),
-        ("ui.menu.planung", &[(Page::Kaderplanung, "aktion.kaderplanung"), (Page::Kadermeldung, "ui.meldung.seite"), (Page::Vergleich, "menu.spielervergleich.titel")])]),
-    ("ui.menu.taktik", &[("aktion.aufstellung", &[(Page::Aufstellung, "aktion.aufstellung")]),
+    ("ui.par.menu.club", &[("ui.menu.spieler", &[(Page::Kader, "zentrale.k.kader"), (Page::Kabine, "vg.pg.dim.kabine"), (Page::Kits, "kit.menu")]),
+        ("ui.menu.planung", &[(Page::Kaderplanung, "aktion.kaderplanung"), (Page::Kadermeldung, "ui.meldung.seite"), (Page::Vergleich, "menu.spielervergleich.titel")]),
+        ("aktion.aufstellung", &[(Page::Aufstellung, "aktion.aufstellung")]),
+        ("ui.stil.reiter", &[(Page::Aufstellung, "ui.stil.reiter")]),
+        ("ui.anw.reiter", &[(Page::Aufstellung, "ui.anw.reiter")]),
+        ("ui.pages.standards_und_vorlagen", &[(Page::Aufstellung, "ui.pages.standards_und_vorlagen")]),
         ("ui.menu.gegner", &[(Page::Vorbereitung, "ui.pages.spielvorbereitung")]),
-        ("menu.analyse.titel", &[(Page::Analyse, "menu.analyse.titel")])]),
-    ("ui.menu.training", &[("status.training", &[(Page::Training, "status.training")]),
-        ("kachel.medizin", &[(Page::Medizin, "kachel.medizin")])]),
-    ("ui.menu.transfers", &[("ux.abschnitt.markt", &[(Page::Transfermarkt, "ux.abschnitt.markt")]),
-        ("ux.abschnitt.verhandlungen", &[(Page::Verhandlungen, "ux.abschnitt.verhandlungen")]),
-        ("profil.teil.8", &[(Page::Scouting, "profil.teil.8")]),
-        ("aka.pille.merkliste", &[(Page::Merkliste, "aka.pille.merkliste")])]),
-    ("ui.menu.jugend", &[("aka.gruppe.akademie", &[(Page::Akademie, "aka.gruppe.akademie")]),
-        ("ui.main.jugendnetz", &[(Page::Jugendnetz, "ui.main.jugendnetz")]),
-        ("ui.menu.partner", &[(Page::Kooperationen, "ui.farm.kooperationen"), (Page::ZweiteMannschaft, "ui.game.zweite_mannschaft")])]),
-    ("ui.menu.verein", &[("ui.menu.vorstand", &[(Page::Praesidium, "klima.praesidium"), (Page::Ziele, "aktion.ziele"), (Page::Klima, "ui.main.vereinsklima"), (Page::Fans, "menu.fans_und_stimmung.titel")]),
-        ("bereich.finanzen", &[(Page::Finanzen, "bereich.finanzen"), (Page::Marken, "ui.main.marken_und_sponsoren")]),
-        ("ui.menu.stadion", &[(Page::Stadion, "menu.stadion_und_anlagen.titel")]),
+        ("menu.analyse.titel", &[(Page::Analyse, "menu.analyse.titel")]),
         ("md.ui.chip.personal", &[(Page::Trainerteam, "ui.main.trainerteam"), (Page::Personalmarkt, "ui.main.personalmarkt"), (Page::Zustaendig, "ui.zst.seite")]),
-        ("ui.menu.geschichte", &[(Page::Geschichte, "menu.vereinsgeschichte.titel"), (Page::Saisonrueckblick, "ui.rb.seite"), (Page::Galerie, "ui.galerie.seite")])]),
-    ("ui.menu.wettbewerbe", &[("ui.menu.tabelle", &[(Page::Tabellen, "ui.pages.tabellen")]),
-        ("ui.spielplan.seite", &[(Page::Spielplan, "ui.spielplan.seite")]),
-        ("ux.abschnitt.rankings", &[(Page::Ranglisten, "ux.abschnitt.rankings"), (Page::Vereinsstatistik, "ui.vstat.seite")]),
-        ("ui.menu.preise", &[(Page::Awards, "ui.preis.ballon_seite"), (Page::TheBest, "ui.preis.best_seite"), (Page::LigaPreise, "ui.preis.liga_seite")]),
-        ("ui.uefa.seite", &[(Page::Uefa, "ui.uefa.seite")])]),
-    ("ui.menu.welt", &[("ui.menu.vereine", &[(Page::Vereine, "suche.ueberschrift"), (Page::Vereinswelt, "ui.main.vereinswelt")]),
-        ("ui.nt.seite", &[(Page::Nationalteams, "ui.nt.reiter.teams"), (Page::NtWettbewerbe, "zentrale.wettbewerbe"), (Page::U21Teams, "ui.menu.u21"), (Page::U21Wettbewerbe, "ui.menu.u21_wettbewerbe")]),
-        ("zentrale.k.medien", &[(Page::Presse, "feed.art.journalist"), (Page::Zeitung, "md.pool.typ.zeitung"), (Page::Sozial, "ui.soc.seite")])]),
-    ("ui.menu.trainer", &[("ui.menu.profil", &[(Page::Trainer, "aktion.trainerprofil"), (Page::Manager, "gm.mg.hero")]),
+        ("status.training", &[(Page::Training, "status.training")]),
+        ("kachel.medizin", &[(Page::Medizin, "kachel.medizin")]),
+        ("profil.jugend", &[(Page::Akademie, "aka.gruppe.akademie"), (Page::Jugendnetz, "ui.main.jugendnetz"), (Page::Kooperationen, "ui.farm.kooperationen"), (Page::ZweiteMannschaft, "ui.game.zweite_mannschaft")])]),
+    ("ui.par.menu.manager", &[("ui.menu.profil", &[(Page::Trainer, "aktion.trainerprofil"), (Page::Manager, "gm.mg.hero")]),
         ("ui.mst.seite", &[(Page::TrainerBaum, "ui.mst.seite")]),
         ("ui.privat.seite", &[(Page::Privat, "ui.privat.seite")]),
         ("ui.bilanz.seite", &[(Page::Bilanz, "ui.bilanz.seite"), (Page::Tagebuch, "gm.tb.hero")])]),
+    ("ui.par.menu.board", &[("ui.menu.vorstand", &[(Page::Praesidium, "klima.praesidium"), (Page::Ziele, "aktion.ziele"), (Page::Klima, "ui.main.vereinsklima"), (Page::Fans, "menu.fans_und_stimmung.titel")]),
+        ("ui.menu.stadion", &[(Page::Stadion, "menu.stadion_und_anlagen.titel")]),
+        ("ui.menu.geschichte", &[(Page::Geschichte, "menu.vereinsgeschichte.titel"), (Page::Saisonrueckblick, "ui.rb.seite"), (Page::Galerie, "ui.galerie.seite")])]),
+    ("ui.par.menu.transfer", &[("ux.abschnitt.markt", &[(Page::Transfermarkt, "ux.abschnitt.markt")]),
+        ("ux.abschnitt.verhandlungen", &[(Page::Verhandlungen, "ux.abschnitt.verhandlungen")]),
+        ("profil.teil.8", &[(Page::Scouting, "profil.teil.8")]),
+        ("aka.pille.merkliste", &[(Page::Merkliste, "aka.pille.merkliste")]),
+        ("bereich.finanzen", &[(Page::Finanzen, "bereich.finanzen"), (Page::Marken, "ui.main.marken_und_sponsoren")])]),
+    ("ui.par.menu.competition", &[("ui.menu.tabelle", &[(Page::Tabellen, "ui.pages.tabellen")]),
+        ("ui.spielplan.seite", &[(Page::Spielplan, "ui.spielplan.seite")]),
+        ("ux.abschnitt.rankings", &[(Page::Ranglisten, "ux.abschnitt.rankings"), (Page::Vereinsstatistik, "ui.vstat.seite")]),
+        ("ui.menu.preise", &[(Page::Awards, "ui.preis.ballon_seite"), (Page::TheBest, "ui.preis.best_seite"), (Page::LigaPreise, "ui.preis.liga_seite")]),
+        ("ui.uefa.seite", &[(Page::Uefa, "ui.uefa.seite")]),
+        ("ui.menu.welt", &[(Page::Vereine, "suche.ueberschrift"), (Page::Vereinswelt, "ui.main.vereinswelt"), (Page::Nationalteams, "ui.nt.reiter.teams"), (Page::NtWettbewerbe, "zentrale.wettbewerbe"), (Page::U21Teams, "ui.menu.u21"), (Page::U21Wettbewerbe, "ui.menu.u21_wettbewerbe")])]),
+    ("ui.par.menu.settings", &[("menu.optionen.titel", &[(Page::Optionen, "menu.optionen.titel")]),
+        ("ui.main.handbuch", &[(Page::Handbuch, "ui.main.handbuch")]),
+        ("ui.menu.erweitert", &[(Page::Regeln, "menu.regeln_und_anpassung.titel"), (Page::Profi, "menu.profi_details.titel"), (Page::Portal, "md.pool.typ.portal")])]),
 ];
-/// Settings (bottom left, no menu entry) with their tabs.
-pub const EINSTELLUNGEN: (&str, &[Haupt]) = ("bereich.system", &[("menu.optionen.titel", &[(Page::Optionen, "menu.optionen.titel")]), ("ui.main.handbuch", &[(Page::Handbuch, "ui.main.handbuch")]), ("ui.menu.erweitert", &[(Page::Regeln, "menu.regeln_und_anpassung.titel"), (Page::Profi, "menu.profi_details.titel"), (Page::Portal, "md.pool.typ.portal")])]);
-/// The menu entry (MENU.len() for the settings) and the tab a page belongs to.
+/// The inner tab a Club drawer door opens on the line-up page (Line-up, Style, Instruction, Set Pieces); None for the rest.
+pub fn laci_tab(h: Haupt) -> Option<usize> {
+    match h.0 { "aktion.aufstellung" => Some(0), "ui.stil.reiter" => Some(1), "ui.anw.reiter" => Some(2), "ui.pages.standards_und_vorlagen" => Some(3), _ => None }
+}
+/// The menu group and the submenu a page belongs to. The line-up page reports its first door (Line-up);
+/// the head shows the open inner tab's name instead (main.rs).
 pub fn haupt_von(p: Page) -> Option<(usize, Haupt)> {
-    MENU.iter().chain([&EINSTELLUNGEN]).enumerate().find_map(|(g, (_, hs))| hs.iter().find(|h| h.1.iter().any(|x| x.0 == p)).map(|h| (g, *h)))
+    MENU.iter().enumerate().find_map(|(g, (_, hs))| hs.iter().find(|h| h.1.iter().any(|x| x.0 == p)).map(|h| (g, *h)))
 }
 /// The page a tab opens: the one last used there.
 pub fn reiter_ziel(v: &View, h: Haupt, c: &Career) -> Option<Page> {
@@ -88,13 +96,13 @@ pub fn menue_ziel(v: &View, g: usize, c: &Career) -> Option<Page> {
 }
 /// The open matters of a menu entry (its red counter).
 pub fn menue_zaehler(g: usize, c: &Career) -> usize {
-    match g { 0 => c.unread(), 1 => c.squad().iter().filter(|&&p| c.world.players[p].unhappy_days > 0).count(), 4 => zaehler(Page::Verhandlungen, c), _ => 0 }
+    match g { 0 => c.unread(), 2 => c.squad().iter().filter(|&&p| c.world.players[p].unhappy_days > 0).count(), 5 => zaehler(Page::Verhandlungen, c), _ => 0 }
 }
 /// Pages of the own club, hidden while the coach has no club: the career is only parked at a club then (Dabifu 28.11.:
 /// a start without a club looked like a start at Real Sociedad B, the smallest club of the world).
 pub fn nur_mit_verein(p: Page) -> bool {
     matches!(p, Page::Zentrale | Page::Spiele | Page::Spieltag | Page::Kabine | Page::Praesidium | Page::Ziele | Page::Zusagen | Page::Klima | Page::Geschichte | Page::Finanzen | Page::Stadion | Page::Marken | Page::Fans)
-        || haupt_von(p).is_some_and(|(g, _)| (1..=5).contains(&g))
+        || haupt_von(p).is_some_and(|(g, _)| matches!(g, 2 | 5))
 }
 /// The tabs shown for a main page (the second team only when the club has one, no club pages without a club).
 pub fn reiter(h: Haupt, c: &Career) -> Vec<(Page, &'static str)> { h.1.iter().copied().filter(|x| !(c.fired && nur_mit_verein(x.0))).filter(|x| x.0 != Page::ZweiteMannschaft || c.zweite_mannschaft().is_some()).filter(|x| x.0 != Page::Saisonrueckblick || c.feature("saisonrueckblick")).filter(|x| x.0 != Page::Galerie || c.feature("ingame_bilder")).map(|(p, k)| (p, crate::inhalt::t(k))).collect() }
@@ -311,6 +319,10 @@ pub struct View {
     pub so_foto: Option<usize>,
     pub so_fokus: bool,
     pub so_antwort: (Option<u64>, String),
+    /// Trainer page: the resign button was clicked once and asks again (verein4.rs).
+    pub ruecktritt_frage: bool,
+    /// The Club drawer (the twelve submenus) is open over the page.
+    pub laci_offen: bool,
     /// Training plan: the session (day, slot) being filled.
     pub tp_zelle: Option<(usize, usize)>,
     pub market_key: String,
@@ -452,7 +464,7 @@ impl View {
         true
     }
     pub fn new() -> View {
-        View { plan: Default::default(), fl27_steuerung: None, so_text: String::new(), so_ton: 0, so_foto: None, so_fokus: false, so_antwort: (None, String::new()), fl27_suche: None, fl27_suche_wahl: false, uefa_land: None, betrag: None, karte_zoom: 1.0, karte_off: (0.0, 0.0), feier_ton: false, feier_start: 0.0, feier_mehr: false, page: Page::Zentrale, back: vec![], fwd: vec![], modal: Modal::None, tab: 0, scroll: 0.0, scrolls: Default::default(), ziehen: None, tafel_zug: None, leih_wahl: (1, 0), topf_wahl: (0, 1, 1), vergleich: [None; 3], vergleich_suche: (usize::MAX, String::new()), auslosung_t0: 0.0, ds_frage: 0, ds_grund: None, jugend_verein: None, zum_start: false, name_neu: None, bank_zug: None, bank_wahl: None, popup_seit: (None, 0.0), nt_wahl: None, nt_scroll: 0, nt_verband: 0, nt_sort: 0, nt_ansicht: 0, nt_stufe: 0, nt_u21: 0, nt_wb: [0, 0], auswahl: None, auswahl_scroll: 0, vereine_liga: None, post_folgen: None, sel_msg: None, msg_filter: 0, lager_reiter: 0, lager_tage: 7, halbzeit_fl27: None, sel_player: None,
+        View { plan: Default::default(), fl27_steuerung: None, so_text: String::new(), so_ton: 0, so_foto: None, so_fokus: false, so_antwort: (None, String::new()), ruecktritt_frage: false, laci_offen: false, fl27_suche: None, fl27_suche_wahl: false, uefa_land: None, betrag: None, karte_zoom: 1.0, karte_off: (0.0, 0.0), feier_ton: false, feier_start: 0.0, feier_mehr: false, page: Page::Zentrale, back: vec![], fwd: vec![], modal: Modal::None, tab: 0, scroll: 0.0, scrolls: Default::default(), ziehen: None, tafel_zug: None, leih_wahl: (1, 0), topf_wahl: (0, 1, 1), vergleich: [None; 3], vergleich_suche: (usize::MAX, String::new()), auslosung_t0: 0.0, ds_frage: 0, ds_grund: None, jugend_verein: None, zum_start: false, name_neu: None, bank_zug: None, bank_wahl: None, popup_seit: (None, 0.0), nt_wahl: None, nt_scroll: 0, nt_verband: 0, nt_sort: 0, nt_ansicht: 0, nt_stufe: 0, nt_u21: 0, nt_wb: [0, 0], auswahl: None, auswahl_scroll: 0, vereine_liga: None, post_folgen: None, sel_msg: None, msg_filter: 0, lager_reiter: 0, lager_tage: 7, halbzeit_fl27: None, sel_player: None,
             market_pos: 0, market_age: 40, market_price: 0, market_genau: 0, market_gut: 0, market_interesse: 0, market_nat: vec![], market_laender: vec![], vg: (0, 0, 0), market_stat: 0, market_scope: 0, market_text: String::new(), market_focus: false, market_profil: Default::default(), market_mehr: false, market_name: false, notiz: None, sp_edit: Default::default(), sp_treffer: (Default::default(), u32::MAX, vec![]), pm_wahl: (u32::MAX, [0; 3]), kr: (50, 2), auswahl_suche: String::new(), suche_text: String::new(), vorb_tag: 0, vorb_tore: (0, 0), suche_treffer: vec![], suche_fuer: String::new(), market_cache: vec![], market_key: String::new(), sortierung: Default::default(), neg_tipp: 0.0, neg_gelesen: (usize::MAX, 0, false), neg_auswahl: None, blog_filter: 0, tp_zelle: None,
             table_league: None, cal_month: -1, pick: None, toast: None, mv: None, sel_neg: None, changed_at: 0.0, hud_seen: vec![], league_scroll: 0, sel_club: None, spiel_wahl: None, vorspulen_bis: None, vorab: None, kontext: None, verein_kontext: None, taktik_ansicht: 0,
             mv_tag: 0, fl27: None, fl27_status: String::new(), fl27_live: None, fl27_log: vec![], fl27_t0: 0.0, fl27_ko: None, fl27_ko_apply: None, koop_form: (true, 1, 2, 0.0, 3), fl27_laeuft: false, fl27_ansicht: None, fl27_extra: Default::default(), fl27_reiter: 0, fl27_seq: None, gegner_pause: None, fl27_einblendung: None, fl27_vorschau: false, fl27_pruef_t: -10.0, fl27_gesehen: false, fl27_erster_blick: false, fl27_ende: None, fl27_ende_wunsch: false, fl27_abgebrochen: None, fl27_neustart_frage: false, fl27_auto_t: None, fl27_uebernommen: None, db_blick_t: 0.0, db_hintergrund: false, reiter_merk: Default::default(), features_offen: 0, schalter_suche: String::new(), netz_suche: String::new(), preset_vorher: None, eigenes_preset: crate::schalter::Eigenes::laden(&crate::schalter::Eigenes::datei()), sandbox_leser: None, sandbox_status: String::new(), sandbox_live: None, sandbox_ko: None, sandbox_halt: None, sandbox_wahl: None,

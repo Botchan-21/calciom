@@ -1414,6 +1414,7 @@ async function halbzeit(ton, k) {
   if (a.reaktionen) $('pep-reaktionen').innerHTML = a.reaktionen.map((x) => `<div class="zeile"><span>${esc(x.name)}</span><span style="color:${x.moral > 0 ? 'var(--gut)' : x.moral < 0 ? 'var(--problem)' : 'inherit'}">${x.moral > 0 ? '+' : ''}${x.moral} morale</span></div>`).join('');
 }
 function koppelnZeigen() {
+  const start = $('start'); if (start) start.remove();
   $('inhalt').innerHTML = `<div class="karte"><h2>Connect to CalcioM</h2><p>On the PC: Settings → Phone. You will find a 6-digit code there.</p>
     <input id="code" inputmode="numeric" maxlength="6" placeholder="000000"><p></p><input id="name" style="letter-spacing:0;font-size:16px" placeholder="Name of this phone (e.g. My phone)">
     <div class="knoepfe"><button class="haupt" onclick="koppeln(this)">Connect</button></div></div>`;
@@ -1422,136 +1423,10 @@ function koppelnZeigen() {
 async function koppeln(k) {
   const r = await fetch('/koppeln', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: $('code').value, name: $('name').value }) });
   const a = await r.json().catch(() => ({}));
-  if (r.ok) { history.replaceState(null, '', '/'); // ---- Batch 4 (club & career) ----
-function balken(wert) { const w = Math.max(0, Math.min(100, wert)); return `<div class="balken"><i style="width:${w}%;background:${w >= 55 ? 'var(--gut)' : w >= 35 ? 'var(--achtung)' : 'var(--problem)'}"></i></div>`; }
-function linieSvg(werte, farbe) {
-  if (!werte.length) return '';
-  const max = Math.max(...werte.map(Math.abs), 1), min = Math.min(...werte, 0);
-  const y = (v) => 56 - ((v - min) / (max - min || 1)) * 48;
-  const punkte = werte.map((v, i) => `${werte.length === 1 ? 150 : 8 + i * (284 / (werte.length - 1))},${y(v)}`).join(' ');
-  return `<svg viewBox="0 0 300 64" style="width:100%;height:64px"><polyline points="${punkte}" fill="none" stroke="${farbe}" stroke-width="3"/>${werte.map((v, i) => `<circle cx="${werte.length === 1 ? 150 : 8 + i * (284 / (werte.length - 1))}" cy="${y(v)}" r="4" fill="${farbe}"/>`).join('')}</svg>`;
-}
-function vorstandSeite(s) {
-  let h = `<div class="hero-rot"><div class="klein" style="color:#ffd7db">BOARD CONFIDENCE</div><div class="gross">${s.vertrauen} · ${esc(s.wort)}</div>${balken(s.vertrauen)}<p>Dismissal risk ${s.risiko}% · Position ${s.platz} · Goal: ${esc(s.ziel_wort)} (position ${s.ziel})</p></div>`;
-  if (s.ultimatum) h += `<div class="karte" style="border-top-color:var(--rot)"><h2>Ultimatum</h2><p><b>${s.ultimatum.punkte} of ${s.ultimatum.ziel} points</b> from ${s.ultimatum.spiele} matches (${s.ultimatum.gespielt} played) · ${s.ultimatum.tage} days left. Miss it and you are out.</p></div>`;
-  if (s.sitzung) h += `<div class="karte"><h2>Board meeting</h2><p>The board wants to hear where this is going.</p><div class="knoepfe">
-    <button class="haupt" onclick="befehl({befehl:'sitzung',wahl:0},this)">Present a confident plan</button>
-    <button onclick="befehl({befehl:'sitzung',wahl:1},this)">Ask for patience</button>
-    <button onclick="befehl({befehl:'sitzung',wahl:2},this)">Blame the squad</button></div></div>`;
-  if (s.uebernahme) h += `<div class="artikel"><div class="artikel-kopf"><span>TAKEOVER</span><span>${s.uebernahme === 1 ? 'RUMOUR' : 'DUE DILIGENCE'}</span></div><div class="artikel-titel">${esc(s.uebernahme_name)} circling the club</div><p>${s.uebernahme === 1 ? 'The papers are full of it. The club declines to comment.' : 'The books are open. A decision is expected within weeks.'}</p></div>`;
-  if (s.owner) h += `<div class="karte"><h2>Owner</h2><div class="zeile"><span>${esc(s.owner.name)}</span><span>${esc(s.owner.summe)} · ${s.owner.anteil}%</span></div><div class="klein">Ambition: ${esc(s.owner.ambition)}</div></div>`;
-  h += `<div class="karte"><h2>The board</h2>${s.personen.map((p) => `<div class="zeile"><div><b>${esc(p.name)}</b><div class="klein">${esc(p.rolle)} · ${esc(p.haltung)}</div></div><span class="pill">${p.stimmung}</span></div>${balken(p.stimmung)}`).join('')}</div>`;
-  if (s.nebenziele.length) h += `<div class="karte"><h2>Season targets</h2>${s.nebenziele.map((z) => `<div class="zeile"><span>${z.ok ? '✓' : '○'} ${esc(z.name)}</span><span class="klein">${esc(z.stand)}</span></div>`).join('')}</div>`;
-  h += `<div class="karte"><h2>Requests to the board</h2><div class="knoepfe">
-    <button onclick="befehl({befehl:'vorstand_bitte',art:0},this)">Transfer funds</button>
-    <button onclick="befehl({befehl:'vorstand_bitte',art:1},this)">Wage room</button>
-    <button onclick="befehl({befehl:'vorstand_bitte',art:2},this)">Facility grant</button>
-    <button onclick="befehl({befehl:'vorstand_bitte',art:3},this)">Satellite club</button></div>
-    <div class="klein">Answered by confidence and form; asking too often wears thin.</div></div>`;
-  if (s.gruende.length) h += `<div class="karte"><h2>How the board sees it</h2>${s.gruende.map((g) => `<div class="zeile"><span>${esc(g.text)}</span><span>${g.wert > 0 ? '+' : ''}${g.wert}</span></div>`).join('')}</div>`;
-  return h;
-}
-function sponsorenSeite(s) {
-  let h = `<div class="karte"><h2>Sponsors · ${esc(s.jahr_gesamt)} / year</h2>${s.vertraege.map((v) => `<div class="zeile"><div><span class="pos">${esc(v.art)}</span><b>${esc(v.name)}</b><div class="klein">until ${esc(v.bis)} · bonus ${esc(v.bonus)} (${esc(v.bedingung)})</div>
-    ${v.drueber ? `<div class="klein" style="color:var(--problem)">Above fair value (${esc(v.fair)})${v.owner_nah ? ' — owner-related: the excess does not count for FFP' : ''}</div>` : ''}</div><span>${esc(v.jahr)}</span></div>`).join('') || '<p>No deals yet.</p>'}</div>`;
-  if (s.owner) h += `<div class="karte"><h2>Owner</h2><div class="zeile"><span>${esc(s.owner.name)}</span><span>${esc(s.owner.summe)}</span></div></div>`;
-  h += s.angebote.map((v) => `<div class="karte"><h2>Offer · ${esc(v.art)}</h2>
-    <div class="zeile"><b>${esc(v.name)}</b><span>${esc(v.jahr)} / year</span></div>
-    <div class="klein">Bonus ${esc(v.bonus)} (${esc(v.bedingung)}) · fair value ${esc(v.fair)}${v.drueber ? ' · above fair value' : ''} · acceptance chance ${v.chance}%</div>
-    <div class="zeile"><span>Ask: sum ${v.wunsch.summe > 0 ? '+' : ''}${v.wunsch.summe}% · ${v.wunsch.jahre || '—'} years · bonus ${v.wunsch.bonus}%</span></div>
-    <div class="knoepfe">
-      <button onclick="befehl({befehl:'sponsor_wunsch',i:${v.i},summe:${v.wunsch.summe + 10},jahre:${v.wunsch.jahre || 2},bonus:${v.wunsch.bonus}},this)">Sum +10%</button>
-      <button onclick="befehl({befehl:'sponsor_wunsch',i:${v.i},summe:${v.wunsch.summe},jahre:${Math.min(5, (v.wunsch.jahre || 1) + 1)},bonus:${v.wunsch.bonus}},this)">+1 year</button>
-      <button onclick="befehl({befehl:'sponsor_wunsch',i:${v.i},summe:${v.wunsch.summe},jahre:${v.wunsch.jahre || 2},bonus:${v.wunsch.bonus + 20}},this)">Bonus +20%</button>
-      <button class="haupt" onclick="befehl({befehl:'sponsor_vorschlagen',i:${v.i}},this)">Propose</button>
-      <button onclick="befehl({befehl:'sponsor_annehmen',i:${v.i}},this)">Accept as offered</button></div></div>`).join('');
-  return h;
-}
-function stadionSeite(s) {
-  let h = `<div class="karte"><h2>Stadium & tickets</h2>
-    <div class="zeile"><span>Expected crowd</span><span>${s.zuschauer} / ${s.kapazitaet} (${s.auslastung}%)</span></div>
-    <div class="zeile"><span>Base ticket price</span><span>${esc(s.grundpreis)}</span></div>
-    <div class="zeile"><span>Fans</span><span>${s.fans}</span></div>${balken(s.fans)}
-    <p class="klein">${esc(s.empfehlung_grund)}</p></div>`;
-  h += `<div class="karte"><h2>Prices & operation</h2>${s.posten.map((p) => `<div class="zeile"><span>${esc(p.name)}</span><span class="klein">level ${p.stufe + 1}/${p.stufen}</span></div>
-    <div class="seg">${Array.from({ length: p.stufen }, (_, w) => `<button class="${w === p.stufe ? 'an' : ''}" onclick="befehl({befehl:'stadion_einst',p:${p.p},stufe:${w}},this)">${w + 1}</button>`).join('')}</div>`).join('')}</div>`;
-  h += `<div class="karte"><h2>Big-match surcharge</h2><p class="klein">For top matches and derbies: more gate money, a few stay away, fans notice.</p>
-    <div class="seg">${[-10, 0, 10, 25, 50].map((w) => `<button class="${w === s.ticket_top ? 'an' : ''}" onclick="befehl({befehl:'ticket_top',prozent:${w}},this)">${w > 0 ? '+' : ''}${w}%</button>`).join('')}</div></div>`;
-  if (s.letzte.length) h += `<div class="karte"><h2>Recent home matches</h2>${s.letzte.map((x) => `<div class="zeile"><span>${esc(x.datum)}</span><span class="klein">${x.zuschauer} · ${x.auslastung}% · ${esc(x.netto)}</span></div>`).join('')}</div>`;
-  return h;
-}
-function analyseSeite(s) {
-  let h = `<div class="karte"><h2>Data hub</h2><div class="zeile"><span>Season</span><span>${s.bilanz.s}W ${s.bilanz.u}D ${s.bilanz.n}L</span></div>
-    ${linieSvg(s.trend.map((x) => x.tore - x.gegentore), 'var(--rot)')}
-    <div class="klein">Goal difference, last ${s.trend.length} matches: ${s.trend.map((x) => `${x.tore}:${x.gegentore} ${esc(x.gegner)}`).join(' · ')}</div></div>`;
-  if (s.letztes) { const l = s.letztes; h += `<div class="karte"><h2>Last match vs ${esc(l.gegner)} · ${l.tore}:${l.gegentore}</h2>
-    <div class="zeile"><span>xG</span><span>${l.xg} : ${l.xg_gegen}</span></div>${balken(l.xg + l.xg_gegen ? l.xg / (l.xg + l.xg_gegen) * 100 : 50)}
-    <div class="zeile"><span>Shots</span><span>${l.schuesse} : ${l.schuesse_gegen}</span></div>
-    <div class="zeile"><span>Possession</span><span>${l.besitz}%</span></div>${balken(l.besitz)}
-    <h2 style="margin-top:12px">Shot map</h2><div class="klein">Every shot by xG — bigger chance, longer bar. (The data has no pitch coordinates.)</div>
-    ${l.schusskarte.map((x) => `<div class="zeile"><span>${x.min}' ${esc(x.name)}${x.aus === 2 ? ' ⚽' : ''}</span><span class="klein">xG ${x.xg.toFixed(2)}</span></div><div class="balken"><i style="width:${Math.min(100, x.xg * 100)}%"></i></div>`).join('') || '<p>No shots recorded.</p>'}</div>`; }
-  if (s.gegner) { const g = s.gegner; h += `<div class="karte"><h2>Next opponent: ${esc(g.name)}</h2>
-    <div class="zeile"><span>Strength</span><span>${g.staerke} vs our ${g.eigene_staerke}</span></div>${balken(g.eigene_staerke + g.staerke ? g.eigene_staerke / (g.eigene_staerke + g.staerke) * 100 : 50)}
-    <div class="zeile"><span>Position</span><span>${g.platz}</span></div>
-    <div class="klein">Danger men</div>${g.schluessel.map((p) => `<div class="zeile tippbar" onclick="spielerOeffnen(${p.p})"><span><span class="pos">${esc(p.pos)}</span>${esc(p.name)}</span><span class="pill">${p.staerke}</span></div>`).join('')}</div>`; }
-  h += `<div class="karte"><h2>Top scorers</h2>${s.torschuetzen.map((p) => `<div class="zeile tippbar" onclick="spielerOeffnen(${p.p})"><span>${esc(p.name)}</span><span class="klein">${p.tore} goals · ${p.vorlagen} assists · ${p.spiele} apps</span></div>`).join('')}</div>`;
-  return h;
-}
-let dokuBlatt = 0;
-function geschichteSeite(s) {
-  const doku = s.dokus[0] || s.doku_jetzt;
-  const blatt = doku && doku.kapitel.length ? doku.kapitel[Math.min(dokuBlatt, doku.kapitel.length - 1)] : null;
-  let h = '';
-  if (blatt) h += `<div class="hero-rot"><div class="klein" style="color:#ffd7db">SEASON DOCUMENTARY · ${esc(doku.saison)} · ${Math.min(dokuBlatt, doku.kapitel.length - 1) + 1}/${doku.kapitel.length}</div>
-    <div class="gross" style="font-size:32px">${esc(blatt.titel)}</div><p>${esc(blatt.text)}</p>
-    <div class="knoepfe"><button onclick="dokuBlatt=Math.max(0,dokuBlatt-1);laden()">‹ Previous chapter</button>
-    <button onclick="dokuBlatt=Math.min(${doku.kapitel.length - 1},dokuBlatt+1);laden()">Next chapter ›</button></div></div>`;
-  const geld = (v) => (v / 1e6).toFixed(1) + 'm';
-  h += `<div class="karte"><h2>Five-year comparison</h2>
-    <div class="klein">Revenue</div>${linieSvg(s.fuenf.map((x) => x.umsatz), 'var(--gut)')}
-    <div class="klein">Squad value</div>${linieSvg(s.fuenf.map((x) => x.kaderwert), 'var(--rot)')}
-    <div class="klein">Balance</div>${linieSvg(s.fuenf.map((x) => x.saldo), 'var(--achtung)')}
-    ${s.fuenf.map((x, i) => `<div class="zeile"><span>${esc(x.saison)}${i === s.fuenf.length - 1 ? ' (now)' : ''}</span><span class="klein">pos ${x.platz} · ${x.punkte} pts · ${x.tore}:${x.gegentore} · rev €${geld(x.umsatz)} · wages €${geld(x.gehaelter)} · crowd ${x.zuschauer} · ${x.titel} trophies</span></div>`).join('')}</div>`;
-  if (s.titel.length) h += `<div class="karte"><h2>Trophy cabinet</h2>${s.titel.map((x) => `<div class="zeile"><span>🏆 ${esc(x.name)}</span><span class="klein">${x.anzahl}× · ${x.saisons.map(esc).join(', ')}</span></div>`).join('')}</div>`;
-  h += `<div class="karte"><h2>Hall of fame</h2>${s.hall.map((p) => `<div class="zeile tippbar" onclick="spielerOeffnen(${p.p})"><span>${p.nr ? '#' + p.nr + ' ' : ''}${esc(p.name)}${p.eigen ? '' : ' (former)'}</span>
-    <span class="klein">${p.spiele} apps · ${p.tore} goals · ${p.vorlagen} assists</span>
-    ${p.eigen && p.nr ? `<button onclick="event.stopPropagation();befehl({befehl:'nummer_pensionieren',p:${p.p}},this)">Retire #${p.nr}</button>` : ''}</div>`).join('') || '<p>No legends yet — write some.</p>'}
-    ${s.nummern.length ? `<div class="klein">Retired: ${s.nummern.map((n) => '#' + n.nr + ' ' + esc(n.name)).join(' · ')}</div>` : ''}</div>`;
-  if (s.historie.length) h += `<div class="karte"><h2>Your career</h2>${s.historie.map((x) => `<div class="zeile"><span>${esc(x)}</span></div>`).join('')}</div>`;
-  return h;
-}
-function managerSeite(s) {
-  let h = `<div class="hero-rot"><div class="klein" style="color:#ffd7db">${s.entlassen ? 'WITHOUT A CLUB' : esc(s.verein).toUpperCase()}</div>
-    <div class="gross" style="font-size:32px">${esc(s.name)}</div><p>Reputation ${s.ruf} · Wage ${esc(s.gehalt)} · Contract until ${esc(s.vertrag_bis)}</p></div>`;
-  h += `<div class="karte"><h2>Your contract</h2>
-    <div class="zeile"><span>Goal bonus</span><span>${esc(s.bonus)}</span></div>
-    <div class="zeile"><span>Severance clause</span><span>${esc(s.abfindung)}</span></div>
-    <div class="zeile"><span>Personal wealth</span><span>${esc(s.vermoegen)}</span></div>
-    ${s.entlassen ? '' : `<div class="knoepfe"><button onclick="if(confirm('Resign? There is no way back.'))befehl({befehl:'ruecktritt'},this)">Resign</button></div>`}</div>`;
-  if (s.verhandlung) { const v = s.verhandlung; const namen = ['Wage', 'Years', 'Transfer budget', 'Goal (position)'];
-    h += `<div class="karte"><h2>Contract talks: ${esc(v.club)}</h2>
-    ${namen.map((n, i) => `<div class="zeile"><span>${n}</span><span class="klein">offer ${esc(v.angebot[i])} · you ask ${esc(v.forderung[i])}</span></div>`).join('')}
-    <div class="klein">${['They are satisfied.', 'They hesitate.', 'They are close to walking away.'][v.stimmung]} Round ${v.runde + 1}</div>
-    <div class="knoepfe">
-      <button onclick="befehl({befehl:'job_antwort',key:'gehalt'},this)">More wage</button>
-      <button onclick="befehl({befehl:'job_antwort',key:'budget'},this)">More budget</button>
-      <button onclick="befehl({befehl:'job_antwort',key:'laufzeit'},this)">Longer contract</button>
-      <button onclick="befehl({befehl:'job_antwort',key:'ziel'},this)">Easier goal</button>
-      <button class="haupt" onclick="befehl({befehl:'job_antwort',key:'abgeben'},this)">Hand in demands</button>
-      <button onclick="befehl({befehl:'job_antwort',key:'annehmen'},this)">Accept offer</button></div></div>`; }
-  if (s.angebote.length) h += `<div class="karte"><h2>Job offers</h2>${s.angebote.map((a) => `<div class="zeile"><div><b>${esc(a.club)}</b><div class="klein">${esc(a.liga)} · reputation ${a.ruf} · wage ${esc(a.gehalt)}</div></div>
-    <span class="knoepfe"><button class="haupt" onclick="offen[${a.id}]=1;zeige('post')">Open in inbox</button></span></div>`).join('')}</div>`;
-  if (s.bewerbungen.length) h += `<div class="karte"><h2>Applications running</h2>${s.bewerbungen.map((b) => `<div class="zeile"><span>${esc(b.club)}</span><span class="klein">${b.angebot ? 'offer on the table' : 'interview step ' + (b.schritt + 1) + ' — answer in your inbox'}</span></div>`).join('')}</div>`;
-  h += `<div class="karte"><h2>Job centre · vacancies</h2>${s.frei.map((f) => `<div class="zeile" style="display:block"><b>${esc(f.name)}</b>
-    <div class="klein">${esc(f.liga)} · reputation ${f.ruf}</div>
-    <div class="knoepfe">${s.vorhaben.map((v) => `<button onclick="befehl({befehl:'bewerben',club:${f.club},vorhaben:${v.i},ziel:${f.ziele.length ? f.ziele[0].z : 1}},this)">Apply: ${esc(v.name)}</button>`).join('')}</div>
-    <div class="klein">Promised goal: ${f.ziele.length ? esc(f.ziele[0].name) + ' (position ' + f.ziele[0].platz + ')' : '—'} · the interview questions arrive in your inbox</div></div>`).join('') || '<p>No vacancies right now.</p>'}</div>`;
-  if (s.historie.length) h += `<div class="karte"><h2>Career record</h2>${s.historie.map((x) => `<div class="zeile"><span>${esc(x)}</span></div>`).join('')}</div>`;
-  return h;
+  if (r.ok) { history.replaceState(null, '', '/'); laden(); verbinden(); }
+  else melde(a.fehler || 'That did not work.');
 }
 
-laden(); verbinden(); } else melde(a.fehler || 'That did not work.');
-}
 function verbinden() {
   try {
     const w = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/ws');

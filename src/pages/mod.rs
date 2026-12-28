@@ -304,13 +304,23 @@ mod scroll_t {
         }
         assert!(laender.contains("Frankreich") && laender.len() > 3, "{laender:?}"); // roh
     }
-    /// Fabian 01.12.: ten entries, at most five tabs each, every page in exactly one place.
+    /// Gote's eight groups as on the phone: Club carries twelve drawer submenus, every page stands in exactly one
+    /// place except the line-up page, which has four doors (Line-up, Style, Instruction, Set Pieces).
     #[test]
     fn menue_jede_seite_einmal() {
-        let mut gesehen = vec![];
-        for (name, hs) in super::MENU.iter().chain([&super::EINSTELLUNGEN]) {
-            assert!(!crate::inhalt::t(name).is_empty() && hs.len() <= 5, "{name}");
-            for h in hs.iter() { assert!(!crate::inhalt::t(h.0).is_empty(), "{}", h.0); for (p, l) in h.1 { assert!(!crate::inhalt::t(l).is_empty() && !gesehen.contains(p), "{l}"); gesehen.push(*p); } }
+        assert_eq!(super::MENU.len(), 8);
+        let mut gesehen: Vec<super::Page> = vec![];
+        for (g, (name, hs)) in super::MENU.iter().enumerate() {
+            assert!(!crate::inhalt::t(name).is_empty(), "{name}");
+            assert_eq!(hs.len(), if g == 2 { 12 } else { hs.len().min(6) }, "{name}");
+            for h in hs.iter() {
+                assert!(!crate::inhalt::t(h.0).is_empty(), "{}", h.0);
+                for (p, l) in h.1 {
+                    assert!(!crate::inhalt::t(l).is_empty(), "{l}");
+                    if *p != super::Page::Aufstellung { assert!(!gesehen.contains(p), "{l}"); }
+                    if !gesehen.contains(p) { gesehen.push(*p); }
+                }
+            }
         }
         assert_eq!(gesehen.len(), 65);
     }

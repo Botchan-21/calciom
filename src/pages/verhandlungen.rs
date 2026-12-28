@@ -2,7 +2,8 @@ use super::*;
 
 // ================================================================ Verhandlungen
 pub(super) fn verhandlungen(ui: &mut Ui, v: &mut View, c: &mut Career) {
-    tabs(ui, v, &[crate::inhalt::t("chat.laufend"), crate::inhalt::t("chat.abschluss.titel")]);
+    tabs(ui, v, &[crate::inhalt::t("chat.laufend"), crate::inhalt::t("chat.abschluss.titel"), crate::inhalt::t("ui.par.dl.tab")]);
+    if v.tab == 2 { deadline_seite(ui, v, c); return; }
     let list: Vec<usize> = (0..c.negs.len()).filter(|&i| (c.negs[i].stage < 2) == (v.tab == 0)).collect();
     let area = Rect::new(x0() + 4.0, seite_oben(), cbreite(), hoehe() - seite_oben() - 16.0);
     ui.card(area);
@@ -27,6 +28,42 @@ pub(super) fn verhandlungen(ui: &mut Ui, v: &mut View, c: &mut Career) {
         if ui.hit(r) { v.modal = Modal::Neg(i); }
     }
     bereich_ende(area, s, area.y + list.len() as f32 * 84.0 - s);
+}
+
+/// Deadline day live: the clock, our open talks and the rumours the media already carries, with a
+/// source rating — the same ticker as the phone's market page. A talk opens its window.
+fn deadline_seite(ui: &mut Ui, v: &mut View, c: &mut Career) {
+    let t = crate::inhalt::t;
+    let area = Rect::new(x0() + 4.0, seite_oben(), cbreite(), hoehe() - seite_oben() - 16.0);
+    ui.card_titled(area, t("ui.par.dl.ticker"), if c.deadline() { Theme::problem() } else { Theme::akzent() });
+    let kopf = if c.deadline() {
+        crate::tf!("ui.par.dl.uhr", 8 + c.dl_stunde as u32, 12u32.saturating_sub(c.dl_stunde as u32))
+    } else if let Some((_, b)) = c.in_window() {
+        crate::tf!("ui.par.dl.tage", b.saturating_sub(c.world.day))
+    } else { t("ui.par.dl.zu").to_string() };
+    ui.title(&kopf, area.x + 20.0, area.y + 76.0, 26.0, if c.deadline() { Theme::problem() } else { Theme::text() });
+    // (text, source rating, negotiation to open)
+    let mut ticker: Vec<(String, u8, Option<usize>)> = c.negs.iter().enumerate().filter(|(_, n)| n.stage < 2)
+        .map(|(i, n)| (format!("{}: {}", c.world.players[n.pid].name, n.text), 5, Some(i))).collect();
+    for &(pid, _tag, echt, _d) in c.me.geruechte.iter().rev().take(12) {
+        if pid < c.world.players.len() {
+            let pl = &c.world.players[pid];
+            let verein = if pl.team >= 0 { c.world.clubs[pl.team as usize].name.clone() } else { t("ui.wort.vereinslos").to_string() };
+            ticker.push((format!("{} ({})", pl.name, verein), if echt { 4 } else { 2 }, None));
+        }
+    }
+    if ticker.is_empty() { ui.text(t("ui.par.dl.leer"), area.x + 20.0, area.y + 116.0, 16.0, Theme::text2()); }
+    let liste = Rect::new(area.x, area.y + 92.0, area.w, area.h - 100.0);
+    let s = bereich(ui, v, liste);
+    for (k, (text, quelle, neg)) in ticker.iter().enumerate() {
+        let r = Rect::new(area.x + 8.0, liste.y + k as f32 * 52.0 - s, area.w - 30.0, 48.0);
+        if r.y + r.h < liste.y || r.y > liste.y + liste.h { continue; }
+        if k % 2 == 0 { rrect(r.x, r.y, r.w, r.h, 6.0, Theme::erhoehung()); }
+        ui.text_passend(text, r.x + 14.0, r.y + 22.0, 15.0, r.w - 170.0, 2, Theme::text());
+        ui.text_right(&crate::tf!("ui.par.dl.quelle", quelle), r.x + r.w - 14.0, r.y + 28.0, 14.0, if *quelle >= 4 { Theme::gut() } else { Theme::achtung() });
+        if let Some(i) = neg { if ui.hit(r) { v.modal = Modal::Neg(*i); } }
+    }
+    bereich_ende(liste, s, liste.y + ticker.len() as f32 * 52.0 - s);
 }
 
 /// A slider of the offer (Fabian 29.11.: sliders and choice fields instead of rows of pills).
@@ -329,6 +366,14 @@ fn neg_fenster(ui: &mut Ui, v: &mut View, c: &mut Career, i: usize) {
         ui.text(&ui.fit(&c.berater_zeile(n.pid), 14.0, r.w - 48.0), r.x + 24.0, top + 8.0, 14.0, Theme::text2());
         if let Some(h) = c.prioritaet_hinweis(n.pid) { ui.text(&ui.fit(&h, 14.0, r.w - 48.0), r.x + 24.0, top + 26.0, 14.0, lesbar(Theme::akzent(), Theme::flaeche(), 4.5)); }
         top += 36.0;
+    }
+    // what this signing does to the fair-play account, before it is signed (ffp.rs, as on the phone)
+    if !n.verkauf && n.stage < 2 && c.feature("ffp") { // roh
+        let pr = c.ffp_prognose(n.fee, n.wage, n.years.max(1), if n.renew { pl.wage } else { 0.0 });
+        let pz = crate::ffp::prozent;
+        let gr = pr.grenze.map(pz).unwrap_or_else(|| t("ui.ffp.keine").to_string());
+        ui.text(&ui.fit(&crate::tf!("ui.par.ffp.signing", pz(pr.quote_vorher), pz(pr.quote_nachher), gr), 14.0, r.w - 48.0), r.x + 24.0, top + 8.0, 14.0, if pr.ok { Theme::gut() } else { Theme::problem() });
+        top += 18.0;
     }
     // how he sees the time until he comes
     if let Some(h) = c.warte_text(&n).filter(|_| n.stage < 2) { ui.text(&ui.fit(h, 14.0, r.w - 48.0), r.x + 24.0, top + 8.0, 14.0, if c.warte_sicht(&n) == 1 { Theme::gut() } else { Theme::achtung() }); top += 18.0; }

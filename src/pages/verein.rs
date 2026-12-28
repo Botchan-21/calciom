@@ -5,10 +5,16 @@ use super::*;
 pub(super) fn geschichte(ui: &mut Ui, v: &mut View, c: &mut Career) {
     use crate::inhalt::t;
     let gedaechtnis = c.feature("gedaechtnis"); // roh
-    if gedaechtnis {
-        tabs(ui, v, &[t("ui.gd.reiter_geschichte"), t("ui.gd.reiter_direkt")]);
-        if v.tab == 1 { direktvergleich_seite(ui, v, c); return; }
-    }
+    // inner tabs: history, the head-to-head (feature), five years & documentary, retired numbers (verein4.rs)
+    let mut reiter = vec![t("ui.gd.reiter_geschichte")];
+    if gedaechtnis { reiter.push(t("ui.gd.reiter_direkt")); }
+    reiter.push(t("ui.par.geschichte.fuenf"));
+    reiter.push(t("ui.par.geschichte.nummern"));
+    tabs(ui, v, &reiter);
+    let tab = v.tab.min(reiter.len() - 1);
+    if gedaechtnis && tab == 1 { direktvergleich_seite(ui, v, c); return; }
+    if tab == reiter.len() - 2 { fuenf_seite(ui, v, c); return; }
+    if tab == reiter.len() - 1 { nummern_seite(ui, v, c); return; }
     let (bw, bh) = ((cbreite() - 12.0) / 2.0, (hoehe() - seite_oben() - 28.0) / 2.0);
     let felder = [Rect::new(x0() + 4.0, seite_oben(), bw, bh), Rect::new(x0() + 16.0 + bw, seite_oben(), bw, bh), Rect::new(x0() + 4.0, seite_oben() + bh + 12.0, bw, bh), Rect::new(x0() + 16.0 + bw, seite_oben() + bh + 12.0, bw, bh)];
     // the coach's career
@@ -137,6 +143,76 @@ pub(super) fn ruhm(c: &Career, k: usize) -> Vec<(usize, u32, u32)> {
     }).collect();
     ruhm.sort_by_key(|x| (std::cmp::Reverse(x.1), std::cmp::Reverse(x.2)));
     ruhm
+}
+
+/// Five years compared and the season documentary (verein4.rs snapshots/dokus, as on the phone):
+/// the kept seasons plus the running one as a projection, then the film's chapters.
+fn fuenf_seite(ui: &mut Ui, v: &mut View, c: &mut Career) {
+    use crate::inhalt::t;
+    let (l, r) = links_rechts();
+    ui.card_titled(l, t("ui.par.snap.titel"), Theme::akzent());
+    ui.text(&ui.fit(t("ui.par.snap.kopf"), 12.0, l.w - 28.0), l.x + 14.0, l.y + 60.0, 12.0, Theme::gedaempft());
+    let mut snaps: Vec<crate::verein4::Snapshot> = c.v4.snapshots.iter().rev().take(5).rev().cloned().collect();
+    snaps.push(c.b4_snapshot());
+    let mut y = l.y + 92.0;
+    for s in &snaps {
+        let zeile = crate::tf!("ui.par.snap.zeile", crate::date::season_label(s.season), s.platz, s.punkte, s.tore, s.gegentore,
+            money(s.umsatz), money(s.gehaelter), money(s.kaderwert), money(s.saldo), format!("{:.0}", s.zuschauer), s.titel);
+        ui.text_semi(&ui.fit(&format!("{} · {}", s.club, zeile), 14.0, l.w - 28.0), l.x + 14.0, y, 14.0, Theme::text());
+        draw_rectangle(l.x + 14.0, y + 10.0, l.w - 28.0, 1.0, Theme::linie());
+        y += 36.0;
+    }
+    ui.card_titled(r, t("ui.par.doku.titel"), Theme::gold());
+    let ra = innen(r);
+    let sr = bereich(ui, v, ra);
+    let mut y = r.y + 56.0 - sr;
+    let doku = c.b4_doku();
+    for (titel, text) in &doku.kapitel {
+        ui.text_semi(titel, r.x + 14.0, y, 16.0, Theme::text());
+        y = ui.paragraph(text, r.x + 14.0, y + 22.0, 14.0, r.w - 28.0, Theme::text2()) + 18.0;
+    }
+    if let Some(d) = c.v4.dokus.last() {
+        y += 8.0;
+        ui.text_semi(&crate::tf!("ui.par.doku.archiv", crate::date::season_label(d.season), d.club.clone()), r.x + 14.0, y, 16.0, Theme::text());
+        y += 10.0;
+        for (titel, text) in &d.kapitel {
+            ui.text_semi(titel, r.x + 14.0, y + 18.0, 15.0, Theme::text2());
+            y = ui.paragraph(text, r.x + 14.0, y + 40.0, 14.0, r.w - 28.0, Theme::text2()) + 14.0;
+        }
+    }
+    bereich_ende(ra, sr, y);
+}
+
+/// Retired shirt numbers (verein4.rs, as on the phone): the list, and retiring a hall-of-fame
+/// player's number while he is still ours.
+fn nummern_seite(ui: &mut Ui, v: &mut View, c: &mut Career) {
+    use crate::inhalt::t;
+    let (l, r) = links_rechts();
+    ui.card_titled(l, t("ui.par.nummern.titel"), Theme::gold());
+    if c.v4.nummern.is_empty() { ui.text(t("ui.par.nummern.leer"), l.x + 14.0, l.y + 64.0, 15.0, Theme::text2()); }
+    for (i, (nr, name)) in c.v4.nummern.iter().enumerate() {
+        let y = l.y + 76.0 + i as f32 * 56.0;
+        draw_circle(l.x + 40.0, y - 8.0, 24.0, Theme::gold());
+        ui.text_center(&nr.to_string(), l.x + 40.0, y, 20.0, hex(0x1b1f27));
+        ui.text_semi(name, l.x + 80.0, y, 18.0, Theme::text());
+    }
+    ui.card_titled(r, t("ui.par.nummern.kandidaten"), Theme::akzent());
+    let kandidaten: Vec<usize> = ruhm(c, c.own).into_iter().map(|x| x.0)
+        .filter(|&p| c.world.players[p].team == c.own as i32 && c.world.players[p].no > 0
+            && !c.v4.nummern.iter().any(|x| x.0 == c.world.players[p].no)).take(10).collect();
+    let ra = innen(r);
+    let sr = bereich(ui, v, ra);
+    let mut y = r.y + 64.0 - sr;
+    for p in kandidaten {
+        let pl = c.world.players[p].clone();
+        ui.player_photo(r.x + 30.0, y - 6.0, 16.0, pl.id, &pl.name);
+        ui.text_semi(&ui.fit(&pl.name, 16.0, r.w - 260.0), r.x + 56.0, y, 16.0, Theme::text());
+        if ui.button(Rect::new(r.x + r.w - 196.0, y - 24.0, 182.0, 32.0), &crate::tf!("ui.par.nummern.knopf", pl.no), false) {
+            match c.b4_nummer_pensionieren(p) { Ok(m) => v.toast(&m, true), Err(e) => v.toast(&e, false) }
+        }
+        y += 48.0;
+    }
+    bereich_ende(ra, sr, y);
 }
 
 pub(super) fn klima_seite(ui: &mut Ui, _v: &mut View, c: &mut Career) {

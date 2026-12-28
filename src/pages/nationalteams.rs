@@ -269,6 +269,8 @@ fn u21_staerke(c: &Career, n: u16) -> f32 {
 /// hero with facts, the coach and his philosophy, titles and the squad by lines.
 fn nation_seite(ui: &mut Ui, v: &mut View, c: &mut Career, u21: bool) {
     let t = crate::inhalt::t;
+    tabs(ui, v, &[t("ui.nt.reiter.teams"), t("ui.par.nt.tab")]);
+    if v.tab == 1 { pause_seite(ui, v, c); return; }
     let h = hoehe() - seite_oben() - 16.0;
     let lw = (cbreite() * 0.30).max(280.0);
     let l = Rect::new(x0() + 4.0, seite_oben(), lw, h);
@@ -380,6 +382,55 @@ fn nation_seite(ui: &mut Ui, v: &mut View, c: &mut Career, u21: bool) {
     }
     bereich_ende(ra, sr, yy);
     if let Some(p) = klick { v.modal = Modal::Player(p); }
+}
+
+/// The international break (menschen3.rs, as on the phone): the break windows, our called-up
+/// players, and asking the federation to limit a player's minutes.
+fn pause_seite(ui: &mut Ui, v: &mut View, c: &mut Career) {
+    let t = crate::inhalt::t;
+    let (l, r) = links_rechts();
+    ui.card_titled(l, t("ui.par.nt.pausen"), Theme::akzent());
+    let pausen = c.world.pausen();
+    let mut y = l.y + 64.0;
+    if let Some(x) = pausen.iter().find(|x| x.1 >= c.world.day) {
+        let (von, bis) = (crate::date::short(c.world.season, x.0), crate::date::short(c.world.season, x.1));
+        let text = if c.world.day >= x.0 { crate::tf!("ui.par.nt.laeuft", von, bis) }
+            else { crate::tf!("ui.par.nt.naechste", von, bis, x.0.saturating_sub(c.world.day)) };
+        ui.text_semi(&ui.fit(&text, 16.0, l.w - 28.0), l.x + 14.0, y, 16.0, Theme::text());
+        y += 36.0;
+    }
+    for x in &pausen {
+        ui.text(&format!("{} – {}", crate::date::short(c.world.season, x.0), crate::date::short(c.world.season, x.1)), l.x + 14.0, y, 15.0, Theme::text2());
+        y += 28.0;
+        if y > l.y + l.h - 20.0 { break; }
+    }
+    ui.card_titled(r, t("ui.par.nt.berufen"), Theme::gold());
+    let mut berufen: Vec<(usize, u16, bool)> = vec![];
+    for team in &c.world.nationalteams {
+        for (liste, ist_u21) in [(&team.kader, false), (&team.u21, true)] {
+            for &p in liste {
+                if c.world.players[p].team == c.own as i32 { berufen.push((p, team.nat, ist_u21)); }
+            }
+        }
+    }
+    berufen.sort_by(|a, b| c.world.players[a.0].name.cmp(&c.world.players[b.0].name));
+    berufen.dedup_by_key(|x| x.0);
+    if berufen.is_empty() { ui.text(t("ui.par.nt.keine"), r.x + 14.0, r.y + 64.0, 15.0, Theme::text2()); }
+    let ra = innen(r);
+    let sr = bereich(ui, v, ra);
+    let mut y = r.y + 64.0 - sr;
+    for (p, nat, ist_u21) in berufen {
+        let pl = c.world.players[p].clone();
+        ui.player_photo(r.x + 30.0, y - 6.0, 16.0, pl.id, &pl.name);
+        let land = crate::nationen::name_anzeige(&c.world, nat);
+        let weg = c.world.abgestellt_bis(p).map(|d| format!(" · {}", crate::tf!("ui.par.nt.weg_bis", crate::date::short(c.world.season, d)))).unwrap_or_default();
+        ui.text_semi(&ui.fit(&format!("{} · {}{}{}", pl.name, land, if ist_u21 { " U21" } else { "" }, weg), 15.0, r.w - 300.0), r.x + 56.0, y, 15.0, Theme::text());
+        if ui.button(Rect::new(r.x + r.w - 226.0, y - 24.0, 212.0, 32.0), t("ui.par.nt.bitte"), false) {
+            match c.laenderspiel_bitte(p) { Ok(m) => v.toast(&m, true), Err(e) => v.toast(&e, false) }
+        }
+        y += 48.0;
+    }
+    bereich_ende(ra, sr, y);
 }
 
 /// The Nations League (Fabian 24.11.): every group of the chosen league with its table and the results by matchday;

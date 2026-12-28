@@ -21,8 +21,28 @@ pub(super) fn trainer(ui: &mut Ui, v: &mut View, c: &mut Career) {
     };
     ui.text(&naechste, r.x + 14.0, yy + 46.0, 15.0, Theme::text2());
     yy += 84.0;
+    // the manager contract and a running job negotiation (verein4.rs/jobverhandlung.rs, as on the phone)
+    let bis = date::short(c.mensch.vertrag_bis / date::SEASON_DAYS, c.mensch.vertrag_bis % date::SEASON_DAYS);
+    ui.text(&crate::tf!("ui.par.trainer.vertrag", bis, money(c.v4.vertrag_bonus), money(c.v4.vertrag_abfindung)), r.x + 14.0, yy, 15.0, Theme::text2());
+    yy += 26.0;
+    if let Some(j) = &c.mgr.verh {
+        ui.text(&crate::tf!("ui.par.trainer.verh", c.world.clubs[j.club].name.clone(), j.runde, format!("{:.0}", j.stimmung())), r.x + 14.0, yy, 15.0, Theme::achtung());
+        yy += 26.0;
+    }
+    if !c.fired {
+        let label = crate::inhalt::t(if v.ruecktritt_frage { "ui.par.trainer.ruecktritt_sicher" } else { "ui.par.trainer.ruecktritt" });
+        if ui.button(Rect::new(r.x + 14.0, yy - 18.0, 320.0, 34.0), label, v.ruecktritt_frage) {
+            if v.ruecktritt_frage {
+                v.ruecktritt_frage = false;
+                match c.b4_ruecktritt() { Ok(m) => { v.toast(&m, true); v.go(Page::Posteingang); } Err(e) => v.toast(&e, false) }
+                return;
+            }
+            v.ruecktritt_frage = true;
+        }
+        yy += 44.0;
+    }
     if c.history.is_empty() { ui.text(&crate::tf!("ui.pages.seit_bei", date::season_label(0), c.club().name), r.x + 14.0, yy, 18.0, Theme::text2()); }
-    for h in c.history.iter().rev().take(14) { ui.text(h, r.x + 14.0, yy, 18.0, Theme::text()); yy += 28.0; }
+    for h in c.history.iter().rev().take((((r.y + r.h - yy) / 28.0).max(0.0) as usize).min(14)) { ui.text(h, r.x + 14.0, yy, 18.0, Theme::text()); yy += 28.0; }
     let r2 = Rect::new(x0() + cbreite() * 0.5 + 10.0, y + 110.0, cbreite() * 0.5 - 6.0, hoehe() - y - 126.0);
     ui.card_titled(r2, crate::inhalt::t("menu.trainerprofil.reiter.5"), Theme::gold());
     let offers: Vec<usize> = (0..c.inbox.len()).filter(|&i| matches!(c.inbox[i].action, Action::JobOffer { .. }) && !c.inbox[i].done).collect();
