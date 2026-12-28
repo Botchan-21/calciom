@@ -27,6 +27,8 @@
  "gs.angebot.grund.ehrgeiz.minus": "Οι φιλοδοξίες του είναι μετριοπαθείς.",
  "gs.angebot.grund.ruf.plus": "Ο σύλλογος %1 είναι μεγαλύτερος.",
  "gs.angebot.grund.ruf.minus": "Ο σύλλογος %1 δεν είναι βήμα μπροστά.",
+ "gs.angebot.grund.aufstieg.plus": "Στον σύλλογο %1 θα έπαιζε σε ισχυρότερη ομάδα.",
+ "gs.angebot.grund.rivale.minus": "Ο σύλλογος %1 είναι ο μεγάλος αντίπαλος.",
  "gs.angebot.grund.loyalitaet.plus": "Ο δεσμός του με τον σύλλογο δεν είναι ισχυρός.",
  "gs.angebot.grund.loyalitaet.minus": "Είναι δεμένος με τον σύλλογο.",
  "gs.angebot.grund.wechselbereitschaft.plus": "Έχει ήδη σκεφτεί να φύγει.",

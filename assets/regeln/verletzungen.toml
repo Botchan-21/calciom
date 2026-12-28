@@ -6,6 +6,17 @@ je_spieler = 0.02                      # risk per player and 90 minutes (simulat
 tage = [3, 7, 14, 28, 56, 120]         # days out …
 gewichte = [0.3, 0.25, 0.2, 0.12, 0.08, 0.05]   # … and how likely each is
 
+# Matches played in FL27: whoever is more tired at the end than the outfield players of his own team gets hurt more often,
+# the fresher ones less. Compared within the team only, no fixed limit: in short FL27 matches nearly everyone is tired early.
+# The mean over the minutes played stays 1, so the number of injuries stays the same. Keeper and missing values: 1.
+[fl27]
+je_punkt = 0.02                        # per point of stamina below (above) the balance of the team so much share more (less) risk
+von = 0.7                              # never less than this share …
+bis = 1.6                              # … never more
+mindestens = 7                         # outfield players with a value a team needs, else everyone counts 1
+gelesen_ab = 80                        # the last reading has to come from this minute or later
+hoechstens = 0.12                      # match risk with this factor and overload (ausdauer.toml) together: above it the factor adds nothing
+
 [training]
 je_woche = 0.0015                      # own club: risk per player and week of normal training, times the unit (rest 0 … intensive 2.5)
 tage = [3, 7, 14, 28, 60]

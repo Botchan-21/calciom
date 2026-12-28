@@ -229,8 +229,8 @@ impl Career {
     /// The scout's range of the overall as SHOWN (settings, wertung::Skala); decisions use ovr_range.
     pub fn anzeige_range(&self, p: usize) -> (f32, f32) {
         let pl = &self.world.players[p];
-        // the lower leagues' scale goes below the 30 at which the estimate stops
-        let ((a, b), unten) = if crate::wertung::untere() { (self.schaetzung(p), 1.0) } else { (self.ovr_range(p), 30.0) };
+        // the CalcioM scale and the lower leagues' one go below the 30 at which the estimate stops
+        let ((a, b), unten) = if crate::wertung::skala() != crate::wertung::Skala::Fl27 { (self.schaetzung(p), 1.0) } else { (self.ovr_range(p), 30.0) };
         let z = |x: f32| crate::wertung::auf_skala(pl, x).round().clamp(unten, 99.0);
         (z(a), z(b))
     }
@@ -238,8 +238,8 @@ impl Career {
     pub fn anzeige_pot_range(&self, p: usize) -> (f32, f32) {
         let pl = &self.world.players[p];
         let (a, b) = self.pot_range(p);
-        // someone else's never starts below the overall shown beside it
-        let unten = if self.gehoert_uns(p) { 1.0 } else { self.anzeige_range(p).0 };
+        // someone else's, and every one on the CalcioM scale, never starts below the overall shown beside it
+        let unten = if self.gehoert_uns(p) && !crate::wertung::an() { 1.0 } else { self.anzeige_range(p).0 };
         let z = |x: f32| crate::wertung::auf_skala(pl, x).round().clamp(unten, 99.0);
         (z(a), z(b))
     }
@@ -449,7 +449,7 @@ mod tests {
         use crate::wertung::Skala;
         for skala in [Skala::Fl27, Skala::CalcioM, Skala::Untere] {
             crate::wertung::setzen(skala);
-            for grund in [75.0, 45.0] { einheitlich(grund, skala == Skala::Untere && grund < 60.0); }
+            for grund in [75.0, 45.0] { einheitlich(grund, skala != Skala::Fl27 && grund < 60.0); }
         }
         crate::wertung::setzen(Skala::Fl27);
     }
@@ -462,7 +462,7 @@ mod tests {
         c.world.players[p].ovr = { let pl = &c.world.players[p]; crate::pesdb::fl27_ungekappt(&pl.attrs, pl.profil.koerper[4].saturating_sub(1), i, &pl.pp, i) as f32 };
         let echt = |c: &Career| crate::wertung::anzeige(&c.world.players[p]).round();
         let innen = c.world.players[p].ovr.round();
-        if gestreckt { assert!(echt(&c) < innen - 5.0, "the lower leagues' scale is on: {} {innen}", echt(&c)); }
+        if gestreckt { assert!(echt(&c) < innen - 5.0, "the scale is on: {} {innen}", echt(&c)); }
         // half known: a range that holds the true value, with its reason, and nothing beside it gives the value away
         c.world.players[p].know = 0.5;
         let (a, b) = c.anzeige_range(p);

@@ -135,8 +135,9 @@ fn wortstellen(text: &str, name: &str) -> Vec<usize> {
     text.match_indices(name).map(|x| x.0).filter(|&i| !text[..i].chars().next_back().is_some_and(wort) && !text[i + name.len()..].chars().next().is_some_and(wort)).collect()
 }
 /// The players a text names, in its order: ours with the youth and those of the clubs it names. The second list are names
-/// in it that must not become a link: two of these players share it, or it belongs to somebody else.
-fn namen_im_text(w: &crate::world::World, own: usize, text: &str) -> (Vec<usize>, Vec<String>) {
+/// in it that must not become a link: two of these players share it, or it belongs to somebody else. A player without a
+/// club has none to be named with ("X and Y part ways", Kai 27.12.): his name counts when nobody else bears it.
+pub(crate) fn namen_im_text(w: &crate::world::World, own: usize, text: &str) -> (Vec<usize>, Vec<String>) {
     let mut erlaubt: std::collections::HashSet<usize> = w.clubs[own].squad.iter().copied().collect();
     let mut belegt: Vec<(usize, usize)> = vec![];
     for k in w.clubs.iter().filter(|k| k.name.len() > 3 && text.contains(k.name.as_str())) {
@@ -153,7 +154,8 @@ fn namen_im_text(w: &crate::world::World, own: usize, text: &str) -> (Vec<usize>
         let frei: Vec<usize> = wortstellen(text, name).into_iter().filter(|&i| !belegt.iter().any(|b| i < b.1 && b.0 < i + name.len())).collect();
         let Some(&erste) = frei.first() else { continue };
         belegt.extend(frei.iter().map(|&i| (i, i + name.len())));
-        let wer: Vec<usize> = wer.into_iter().filter(|p| erlaubt.contains(p)).collect();
+        let frei_weg = matches!(wer[..], [p] if w.players[p].team == -1);
+        let wer: Vec<usize> = wer.into_iter().filter(|p| frei_weg || erlaubt.contains(p)).collect();
         if let [p] = wer[..] { treffer.push((erste, p)); } else { sperre.push(name.to_string()); }
     }
     treffer.sort();
@@ -322,7 +324,8 @@ fn bausteine_roh(c: &Career, m: &Msg) -> Vec<B> {
     if m.karte == "spielplan" && m.season == c.world.season {
         let k = m.vereine.first().copied().filter(|&k| k < c.world.clubs.len()).unwrap_or(c.own);
         let spiele = crate::pages::kommende_spiele(c, k, m.day);
-        let dran = spiele.iter().position(|x| x.f.hg < 0);
+        // a cup tie against an amateur club is simulated: never "the next match"
+        let dran = spiele.iter().position(|x| x.f.hg < 0 && !c.world.ist_amateur(x.f.h) && !c.world.ist_amateur(x.f.a));
         let mut v = vec![B::Text(m.body.split(crate::id("\n\n")).next().unwrap_or("").into())];
         v.extend(spiele.into_iter().enumerate().map(|(i, x)| B::Kommend { tag: x.f.day, zeit: x.f.zeit, gegner: if x.f.h == k { x.f.a } else { x.f.h }, heim: x.f.h == k, neutral: x.neutral, wo: x.wo, wettbewerb: x.wettbewerb,
             stand: (x.f.hg >= 0).then_some((x.f.hg, x.f.ag)), dran: Some(i) == dran }));
@@ -461,7 +464,7 @@ fn bausteine_roh(c: &Career, m: &Msg) -> Vec<B> {
             let mut v = vec![];
             if let Some(r) = res {
                 v.push(B::Anzeige { h: r.h, a: r.a, hg: r.hg as i8, ag: r.ag as i8 });
-                let tore: Vec<String> = r.events.iter().filter(|e| e.kind <= 1).map(|e| crate::tf!("ui.post.tor_minute", e.min, c.world.players[e.pid].name)).collect();
+                let tore: Vec<String> = r.events.iter().filter(|e| e.kind <= 1).map(|e| crate::tf!("ui.post.tor_minute", e.min, c.world.players[e.pid].name) + if e.kind == 1 { crate::inhalt::t("ui.pages.et") } else { "" }).collect();
                 if !tore.is_empty() { v.push(B::Text(tore.join(" · "))); }
                 let eigen = if r.h == c.own { &r.xi_h } else { &r.xi_a };
                 let mut noten: Vec<(usize, f32)> = r.ratings.iter().filter(|x| eigen.iter().any(|e| e.1 == x.0)).copied().collect();
@@ -945,9 +948,20 @@ fn ziel_seite(m: &Msg, art: Art) -> Option<(Page, &'static str)> {
     if m.karte == "jugendnetz" { return Some((Page::Jugendnetz, "ui.post.zum_jugendnetz")); }
     match art { Art::Verletzung => Some((Page::Medizin, "ui.post.zur_medizin")), Art::Vorstand => Some((Page::Praesidium, "ui.post.zum_praesidium")), _ => None }
 }
+/// The opponent of `club` in a match: his number and the club, in a national cup maybe an amateur one (World::club).
+fn gegner_in<'a>(c: &'a Career, f: &Fixture, club: usize) -> (usize, &'a crate::world::Club) {
+    let g = if f.h == club { f.a } else { f.h };
+    (g, c.world.club(g))
+}
+/// A click on a match: the club whose list of matches opens (an amateur club has none) and the match marked in it, the
+/// latest played meeting of the two in this order.
+fn spiel_ziel(c: &Career, h: usize, a: usize) -> (usize, Option<(u32, usize, usize)>) {
+    let k = if c.world.ist_amateur(h) { a } else { h };
+    (k, crate::pages::spiele_des_vereins(c, k).iter().rev().find(|x| x.f.h == h && x.f.a == a && x.f.hg >= 0).map(|x| (x.f.day, h, a)))
+}
 fn b_eins(ui: &Ui, c: &Career, r: Rect, b: &B) {
     if !matches!(b, B::Reihe(_)) { ui.rahmen(r); }
-    let wappen = |k: usize, cx: f32, cy: f32, rr: f32| { let (c1, _) = club_color(c, k); ui.club_crest(cx, cy, rr, c.world.clubs[k].id, c1, &c.world.clubs[k].short); };
+    let wappen = |k: usize, cx: f32, cy: f32, rr: f32| { let ((c1, _), cl) = (club_color(c, k), c.world.club(k)); ui.club_crest(cx, cy, rr, cl.id, c1, &cl.short); };
     match b {
         B::Foto { pid, r: rr } => { let pl = &c.world.players[*pid]; ui.player_photo(r.x + rr + 4.0, r.y + rr + 4.0, *rr, pl.id, &pl.name); }
         B::Wappen { club } => wappen(*club, r.x + 32.0, r.y + 32.0, 28.0),
@@ -1063,7 +1077,7 @@ fn b_eins(ui: &Ui, c: &Career, r: Rect, b: &B) {
             let st = c.anzeige_range(*pid);
             let (st_t, st_g) = (crate::scouting::spanne_text(st), if st.0.round() == st.1.round() { 24.0 } else { 20.0 });
             let (st_x, st_b) = (r.x + r.w * 0.5, ui.measure_title(&st_t, st_g));
-            ui.title_center(&st_t, st_x, r.y + 35.0 + st_g * 0.375, st_g, lesbar_auf(Theme::skala((st.0 + st.1) / 2.0), farbe));
+            ui.title_center(&st_t, st_x, r.y + 35.0 + st_g * 0.375, st_g, lesbar_auf(Theme::wert_spanne(st), farbe));
             if st.0.round() != st.1.round() { crate::pages::schaetz_tipp(ui, c, *pid, Rect::new(st_x - st_b / 2.0, r.y + 24.0, st_b, 22.0)); }
             for (k, (titel, wert)) in [(crate::inhalt::t("ui.post.stimmung"), pl.morale), (crate::inhalt::t("ui.post.fitness"), pl.fit)].iter().enumerate() {
                 let bx = r.x + r.w * 0.58 + k as f32 * (r.w * 0.2);
@@ -1109,7 +1123,7 @@ fn b_eins(ui: &Ui, c: &Career, r: Rect, b: &B) {
                 feld(l + i as f32 * w / 4.0, r.y + 130.0, w / 4.0, tx(k), &wert, f);
             }
             let st = c.anzeige_range(*pid);
-            feld(l, r.y + 173.0, w * 0.29, crate::inhalt::t("ui.post.staerke"), staerke, lesbar(Theme::skala((st.0 + st.1) / 2.0), Theme::erhoehung(), 4.5));
+            feld(l, r.y + 173.0, w * 0.29, crate::inhalt::t("ui.post.staerke"), staerke, Theme::wert_spanne(st));
             crate::pages::schaetz_tipp(ui, c, *pid, Rect::new(l, r.y + 161.0, w * 0.29, 36.0));
             feld(l + w * 0.29, r.y + 173.0, w * 0.21, crate::inhalt::t("live.ueb.form"), &form.0, form.1);
             feld(l + w * 0.5, r.y + 173.0, w * 0.5, crate::inhalt::t("ui.post.marktwert"), wert, Theme::text());
@@ -1150,7 +1164,7 @@ fn b_eins(ui: &Ui, c: &Career, r: Rect, b: &B) {
                 let nw = ui.measure_semi(&n, ng);
                 rrect(x - nw / 2.0 - 5.0, y + 20.0, nw + 10.0, 17.0, 5.0, alpha(hex(0x0b0f17), 0.7));
                 ui.text_semi(&n, x - nw / 2.0, y + 33.0, ng, if gold.contains(p) { hex(0xffd35a) } else { WHITE });
-                let wert = crate::wertung::jetzt_auf(pl, slot);
+                let wert = crate::wertung::karte(&c.world, *p, slot);
                 ui.text_center(&format!("{} {}", pos_de(slot), crate::scouting::spanne_text(c.platz_range(*p, wert))), x, y + 49.0, 12.0, alpha(WHITE, 0.92)); // roh
                 let ganz = Rect::new(x - 32.0, y - 18.0, 64.0, 70.0);
                 ui.pad.link(ganz);
@@ -1196,13 +1210,14 @@ fn b_eins(ui: &Ui, c: &Career, r: Rect, b: &B) {
                 ui.pad.link(z);
                 if ui.clicked && z.contains(ui.mouse) { KLICK.with(|k| k.set(Some(Ziel::Spiel(f.h, f.a)))); }
                 let heim = f.h == *club;
-                let (g, e, gegner) = if heim { (f.hg, f.ag, f.a) } else { (f.ag, f.hg, f.h) };
+                let (g, e) = if heim { (f.hg, f.ag) } else { (f.ag, f.hg) };
+                let (gegner, gc) = gegner_in(c, &f, *club);
                 crate::pages::wo_streifen(c, sp.0, z.x + 4.0, z.y + 4.0, 20.0);
                 form_squares(ui, z.x + 16.0, z.y + 3.0, &[match g.cmp(&e) { std::cmp::Ordering::Greater => 'S', std::cmp::Ordering::Equal => 'U', _ => 'N' }]);
                 ui.title(&format!("{g}:{e}"), z.x + 50.0, z.y + 21.0, 18.0, Theme::text()); // roh
                 ui.text(crate::inhalt::t(if heim { "ui.saison.heim" } else { "ui.saison.auswaerts" }), z.x + 92.0, z.y + 19.0, 13.0, Theme::text2());
                 wappen(gegner, z.x + 166.0, z.y + 14.0, 10.0);
-                ui.text(&ui.fit(&c.world.clubs[gegner].name, 14.0, z.w * 0.6 - 186.0), z.x + 184.0, z.y + 19.0, 14.0, if gegner == c.own { Theme::akzent() } else { Theme::text() });
+                ui.text(&ui.fit(&gc.name, 14.0, z.w * 0.6 - 186.0), z.x + 184.0, z.y + 19.0, 14.0, if gegner == c.own { Theme::akzent() } else { Theme::text() });
                 let wo = ui.fit(&c.comp_name(sp), 13.0, z.w * 0.4 - 12.0);
                 ui.text_right(&wo, z.x + z.w - 10.0, z.y + 19.0, 13.0, Theme::text2());
             }
@@ -1222,7 +1237,7 @@ fn b_eins(ui: &Ui, c: &Career, r: Rect, b: &B) {
             if *zeit > 0 { ui.text_semi(&datum, k.x + 22.0, y + 22.0, 15.0, Theme::text()); ui.text(&crate::ligaregeln::zeit_text(*zeit), k.x + 22.0, y + 42.0, 14.0, Theme::text2()); }
             else { ui.text_semi(&datum, k.x + 22.0, y + 32.0, 15.0, Theme::text()); }
             let gr = if *dran { 19.0 } else { 17.0 };
-            crate::pages::seite_wappen(ui, k.x + 182.0, k.y + k.h / 2.0, gr, &c.world.clubs[*gegner], Theme::flaeche());
+            crate::pages::seite_wappen(ui, k.x + 182.0, k.y + k.h / 2.0, gr, c.world.club(*gegner), Theme::flaeche());
             let (ort, voll) = if *neutral { (crate::inhalt::t("ui.spielplan.neutral"), false) } else if *heim { (crate::inhalt::t("zentrale.k.heim"), true) } else { (crate::inhalt::t("zentrale.k.auswaerts"), false) };
             // home filled, away and neutral as an outline; a played match shows its score beside it
             let pw = 92.0;
@@ -1234,7 +1249,7 @@ fn b_eins(ui: &Ui, c: &Career, r: Rect, b: &B) {
             let mut ende = px - 12.0;
             if let Some((h, a)) = stand { let s = format!("{h} : {a}"); ui.text_right(&s, ende, k.y + k.h / 2.0 + 6.0, 17.0, Theme::text()); ende -= ui.measure(&s, 17.0) + 12.0; }
             let (tx, tw) = (k.x + 212.0, ende - k.x - 212.0);
-            ui.text_passend(&c.world.clubs[*gegner].name, tx, y + 22.0, if *dran { 18.0 } else { 16.0 }, tw, 1, Theme::text());
+            ui.text_passend(&c.world.club(*gegner).name, tx, y + 22.0, if *dran { 18.0 } else { 16.0 }, tw, 1, Theme::text());
             ui.text_passend(wettbewerb, tx, y + 42.0, 13.0, tw, 1, Theme::text2());
         }
         B::Transfer { pid, nach, wert } => {
@@ -1542,11 +1557,11 @@ fn meldung_zeichnen(ui: &mut Ui, v: &mut View, c: &mut Career, rd: Rect, i: usiz
     LINKS.with(|l| l.borrow_mut().clear());
     match KLICK.with(|k| k.take()) {
         Some(Ziel::Spieler(p)) => { v.modal = Modal::Player(p); ui.clicked = false; }
-        Some(Ziel::Verein(k)) => { v.sel_club = Some(k); v.go(Page::Vereine); ui.clicked = false; return; }
+        Some(Ziel::Verein(k)) => { v.verein_oeffnen(c, k, 0); ui.clicked = false; return; }
         Some(Ziel::Spiel(h, a)) => {
-            // the latest played meeting of the two in this order: the one the message shows
-            v.spiel_wahl = crate::pages::spiele_des_vereins(c, h).iter().rev().find(|x| x.f.h == h && x.f.a == a && x.f.hg >= 0).map(|x| (x.f.day, h, a));
-            v.modal = Modal::Spielplan(h); ui.clicked = false;
+            let (k, wahl) = spiel_ziel(c, h, a);
+            v.spiel_wahl = wahl;
+            v.modal = Modal::Spielplan(k); ui.clicked = false;
         }
         None => {}
     }
@@ -1657,9 +1672,9 @@ fn meldung_zeichnen(ui: &mut Ui, v: &mut View, c: &mut Career, rd: Rect, i: usiz
         let r = Rect::new(kr.x + 6.0, ky2, kr.w - 12.0, 40.0);
         if ui.hover(r) { rrect(r.x, r.y, r.w, r.h, 6.0, Theme::erhoehung()); }
         let (c1, _) = club_color(c, club);
-        ui.club_crest(r.x + 20.0, r.y + 20.0, 15.0, c.world.clubs[club].id, c1, &c.world.clubs[club].short);
-        ui.text(&ui.fit(&c.world.clubs[club].name, 14.0, r.w - 50.0), r.x + 42.0, r.y + 25.0, 14.0, Theme::text());
-        if ui.hit(r) { v.sel_club = Some(club); v.go(Page::Vereine); return; }
+        ui.club_crest(r.x + 20.0, r.y + 20.0, 15.0, c.world.club(club).id, c1, &c.world.club(club).short);
+        ui.text(&ui.fit(&c.world.club(club).name, 14.0, r.w - 50.0), r.x + 42.0, r.y + 25.0, 14.0, Theme::text());
+        if ui.hit(r) { v.verein_oeffnen(c, club, 0); return; }
         ky2 += 44.0;
     }
     // the player under the mouse on a line-up, over everything else
@@ -1810,6 +1825,23 @@ mod post_t {
         assert!((3..=6).contains(&antw.len()));
         assert!(antw.iter().any(|a| !folgen(&c, i, a.1, a.2).is_empty()), "mindestens eine Antwort hat eine sichtbare Folge");
     }
+    /// Kai 27.12.: an own goal in the match message looked like a goal of the other side.
+    #[test]
+    fn eigentor_ist_markiert() {
+        let mut c = Career::new(crate::world::testwelt(5), 0, "Test");
+        c.inbox.clear();
+        c.beispiel_meldungen();
+        let m = c.inbox.iter().find(|m| art_von(m) == Art::Spiel).unwrap().clone();
+        let mut r = c.last_result.clone().unwrap_or_default();
+        if let Some(f) = c.world.leagues[c.league()].fixtures.iter().find(|f| f.day == m.day && f.hg >= 0 && (f.h == c.own || f.a == c.own)) { (r.h, r.a) = (f.h, f.a); }
+        let p = c.squad();
+        let e = |min: u8, kind: u8, pid: usize| crate::world::MatchEvent { min, side: 0, kind, pid, pid2: None };
+        r.events = vec![e(10, 0, p[0]), e(20, 1, p[1])];
+        c.last_result = Some(r);
+        let text: String = bausteine(&c, &m).iter().filter_map(|b| if let B::Text(t) = b { Some(t.clone()) } else { None }).collect();
+        let (n, og) = (|i: usize| c.world.players[p[i]].name.clone(), crate::inhalt::t("ui.pages.et"));
+        assert!(text.contains(&format!("{}{og}", n(1))) && !text.contains(&format!("{}{og}", n(0))), "{text}");
+    }
     /// The weekly development showed the shirt of its first player: several players get the club's crest, one his picture,
     /// also when the message comes from a save, and all of them stay under Involved (the links).
     #[test]
@@ -1867,6 +1899,9 @@ mod post_t {
         assert!(suche(&w, "Zilvaxson, Zilvax-Meyer").0.is_empty(), "whole words only");
         assert!(suche(&w, "Umberto Quoxley shines").0.is_empty(), "another club's player only with his club");
         assert_eq!(suche(&w, &format!("Umberto Quoxley of {club} shines")).0, vec![f]);
+        w.players[f].team = -1;
+        assert_eq!(suche(&w, "Umberto Quoxley leaves").0, vec![f], "released: no club names him any more");
+        w.players[f].team = k as i32;
         w.players[f].name = "Ernesto Zilvax".into();
         assert!(suche(&w, "Ernesto Zilvax shines").0.is_empty(), "somebody else's longer name");
         w.players[b].name = "Pál Kerkézy".into();
@@ -2008,7 +2043,7 @@ mod post_t {
     fn spielerkarte_ist_lesbar() {
         for f in [0xffffff, 0xf7f7f7, 0xffd400, 0x101418, 0x0a2342, 0xd4152f, 0xf07818, 0x808080] {
             let bg = hex(f);
-            let farben = ["GK", "CB", "CMF", "CF"].map(Theme::teil).into_iter().chain([40.0, 60.0, 70.0, 76.0, 90.0].map(Theme::skala)).chain([crate::ui::on(bg)]);
+            let farben = ["GK", "CB", "CMF", "CF"].map(Theme::teil).into_iter().chain([40.0, 60.0, 70.0, 76.0, 90.0].map(Theme::wert)).chain([crate::ui::on(bg)]);
             for x in farben { assert!(crate::ui::kontrast(lesbar_auf(x, bg), bg) >= 4.5, "{f:06x}: {x:?}"); }
         }
     }
@@ -2080,6 +2115,17 @@ mod post_t {
         c.world.players[b].team = -2;
         assert_eq!(karten(&c).len(), 3);
     }
+    /// The next month with a simulated cup tie first: the row is there, "next match" is the first one to play.
+    #[test]
+    fn monat_simuliertes_pokalspiel_nie_naechstes() {
+        let (mut c, _, _) = crate::game::amateurpokal::karriere();
+        c.msg(0, "Test", "Test", "Test", Action::None);
+        let mut m = c.inbox[0].clone();
+        (m.karte, m.vereine) = ("spielplan".into(), vec![c.own]);
+        let v: Vec<(usize, bool)> = bausteine(&c, &m).into_iter().filter_map(|b| if let B::Kommend { gegner, dran, .. } = b { Some((gegner, dran)) } else { None }).collect();
+        assert!(v.iter().any(|x| c.world.ist_amateur(x.0)), "{v:?}");
+        assert!(v.iter().all(|x| !(x.1 && c.world.ist_amateur(x.0))) && v.iter().filter(|x| x.1).count() == 1, "{v:?}");
+    }
     /// The opponent report the day before a match: the eleven the game picks, for the right club even after its key player
     /// moved on, only until the match is played, and no crash for a club without players.
     #[test]
@@ -2117,6 +2163,39 @@ mod post_t {
         assert!(elf(&c, &m).is_none());
         assert!(bausteine(&c, &m).iter().any(|b| matches!(b, B::Anzeige { hg: 2, ag: 1, .. })));
         assert!(bausteine(&c, &m).iter().any(|b| matches!(b, B::Letzte { spiele, .. } if !spiele.is_empty())));
+    }
+    /// Crash report 2.2.0 "after friendly" (12/2026): the next opponent's last matches held a cup tie against an amateur
+    /// club, whose number World::clubs does not have. The report shows it, a click opens the opponent's own list of
+    /// matches, the same in a save written before.
+    #[test]
+    fn gegnerbericht_nach_pokalspiel_gegen_amateure() {
+        let mut c = Career::new(crate::world::testwelt(5), 0, "Test");
+        let f = c.next_match().unwrap();
+        let g = if f.h == c.own { f.a } else { f.h };
+        c.world.day = f.day - 1;
+        c.gegnerbericht_senden();
+        let ci = c.world.cups.iter().position(|k| k.kind == 0 && !k.fx.is_empty() && k.teams.iter().any(|&t| c.world.ist_amateur(t))).expect("a national cup with amateur clubs");
+        let ama = c.world.cups[ci].teams.iter().copied().find(|&t| c.world.ist_amateur(t)).unwrap();
+        let tag = c.world.day.saturating_sub(1);
+        // at the amateur club and at home: both sides of the row
+        for (h, a) in [(ama, g), (g, ama)] {
+            let mut x = c.world.cups[ci].fx[0].clone();
+            x.f = Fixture { day: tag, h, a, hg: 1, ag: 2, zeit: 0 };
+            c.world.cups[ci].fx.push(x);
+        }
+        let geladen: Career = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        for c in [&c, &geladen] {
+            let m = c.inbox.iter().find(|m| art_von(m) == Art::Gegner).unwrap();
+            assert_eq!(m.vereine, vec![g], "the message itself holds no amateur club");
+            let spiele = bausteine(c, m).into_iter().find_map(|b| if let B::Letzte { club, spiele } = b { assert_eq!(club, g); Some(spiele) } else { None }).expect("the last matches");
+            let ties: Vec<Fixture> = spiele.into_iter().map(|x| c.fixture(x)).filter(|f| gegner_in(c, f, g).0 == ama).collect();
+            assert_eq!(ties.len(), 2);
+            for f in ties {
+                assert_eq!(gegner_in(c, &f, g).1.name, c.world.club(ama).name);
+                let _ = club_color(c, ama);
+                assert_eq!(spiel_ziel(c, f.h, f.a), (g, Some((tag, f.h, f.a))));
+            }
+        }
     }
     /// The effect is told after the click and reads differently each time (Fabian 29.11.).
     #[test]

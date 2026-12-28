@@ -37,7 +37,7 @@ fn teil_rect(s: &Stadion, teil: u8) -> Rect {
 }
 
 /// Draws the ground from above into `r`; returns the part clicked (`klick`), and which part the mouse is over.
-fn plan(ui: &mut Ui, s: &Stadion, r: Rect, farben: (Color, Color), wahl: Option<u8>, klick: bool) -> Option<u8> {
+pub(super) fn plan(ui: &mut Ui, s: &Stadion, r: Rect, farben: (Color, Color), wahl: Option<u8>, klick: bool) -> Option<u8> {
     let rand = 3.0 * RANG_M + 14.0;
     let sc = (r.w / (PL + 2.0 * rand)).min(r.h / (PW + 2.0 * rand));
     let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
@@ -111,7 +111,12 @@ fn plan(ui: &mut Ui, s: &Stadion, r: Rect, farben: (Color, Color), wahl: Option<
                 }
                 let name = if se.name.is_empty() { crate::inhalt::t(&format!("st.seite.{teil}")).to_string() } else { se.name.clone() }; // roh
                 let gr = (13.0 * sc / 4.0).clamp(11.0, 16.0);
-                if teil % 2 == 0 || f.w > 36.0 { ui.text_center(&ui.fit(&name, gr, f.w - 6.0), f.x + f.w / 2.0, f.y + f.h / 2.0 + gr / 3.0, gr, crate::ui::on(teil_farbe(se.block))); }
+                if teil % 2 == 0 || f.w > 36.0 {
+                    let name = ui.fit(&name, gr, f.w - 6.0);
+                    // over the two colours of a mixed block or the roof line of a shallow stand the name needs its own ground
+                    if se.block == 2 || (se.dach && d < 3.0 * gr) { let w = ui.measure(&name, gr) + 6.0; draw_rectangle(f.x + (f.w - w) / 2.0, f.y + f.h / 2.0 - gr * 0.7, w, gr * 1.3, teil_farbe(se.block)); }
+                    ui.text_center(&name, f.x + f.w / 2.0, f.y + f.h / 2.0 + gr / 3.0, gr, crate::ui::on(teil_farbe(se.block)));
+                }
             }
         } else if s.ecken[(teil - 4) as usize] {
             let k = (teil - 4) as usize;
@@ -165,7 +170,7 @@ fn plan(ui: &mut Ui, s: &Stadion, r: Rect, farben: (Color, Color), wahl: Option<
 }
 
 /// A part in a few words: kind, tiers, block, roof, places.
-fn beschreibung(c: &Career, s: &Stadion, teil: u8) -> String {
+pub(super) fn beschreibung(c: &Career, s: &Stadion, teil: u8) -> String {
     let t = crate::inhalt::t;
     let plaetze = crate::tf!("st.plaetze", format!("{:.0}", s.plaetze(teil)));
     match teil {

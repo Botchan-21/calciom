@@ -20,6 +20,7 @@ const DATEIEN: &[(&str, &str)] = &[
     (crate::id("positionsrollen"), include_str!("../assets/regeln/positionsrollen.toml")),
     ("standards", include_str!("../assets/regeln/standards.toml")), // roh
     ("spieltiefe", include_str!("../assets/regeln/spieltiefe.toml")), // roh
+    ("ki_denkt", include_str!("../assets/regeln/ki_denkt.toml")), // roh
     (crate::id("statistik"), include_str!("../assets/regeln/statistik.toml")),
     ("herausragend", include_str!("../assets/regeln/herausragend.toml")), // roh
     (crate::id("nationaltrainer"), include_str!("../assets/regeln/nationaltrainer.toml")),
@@ -65,6 +66,7 @@ const DATEIEN: &[(&str, &str)] = &[
     (crate::id("entwicklung3"), include_str!("../assets/regeln/entwicklung3.toml")),
     ("entwicklung_pesm", include_str!("../assets/regeln/entwicklung_pesm.toml")),
     ("gesamtwert", include_str!("../assets/regeln/gesamtwert.toml")), // roh
+    ("wertung", include_str!("../assets/regeln/wertung.toml")), // roh
     ("wertegruppen", include_str!("../assets/regeln/wertegruppen.toml")), // roh
     ("live_spiel", include_str!("../assets/regeln/live_spiel.toml")),
     ("ingame_bilder", include_str!("../assets/regeln/ingame_bilder.toml")), // roh
@@ -116,14 +118,8 @@ fn alle() -> &'static Vec<(&'static str, serde_json::Value)> {
             }
         }
         // Paket 6: a copy in the data folder (never the game folder) overrides the built-in values; broken copies are ignored and reported
-        if !cfg!(test) {
-            for (n, w) in v.iter_mut() {
-                let Some((pfad, toml_art)) = eigene_datei(n) else { continue };
-                let Ok(text) = std::fs::read_to_string(&pfad) else { continue };
-                let neu: Result<serde_json::Value, String> = if toml_art { toml::from_str::<toml::Value>(&text).map_err(|e| e.to_string()).map(|t| serde_json::to_value(t).unwrap()) } else { serde_json::from_str(&text).map_err(|e| e.to_string()) };
-                match neu { Ok(x) => mischen(w, x), Err(e) => FEHLER.lock().unwrap().push(format!("{}: {e}", pfad.display())) }
-            }
-        }
+        let ordner = if cfg!(test) { std::env::var_os("CALCIOM_TEST_REGELN").map(Into::into) } else { Some(eigene_regeln()) };
+        if let Some(o) = ordner { let f = eigene_anwenden(&mut v, &o); FEHLER.lock().unwrap().extend(f); }
         v
     })
 }
@@ -132,12 +128,88 @@ static FEHLER: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new())
 fn mischen(a: &mut serde_json::Value, b: serde_json::Value) {
     match (a, b) { (serde_json::Value::Object(x), serde_json::Value::Object(y)) => { for (k, w) in y { mischen(x.entry(k).or_insert(serde_json::Value::Null), w); } } (a, b) => *a = b }
 }
+fn lesen(text: &str, toml_art: bool) -> Result<serde_json::Value, String> {
+    let text = text.trim_start_matches('\u{feff}'); // some Windows editors put a mark at the start
+    if toml_art { toml::from_str::<toml::Value>(text).map_err(|e| e.to_string()).and_then(|t| serde_json::to_value(t).map_err(|e| e.to_string())) } else { serde_json::from_str(text).map_err(|e| e.to_string()) }
+}
+/// The person's copies in `ordner` over the rules `v`. A copy made by an older version lacks what came later, and a
+/// number may be mistyped: what is missing or does not fit stays built in (`ueberlagern`), a broken file is left out.
+/// Returns the broken files (the rules page shows them); calciom.log names every value that was filled in.
+fn eigene_anwenden(v: &mut [(&'static str, serde_json::Value)], ordner: &std::path::Path) -> Vec<String> {
+    let mut fehler = vec![];
+    for (n, w) in v.iter_mut() {
+        let Some((pfad, toml_art)) = eigene_datei_in(ordner, n) else { continue };
+        let neu = std::fs::read_to_string(&pfad).map_err(|e| e.to_string()).and_then(|t| lesen(&t, toml_art)).and_then(|x| if x.is_object() == w.is_object() { Ok(x) } else { Err("no table".into()) }); // roh
+        match neu {
+            Ok(x) => {
+                let mut meld = vec![];
+                ueberlagern(w, x, "", &mut meld);
+                if !meld.is_empty() { crate::fl27::log(&format!("Eigene Regeldatei {}, eingebaut genommen: {}", pfad.display(), meld.join("; "))); } // roh
+            }
+            Err(e) => { crate::fl27::log(&format!("Eigene Regeldatei {} nicht lesbar, eingebaute genommen: {e}", pfad.display())); fehler.push(format!("{}: {e}", pfad.display())); } // roh
+        }
+    }
+    fehler
+}
+/// Lays the person's value `b` over the built-in `a`. Tables: key by key. Lists: the person's, but of the built-in shape:
+/// - entries with an `id` or `kuerzel`: the built-in ones that are missing come at the end, because the code asks for them by id
+/// - an entry that lacks a field every built-in entry has gets it from its counterpart, without one it is left out
+/// - numbers: a shorter list keeps the built-in rest
+/// `meld` collects the places where the built-in value counts.
+fn ueberlagern(a: &mut serde_json::Value, b: serde_json::Value, pfad: &str, meld: &mut Vec<String>) {
+    use serde_json::Value as W;
+    let zu = |k: &str| if pfad.is_empty() { k.to_string() } else { format!("{pfad}.{k}") };
+    match (a, b) {
+        (W::Object(x), W::Object(y)) => for (k, w) in y { match x.get_mut(&k) { Some(alt) => ueberlagern(alt, w, &zu(&k), meld), None => { x.insert(k, w); } } },
+        (W::Array(x), W::Array(y)) if x.is_empty() => *x = y,
+        (W::Array(x), W::Array(y)) if x.iter().all(W::is_object) => {
+            let pflicht: Vec<String> = x[0].as_object().unwrap().keys().filter(|k| x.iter().all(|e| e.get(k.as_str()).is_some())).cloned().collect();
+            let hat = |k: &str| pflicht.iter().any(|p| p == k);
+            let id = ["id", "kuerzel"].into_iter().find(|k| hat(k)); // roh
+            let namen: Vec<&str> = id.map_or_else(|| ["name", "land", "stufe"].into_iter().filter(|k| hat(k)).collect(), |k| vec![k]); // roh
+            let gleich = |p: &W, q: &W| !namen.is_empty() && namen.iter().all(|k| p.get(k) == q.get(k));
+            let mut neu: Vec<W> = vec![];
+            for (i, e) in y.into_iter().enumerate() {
+                let hier = zu(&i.to_string());
+                let partner = x.iter().find(|p| gleich(p, &e)).filter(|_| x.iter().filter(|p| gleich(p, &e)).count() == 1);
+                let W::Object(mut e) = e else { meld.push(hier); continue };
+                // without a counterpart there is nothing to take a value from
+                if partner.is_none() && !pflicht.iter().all(|k| e.get(k).is_some_and(|w| x.iter().any(|p| art(w) == art(&p[k])))) { meld.push(hier); continue; }
+                for (k, w) in e.iter_mut() {
+                    let Some(alt) = partner.and_then(|p| p.get(k)) else { continue };
+                    let mut z = alt.clone();
+                    ueberlagern(&mut z, w.take(), &format!("{hier}.{k}"), meld);
+                    *w = z;
+                }
+                for (k, p) in pflicht.iter().filter_map(|k| Some((k, partner?))) { if !e.contains_key(k) { meld.push(format!("{hier}.{k}")); e.insert(k.clone(), p[k].clone()); } }
+                neu.push(W::Object(e));
+            }
+            if let Some(id) = id { for p in x.iter() { if !neu.iter().any(|e| gleich(p, e)) { meld.push(zu(&p[id].to_string())); neu.push(p.clone()); } } }
+            if neu.is_empty() { meld.push(pfad.to_string()); } else { *x = neu; }
+        }
+        (W::Array(x), W::Array(mut y)) => {
+            // rows ([age, factor]) as long as the shortest built-in one; every item of a kind the list has
+            let zeile = x.iter().filter_map(W::as_array).map(Vec::len).min().unwrap_or(0);
+            let passt = |w: &W| x.iter().any(|p| art(p) == art(w)) && w.as_array().is_none_or(|z| z.len() >= zeile && z.iter().zip(x[0].as_array().unwrap()).all(|(q, p)| art(q) == art(p)));
+            if y.is_empty() || !y.iter().all(passt) { meld.push(pfad.to_string()); return; }
+            if x.iter().all(W::is_number) && y.len() < x.len() { meld.push(zu(&y.len().to_string())); y.extend_from_slice(&x[y.len()..]); }
+            *x = y;
+        }
+        (a, b) if a.is_null() => *a = b,
+        // 3.0 for a whole number stays readable as one
+        (a, b) if a.is_i64() && b.as_f64().is_some_and(|f| f.fract() == 0.0 && f.abs() < 1e15) => *a = (b.as_f64().unwrap() as i64).into(),
+        (a, b) if art(a) == art(&b) => *a = b,
+        _ => meld.push(pfad.to_string()),
+    }
+}
+fn art(w: &serde_json::Value) -> u8 { use serde_json::Value::*; match w { Null => 0, Bool(_) => 1, Number(_) => 2, String(_) => 3, Array(_) => 4, Object(_) => 5 } }
 /// The folder for the person's own rule files (next to the careers, never in the game folder).
 pub fn eigene_regeln() -> std::path::PathBuf { crate::game::save_dir().join(crate::id("../regeln")) }
 fn quelle(n: &str) -> Option<(&'static str, bool)> {
     DATEIEN.iter().find(|x| x.0 == n).map(|x| (x.1, true)).or_else(|| JSON.iter().find(|x| x.0 == n).map(|x| (x.1, false)))
 }
-fn eigene_datei(n: &str) -> Option<(std::path::PathBuf, bool)> { let (_, t) = quelle(n)?; let p = eigene_regeln().join(format!("{n}.{}", if t { crate::id("toml") } else { crate::id("json") })); p.exists().then_some((p, t)) }
+fn eigene_datei(n: &str) -> Option<(std::path::PathBuf, bool)> { eigene_datei_in(&eigene_regeln(), n) }
+fn eigene_datei_in(ordner: &std::path::Path, n: &str) -> Option<(std::path::PathBuf, bool)> { let (_, t) = quelle(n)?; let p = ordner.join(format!("{n}.{}", if t { crate::id("toml") } else { crate::id("json") })); p.exists().then_some((p, t)) }
 /// Every rule file with whether the person has an own copy.
 pub fn dateien() -> Vec<(String, bool)> { DATEIEN.iter().chain(JSON.iter()).filter(|x| x.0 != crate::id("texte")).map(|x| (x.0.to_string(), eigene_datei(x.0).is_some())).collect() }
 /// Copy a built-in rule file into the own folder to edit it (works from the next start).
@@ -186,6 +258,107 @@ pub fn f_oder(datei: &str, pfad: &str, ersatz: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    use super::{eigene_anwenden, quelle, lesen, ueberlagern, DATEIEN, JSON};
+    use serde_json::Value;
+    fn eingebaut(n: &str) -> Value { let (t, art) = quelle(n).unwrap(); lesen(t, art).unwrap() }
+    fn mit(n: &str, eigen: Value) -> (Value, Vec<String>) { let (mut a, mut m) = (eingebaut(n), vec![]); ueberlagern(&mut a, eigen, "", &mut m); (a, m) }
+
+    /// A copy of statistik.toml from before 2.2.0 has no penalty among the kinds of chances: the first match of the day
+    /// crashed. In a process of its own, because the rules are read once.
+    #[test]
+    fn alte_kopie_uebersteht_einen_spieltag() {
+        let t = std::env::temp_dir().join(format!("calciom-regeln-{}", std::process::id()));
+        std::fs::create_dir_all(&t).unwrap();
+        let alt: String = quelle("statistik").unwrap().0.lines().filter(|z| !z.contains("id = \"elfmeter\"")).map(|z| format!("{z}\n")).collect();
+        std::fs::write(t.join("statistik.toml"), &alt).unwrap();
+        let o = std::process::Command::new(std::env::current_exe().unwrap()).args(["regeln::tests::spieltag_mit_eigenen_regeln", "--exact", "--ignored"])
+            .env("CALCIOM_TEST_REGELN", &t).env("CALCIOM_KARRIEREN", &t).output().unwrap();
+        let (log, danach) = (std::fs::read_to_string(t.join("calciom.log")).unwrap_or_default(), std::fs::read_to_string(t.join("statistik.toml")).unwrap());
+        std::fs::remove_dir_all(&t).unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stdout));
+        assert!(log.contains("statistik.toml") && log.contains("chancen.arten.\"elfmeter\""), "{log}");
+        assert_eq!(danach, alt, "the person's file is never rewritten");
+    }
+    #[test]
+    #[ignore = "run by alte_kopie_uebersteht_einen_spieltag"]
+    fn spieltag_mit_eigenen_regeln() {
+        let mut c = crate::game::Career::new(crate::world::testwelt(3), 0, "Test");
+        c.autosave = 2; // monthly: no save in these days
+        for _ in 0..5 { c.weiter().unwrap(); }
+    }
+
+    /// Every rule file: one key less at a time, anywhere, gives the built-in rules again (in lists: fields every entry has).
+    #[test]
+    fn ein_fehlender_schluessel_bleibt_eingebaut() {
+        fn wege(v: &Value, p: &str, raus: &mut Vec<String>) {
+            match v {
+                Value::Object(o) => for (k, w) in o { let q = format!("{p}/{}", k.replace('~', "~0").replace('/', "~1")); wege(w, &q, raus); raus.push(q); },
+                Value::Array(l) => if let Some(e) = l.first().filter(|e| e.is_object()) {
+                    let mut innen = vec![];
+                    wege(e, "", &mut innen);
+                    // the id says which entry it is
+                    raus.extend(innen.into_iter().filter(|q| l.iter().all(|e| e.pointer(q).is_some()) && !["/id", "/kuerzel", "/name", "/land", "/stufe"].contains(&q.as_str()) && q.matches('/').count() == 1).map(|q| format!("{p}/0{q}")));
+                },
+                _ => {}
+            }
+        }
+        for n in DATEIEN.iter().chain(JSON).map(|x| x.0) {
+            let voll = eingebaut(n);
+            assert_eq!(mit(n, voll.clone()), (voll.clone(), vec![]), "{n}: an unchanged copy changes nothing");
+            let mut alle = vec![];
+            wege(&voll, "", &mut alle);
+            // big files: every n-th key
+            for q in alle.iter().step_by(alle.len() / 60 + 1) {
+                let mut eigen = voll.clone();
+                let (o, k) = q.rsplit_once('/').unwrap();
+                eigen.pointer_mut(o).unwrap().as_object_mut().unwrap().remove(&k.replace("~1", "/").replace("~0", "~")).unwrap();
+                // a list whose entries are told apart by nothing leaves the changed one out
+                let (neu, m) = mit(n, eigen);
+                assert!(neu == voll || !m.is_empty(), "{n}: {q}");
+                assert!(neu.pointer(q).is_some(), "{n}: {q} is gone");
+            }
+        }
+    }
+
+    #[test]
+    fn eigene_werte_bleiben() {
+        let mut eigen = eingebaut("statistik");
+        let arten = eigen["chancen"]["arten"].as_array_mut().unwrap();
+        arten.pop();
+        arten[0]["anteil"] = 0.5.into();
+        arten[1]["xg"] = "a lot".into();
+        let (neu, m) = mit("statistik", eigen);
+        let (a, alt) = (&neu["chancen"]["arten"], &eingebaut("statistik")["chancen"]["arten"]);
+        assert_eq!((&a[0]["anteil"], &a[1]["xg"]), (&0.5.into(), &alt[1]["xg"]));
+        assert_eq!(a.as_array().unwrap().last(), alt.as_array().unwrap().last(), "the penalty is back, at the end as in the built-in list");
+        assert_eq!(m, ["chancen.arten.1.xg", "chancen.arten.\"elfmeter\""]);
+        let lauf = |a: Value, b: Value| { let (mut a, mut m) = (a, vec![]); ueberlagern(&mut a, b, "", &mut m); (a, m.len()) };
+        use serde_json::json;
+        assert_eq!(lauf(json!({"n": [1, 2, 3], "w": ["a", "b"], "x": 1}), json!({"n": [7], "w": ["c"], "x": 2.0, "own": 1})), (json!({"n": [7, 2, 3], "w": ["c"], "x": 2, "own": 1}), 1));
+        assert_eq!(lauf(json!({"r": [[16, 2.0], [20, 1.0]], "x": 1}), json!({"r": [[18, 3.0]], "x": [1]})), (json!({"r": [[18, 3.0]], "x": 1}), 1));
+        assert_eq!(lauf(json!({"r": [[16, 2.0]]}), json!({"r": [[18]]})), (json!({"r": [[16, 2.0]]}), 1));
+    }
+
+    #[test]
+    fn kaputte_datei_nimmt_die_eingebaute() {
+        let _g = crate::game::HOME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let vorher = std::env::var_os("CALCIOM_KARRIEREN");
+        let t = std::env::temp_dir().join(format!("calciom-regeln-kaputt-{}", std::process::id()));
+        std::fs::create_dir_all(&t).unwrap();
+        std::env::set_var("CALCIOM_KARRIEREN", &t); // calciom.log
+        std::fs::write(t.join("statistik.toml"), "[chancen\narten = ").unwrap();
+        std::fs::write(t.join("klima.json"), b"\xff\xfe{").unwrap();
+        std::fs::write(t.join("farm.toml"), "\u{feff}").unwrap();
+        let namen = ["statistik", "klima", "farm"];
+        let mut v: Vec<(&'static str, Value)> = namen.iter().map(|n| (*n, eingebaut(n))).collect();
+        let fehler = eigene_anwenden(&mut v, &t);
+        let log = std::fs::read_to_string(t.join("calciom.log")).unwrap();
+        match vorher { Some(x) => std::env::set_var("CALCIOM_KARRIEREN", x), None => std::env::remove_var("CALCIOM_KARRIEREN") }
+        std::fs::remove_dir_all(&t).unwrap();
+        assert_eq!(fehler.len(), 2, "{fehler:?}");
+        assert!(log.contains("statistik.toml") && log.contains("klima.json"));
+        for (n, w) in v { assert_eq!(w, eingebaut(n)); }
+    }
     #[test]
     fn alle_zahlen_da() {
         assert_eq!(super::f("entwicklung", "moral.rate"), 0.12);

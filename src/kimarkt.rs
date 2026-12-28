@@ -321,7 +321,7 @@ impl Career {
         self.anbahnung = rest;
         for a in faellig {
             let pl = &self.world.players[a.p];
-            let geht = pl.team == a.von as i32 && self.world.clubs[a.nach].balance + self.world.revenue(a.nach) * 0.1 >= a.preis && self.ki_wechsel_verstoss(a.p, Some(a.von), a.nach, a.preis, false).is_none();
+            let geht = pl.team == a.von as i32 && self.fester_wechsel(a.p).is_none() && self.world.clubs[a.nach].balance + self.world.revenue(a.nach) * 0.1 >= a.preis && self.ki_wechsel_verstoss(a.p, Some(a.von), a.nach, a.preis, false).is_none();
             let sperre = self.ki_sperre(a.p, a.von);
             let platzt = sperre || zufall(&["platzt", &a.p.to_string(), &a.fertig.to_string()]) < crate::regeln::f("transfers", "realismus.platzt"); // roh
             if geht && !platzt { self.ki_wechsel(a.p, a.von, a.nach, a.preis, &a.grund); }
@@ -349,7 +349,7 @@ impl Career {
             if !kand.is_empty() {
                 let p = kand[(zufall(&[&s, crate::id("wer")]) * kand.len() as f32) as usize % kand.len()];
                 let (ovr, value) = (self.world.players[p].ovr, self.world.players[p].value);
-                let cands: Vec<usize> = (0..self.world.clubs.len()).filter(|&c| c != self.own && self.world.erste_von(c).is_none() && (self.world.clubs[c].level - ovr).abs() <= 5.0 && self.world.clubs[c].balance > value).collect();
+                let cands: Vec<usize> = (0..self.world.clubs.len()).filter(|&c| c != self.own && self.world.erste_von(c).is_none() && (self.world.clubs[c].level - ovr).abs() <= 5.0 && self.world.clubs[c].balance > value && self.kein_platz(c, p).is_none() && !self.rivale_tabu(p, self.own, c)).collect();
                 if !cands.is_empty() {
                     let c = cands[(zufall(&[&s, crate::id("verein")]) * cands.len() as f32) as usize % cands.len()];
                     let fee = crate::world::round_money(value * (k("gebot_von") + (k("gebot_bis") - k("gebot_von")) * zufall(&[&s, crate::id("hoehe")])) as f64);
@@ -363,13 +363,13 @@ impl Career {
         }
         // a loan request at the last minute for a player who hardly plays
         if zufall(&[&s, crate::id("leihe")]) < k("leihe_chance") {
-            let kand: Vec<usize> = self.squad().into_iter().filter(|&p| !self.xi.contains(&p) && self.world.players[p].leihe.is_none() && self.world.players[p].age <= 26).collect();
+            let kand: Vec<usize> = self.squad().into_iter().filter(|&p| !self.xi.contains(&p) && self.world.players[p].leihe.is_none() && self.world.players[p].age <= 26 && !self.ist_unverkaeuflich(p)).collect();
             if !kand.is_empty() {
                 let p = kand[(zufall(&[&s, crate::id("lwer")]) * kand.len() as f32) as usize % kand.len()];
                 let lv = self.world.clubs[self.own].level;
                 let min = crate::regeln::f("transfers", "leihe.anteil_min"); // roh
                 let cands: Vec<usize> = (0..self.world.clubs.len()).filter(|&c| c != self.own && self.world.clubs[c].level < lv && self.world.clubs[c].level > lv - 10.0
-                    && self.leih_lohn_traegt(p, c) >= min && self.leihe_denkbar(p, c, self.world.players[p].ovr >= self.world.clubs[c].level - 1.0)).collect();
+                    && self.leih_lohn_traegt(p, c) >= min && self.leihe_denkbar(p, c, self.world.players[p].ovr >= self.world.clubs[c].level - 1.0) && self.kein_platz(c, p).is_none()).collect();
                 if !cands.is_empty() {
                     let c = cands[(zufall(&[&s, crate::id("lverein")]) * cands.len() as f32) as usize % cands.len()];
                     let (nm, cn) = (self.world.players[p].name.clone(), self.world.clubs[c].name.clone());
@@ -399,7 +399,7 @@ impl Career {
     }
 
     /// Fabian 22.11.: AI clubs may also court the user's players directly (konzept 2, question 2). Once a week in the
-    /// window a detailed club with a need in a player's group and at least his club's prestige approaches one player
+    /// window a detailed club he is good enough for, with a need in his group and at least his club's prestige, approaches one player
     /// who is open to a move (willingness ≥ 55): that counts as an offer for his willingness (unrest), with news and a
     /// note in the inbox, so the user can talk to him.
     fn ki_anwerben(&mut self, abs: u32) {
@@ -411,7 +411,7 @@ impl Career {
             if zufall(&["2026", crate::id("anwerben"), &p.to_string(), &woche]) > 0.3 { continue; }
             let gr = gruppe(&self.world.players[p].pos);
             let wert = self.world.players[p].value;
-            let werber = (0..self.world.clubs.len()).filter(|&c| c != self.own && self.detailliert(c) && self.world.clubs[c].rep >= own_rep - 5.0 && self.world.clubs[c].balance * 0.5 + self.world.revenue(c) * 0.1 >= wert)
+            let werber = (0..self.world.clubs.len()).filter(|&c| c != self.own && self.detailliert(c) && self.staerke_passt(c, p) && self.world.clubs[c].rep >= own_rep - 5.0 && self.world.clubs[c].balance * 0.5 + self.world.revenue(c) * 0.1 >= wert && !self.rivale_tabu(p, self.own, c))
                 .filter(|&c| self.bedarf(c).iter().any(|b| b.0 == gr)).max_by(|a, b| self.world.clubs[*a].rep.partial_cmp(&self.world.clubs[*b].rep).unwrap());
             let Some(c) = werber else { continue };
             self.world.players[p].ps.angebote.push(abs);
@@ -433,7 +433,7 @@ impl Career {
         for (p, grund) in liste {
             if zufall(&["2026", crate::id("leihblick"), &p.to_string(), &abs.to_string()]) > 0.2 { continue; }
             let pl = &self.world.players[p];
-            if pl.team < 0 || pl.leihe.is_some() { continue; }
+            if pl.team < 0 || pl.leihe.is_some() || self.fester_wechsel(p).is_some() { continue; }
             let von = pl.team as usize;
             if von == self.own || self.ki_sperre(p, von) { continue; }
             let land = self.world.leagues[self.world.clubs[von].league].land.clone();
@@ -893,6 +893,11 @@ mod tests {
         let mut c = karriere();
         let sq = c.squad();
         for &p in &sq { c.world.players[p].ps.wb = 90.0; c.world.players[p].ps.an = true; }
+        // nobody courts players far below every club (Kai 27.12.)
+        let mut d = c.clone();
+        for &p in &sq { d.world.players[p].ovr = 5.0; }
+        for _ in 0..31 { d.ki_markt_tag(); d.world.day += 1; }
+        assert!(sq.iter().all(|&p| d.world.players[p].ps.angebote.is_empty()));
         let vorher = c.inbox.len();
         for _ in 0..31 { c.ki_markt_tag(); c.world.day += 1; }
         let umworben = sq.iter().filter(|&&p| !c.world.players[p].ps.angebote.is_empty()).count();

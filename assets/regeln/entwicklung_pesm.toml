@@ -69,7 +69,8 @@ anzeige_sekunden = 10             # so lange steht die Karte „So hat es gewirk
 # Fabian 24.11.: ratings move drastically and visibly with what happens, always with a reason (world.rs form_zuschlag).
 # Points on the written overall; they fade by `abklingen_je_tag` a day (0.96: half after about 17 days).
 [dynamik]
-grenze = 5                        # Fabian 1.12.: never more than ±5 on top of the true strength (was 8)
+grenze = 5                        # Fabian 1.12.: never more than ±5 on top of the true strength (was 8); 26.12.: in the match
+                                  # morale, self-confidence and team spirit are inside it too (World::eff), tiredness still comes off on top
 oben_ab = 3                       # from this bonus on, a rise of the swing counts only ...
 oben_faktor = 0.5                 # ... half (a +5 needs a brutal run) ...
 oben_alt_ab = 30                  # ... and from this age ...

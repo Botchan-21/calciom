@@ -625,9 +625,9 @@ pub(super) fn entwicklung_reiter(ui: &mut Ui, c: &Career, p: usize, cy: f32, ch:
         (crate::inhalt::t("ui.ent.belastung").into(), format!("{:.0}", pl.ps.last)),
     ];
     let z: Vec<(String, String)> = z.into_iter().chain(c.kurve_text(p).map(|t| (crate::inhalt::t("ui.nw.titel").into(), t))).collect();
-    // with the CalcioM formula: how well he fits the styles (roles) of his position, best first
-    let rollen: String = if crate::wertung::an() { crate::wertung::rollen_werte(pl).iter().take(2).map(|(n, w)| format!("{} {w:.0}", stil_name(*n))).collect::<Vec<_>>().join(" · ") } else { String::new() };
-    let z: Vec<(String, String)> = z.into_iter().chain((!rollen.is_empty()).then(|| (crate::inhalt::t("ui.wertung.rollen").into(), rollen))).collect();
+    // with the CalcioM formula: the player types that describe him, best first, when all his abilities are known
+    let rollen: String = if crate::wertung::an() && bekannte_werte(c, p).iter().all(|&b| b) { crate::wertung::typen(pl, &pl.pos).into_iter().map(|t| format!("{} {:.0}", typ_name(t), crate::wertung::typwert(pl, &pl.pos, t))).collect::<Vec<_>>().join(" · ") } else { String::new() };
+    let z: Vec<(String, String)> = z.into_iter().chain((!rollen.is_empty()).then(|| (crate::inhalt::t("ui.svg.typ").into(), rollen))).collect();
     zeilen(ui, r, &z, 64.0);
     let mut y = r.y + 64.0 + z.len() as f32 * 30.0;
     ui.text(crate::inhalt::t("ui.ent.erwartet"), r.x + 14.0, y, 15.0, Theme::text2());
@@ -702,7 +702,7 @@ fn wertung_karte(ui: &mut Ui, c: &Career, p: usize, l: Rect) {
     let e = &pl.ent;
     let ws: Vec<&crate::entwicklung::Woche> = e.verlauf.iter().filter(|w| w.ovr > 0.0).collect();
     // the overall as chosen in the settings (FL27 or the CalcioM formula, both kept per week)
-    let wv = |w: &crate::entwicklung::Woche| if crate::wertung::an() && w.ovr_cm > 0.0 { w.ovr_cm } else { crate::wertung::frueher(pl, w.ovr) };
+    let wv = |w: &crate::entwicklung::Woche| crate::wertung::frueher(pl, w.ovr, w.ovr_cm);
     // the same with that week's form bonus
     let wz = |w: &crate::entwicklung::Woche| if crate::wertung::untere() { crate::wertung::auf_skala(pl, w.ovr + w.zuschlag) } else { wv(w) + w.zuschlag };
     let je = crate::wertung::je_punkt(crate::wertung::anzeige(pl));

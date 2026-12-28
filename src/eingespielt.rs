@@ -173,6 +173,8 @@ impl Career {
         if e.seit.is_none_or(|s| s.0 != own) { *e = Eingespielt { seit: Some((own, abs)), ab: std::mem::take(&mut e.ab), vorher: e.vorher, ..Default::default() }; }
         e.aus = aus;
         self.world.spieltiefe_aus = !self.feature("spieltiefe"); // roh
+        self.world.ki_ziel_aus = !self.feature("ki_saisonziel"); // roh
+        self.world.ki_rotation_aus = !self.feature("ki_rotation"); // roh
     }
     /// Before an own match: the simulation judges the pairs of the tactics board.
     pub fn eingespielt_vor_spiel(&mut self) {
@@ -599,12 +601,23 @@ mod tests {
         // everybody of both clubs is new
         schalter(&mut c, true);
         let abs = c.abs();
-        for p in [own, gegner].iter().flat_map(|&k| c.world.clubs[k].squad.clone()).collect::<Vec<_>>() { c.world.players[p].joined = abs; }
+        let alle: Vec<usize> = [own, gegner].iter().flat_map(|&k| c.world.clubs[k].squad.clone()).collect();
+        for &p in &alle {
+            c.world.players[p].joined = abs;
+            c.world.players[p].profil.laufbahn.clear();
+        }
+        // no real career either: with the packs, two who played together before would not be strangers. Writing FL27's
+        // files sets the flag again, so this goes before every write and every look at the points
+        let fremd = |c: &mut Career| for &p in &alle { c.world.players[p].db = false; };
+        fremd(&mut c);
         c.world.eingespielt.seit = Some((own, abs));
+        // a live start with the packs counts everybody there on its first day as settled
+        c.world.eingespielt.vorher = 0;
         let echt: Vec<(f32, Vec<f32>)> = c.world.players.iter().map(|p| (p.ovr, p.attrs.clone())).collect();
         let ruhe = c.db_fingerabdruck();
         c.fl27_vorbereiten().unwrap();
         let pb = lies(&c);
+        fremd(&mut c);
         let ab = c.fl27_abzuege();
         assert!(ab.len() >= 18, "both elevens: {}", ab.len());
         let (mut mal, mut genau_heute) = ([0usize; 2], 0);
@@ -630,6 +643,7 @@ mod tests {
         assert!(mal[0] >= 18 && mal[1] >= 10 && genau_heute * 10 >= mal[0] * 9, "{mal:?} {genau_heute}");
         assert!(pb.data != ohne);
         // a second start: from the true values again, nothing adds up
+        fremd(&mut c);
         c.fl27_vorbereiten().unwrap();
         assert!(lies(&c).data == pb.data, "written twice");
         // switched off: to the bit what was written before this existed
@@ -637,6 +651,7 @@ mod tests {
         c.fl27_vorbereiten().unwrap();
         assert!(lies(&c).data == ohne, "switch off");
         schalter(&mut c, true);
+        fremd(&mut c);
         c.fl27_vorbereiten().unwrap();
         assert!(lies(&c).data == pb.data);
         // broken off, the match is not today any more: the live write notices it and the points are back

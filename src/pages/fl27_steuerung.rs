@@ -16,6 +16,20 @@ pub fn fl27_beenden_klick(v: &mut View) {
 /// Every frame: is FL27 running, live writing of the pesdb, the ending's answer, the automatic end.
 pub fn fl27_und_db(v: &mut View, c: &mut Career) {
     super::sandbox::lesen(v, c);
+    // the start in the background (Windows): a hint, or FL27 did not come and the start button is back
+    if let Some(m) = crate::fl27::start_meldung() {
+        v.toast(m.as_ref().unwrap_or_else(|e| e), m.is_ok());
+        match m {
+            Ok(s) if v.fl27.as_ref().is_some_and(|b| b.live) => v.fl27_status = s,
+            Ok(s) if v.sandbox_leser.as_ref().is_some_and(|b| b.live) => v.sandbox_status = s,
+            Ok(_) => {}
+            Err(e) => {
+                v.fl27 = None;
+                if v.sandbox_leser.take().is_some() { v.sandbox_live = None; c.sandbox_aktiv = None; }
+                v.fl27_log.push(e);
+            }
+        }
+    }
     let t = get_time() as f32;
     if t - v.fl27_pruef_t > 2.0 {
         v.fl27_pruef_t = t;

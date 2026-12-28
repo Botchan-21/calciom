@@ -27,6 +27,8 @@
  "gs.angebot.grund.ehrgeiz.minus": "Su ambición es modesta.",
  "gs.angebot.grund.ruf.plus": "%1 es un club más grande.",
  "gs.angebot.grund.ruf.minus": "%1 no es un paso adelante.",
+ "gs.angebot.grund.aufstieg.plus": "En %1 jugaría en un equipo más fuerte.",
+ "gs.angebot.grund.rivale.minus": "%1 es el eterno rival.",
  "gs.angebot.grund.loyalitaet.plus": "Su vínculo con el club no es fuerte.",
  "gs.angebot.grund.loyalitaet.minus": "Está muy unido al club.",
  "gs.angebot.grund.wechselbereitschaft.plus": "Ya ha pensado en irse.",

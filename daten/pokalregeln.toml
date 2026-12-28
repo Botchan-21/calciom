@@ -92,13 +92,16 @@ ablauf = [
   { name = "3. Runde", elfmeter = true, neu = ["stufe:1:europa"] },
   { name = "4. Runde", elfmeter = true }, { name = "Viertelfinale", elfmeter = true },
   # Finale: Sunday 21 March 2027 at Wembley (flashscore.com, EFL Cup key dates 2026-27); the other rounds midweek before it
-  { name = "Halbfinale", elfmeter = true, hin_rueck = true }, { name = "Finale", termin = "03-20" },
+  # Halbfinal-Rückspiel: bei Gleichstand im Gesamtergebnis Verlängerung, dann Elfmeterschießen, keine Auswärtstorregel
+  # (tottenhamhotspur.com 6.2.2025, Sports Illustrated 2025/26, VAVEL 29.11.2026)
+  { name = "Halbfinale", hin_rueck = true }, { name = "Finale", termin = "03-20" },
 ]
 art = "ligapokal"
 runden_bis = "03-14"
 teilnehmer_echt = 92
 zweite_mannschaften = false
 unentschieden = "elfmeter"
+unentschieden_halbfinale = "verlaengerung_elfmeter"
 unentschieden_finale = "verlaengerung_elfmeter"
 heimrecht = "auslosung"
 halbfinale = "hin_rueck"
@@ -764,6 +767,25 @@ runden_bis = "04-30"
 sicher = true
 hinweis = "64 Vereine: Bundesliga, 2. Liga ohne zweite Mannschaften, Landesverbände. Bis zum Achtelfinale Lostöpfe und Heimrecht des unterklassigen Vereins, danach Los. Heimrecht und Töpfe aus der Fassung 2024/25. Vereinfacht: zwei Töpfe statt drei. Die Runden liegen gleichmäßig über die Saison verteilt, nicht an den echten Tagen."
 quellen = ["https://oefb.at/oefb/OeFB-Cup-Durchfuehrungsbestimmungen-ab-01-07-2024.pdf", "https://de.wikipedia.org/wiki/%C3%96sterreichischer_Fu%C3%9Fball-Cup_2026/27"]
+
+[[pokal]]
+land = "Ungarn"
+name = "Magyar Kupa"
+ablauf = [
+  { name = "1. Runde", neu = ["fuell:144:3"], bleiben = 100 },
+  { name = "2. Runde", bleiben = 64 },
+  { name = "3. Runde", neu = ["stufe:1", "stufe:2"], topf_ab = 2 },
+  { name = "Sechzehntelfinale" },
+  { name = "Achtelfinale" },
+  { name = "Viertelfinale" },
+  { name = "Halbfinale" },
+  { name = "Finale", termin = "05-08" },
+]
+teilnehmer_echt = 172
+heimrecht = "unterklassig"
+sicher = true
+hinweis = "2026/27: 1. Runde und 2. Runde ohne die ersten zwei Ligen, 36 Sieger und die 28 Vereine der NB I und NB II in der 3. Runde (64). Dort treffen NB-I-Vereine nicht aufeinander. Einzelspiele mit Verlängerung und Elfmeterschießen, der unterklassige Verein zu Hause (ab dem Sechzehntelfinale sind sich die Quellen nicht einig). Vereinfacht: Wo die Welt weniger als 144 Vereine unterhalb der NB II hat, gibt es in Runde 1 und 2 Freilose. Die Runden liegen gleichmäßig über die Saison verteilt, nicht an den echten Tagen."
+quellen = ["https://infostart.hu/sport/2026/07/08/172-magyar-csapatnak-indul-a-kupakaland-hamarosan", "https://en.wikipedia.org/wiki/2026%E2%80%9327_Magyar_Kupa", "https://hu.wikipedia.org/wiki/2026%E2%80%932027-es_magyar_labdar%C3%BAg%C3%B3kupa"]
 
 [[pokal]]
 land = "Kroatien"

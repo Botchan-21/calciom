@@ -18,13 +18,10 @@ pub struct Trikot {
     pub textur: Option<Quelle>,
 }
 
-/// The kit folder of a team, from map.txt; with several lines for one team the last counts, as in kits.lua.
+/// The kit folder of a team, from map.txt as Kit Studio reads it (a BOM or letters that are no UTF-8 hide no club).
 fn team_ordner(kits: &Path, team: u32) -> Option<PathBuf> {
-    let map = std::fs::read_to_string(kits.join("map.txt")).ok()?;
-    let pfad = map.lines().filter_map(|z| {
-        let (id, p) = z.split('#').next()?.split_once(',')?;
-        (id.trim().parse::<u32>().ok()? == team).then(|| p.trim().trim_matches('"').to_string())
-    }).last()?;
+    let map = crate::kitstudio::text_lesen(&crate::fl27::datei_ci(kits, "map.txt")?)?;
+    let (_, pfad) = crate::kitstudio::karte_finden(&map, team)?;
     teil_pfad(kits, &pfad)
 }
 /// "a\\b" under `base`, each part found regardless of case (the files come from Windows).
@@ -199,10 +196,20 @@ fn kitserver(sider: &Path, team: u32) -> Vec<Trikot> {
     }).collect()
 }
 
-/// The same, read once per team (map.txt has thousands of lines) from the chosen game folder.
+static TEAMS: std::sync::Mutex<Option<HashMap<u32, Vec<Trikot>>>> = std::sync::Mutex::new(None);
+type Stoff = Option<(Option<std::sync::Arc<Muster>>, u32)>;
+static STOFFE: std::sync::Mutex<Option<HashMap<u32, Stoff>>> = std::sync::Mutex::new(None);
+/// Counts up with every `vergessen`: pictures made from the kit files belong to one state.
+pub static STAND: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// Kit files changed (Kit Studio saved or read again): the kits and their pictures are read anew.
+pub fn vergessen() {
+    *TEAMS.lock().unwrap() = None;
+    *STOFFE.lock().unwrap() = None;
+    STAND.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+/// The same, read once per team (map.txt has thousands of lines) from the chosen game folder, until `vergessen`.
 pub fn von_team(team: u32) -> Vec<Trikot> {
-    static CACHE: std::sync::Mutex<Option<std::collections::HashMap<u32, Vec<Trikot>>>> = std::sync::Mutex::new(None);
-    CACHE.lock().unwrap().get_or_insert_with(Default::default).entry(team).or_insert_with(|| trikots(&crate::fl27::sider(), team)).clone()
+    TEAMS.lock().unwrap().get_or_insert_with(Default::default).entry(team).or_insert_with(|| trikots(&crate::fl27::sider(), team)).clone()
 }
 /// The front of a shirt with stripes, halves, a centre block, hoops or a sash: bands from 0 to 1 in 0xRRGGBB, across or
 /// from top to bottom (`quer`), and the sleeve colour. A sash's bands are its places halfway down; `schraeg` is how far
@@ -211,11 +218,10 @@ pub fn von_team(team: u32) -> Vec<Trikot> {
 pub struct Muster { pub quer: bool, pub baender: Vec<(f32, f32, u32)>, pub aermel: u32, pub schraeg: f32 }
 /// The pattern (None: a plain shirt) and the sleeve colour of a team's home shirt, read once from its kit texture; None
 /// without a texture.
-pub fn stoff_von(team: u32) -> Option<(Option<std::sync::Arc<Muster>>, u32)> {
-    static CACHE: std::sync::Mutex<Option<HashMap<u32, Option<(Option<std::sync::Arc<Muster>>, u32)>>>> = std::sync::Mutex::new(None);
-    if let Some(m) = CACHE.lock().unwrap().get_or_insert_with(Default::default).get(&team) { return m.clone(); }
+pub fn stoff_von(team: u32) -> Stoff {
+    if let Some(m) = STOFFE.lock().unwrap().get_or_insert_with(Default::default).get(&team) { return m.clone(); }
     let m = von_team(team).first().and_then(|k| { let (w, h, px) = ftex_rgba(&k.textur.as_ref()?.lesen()?, 256)?; let (w, h) = (w as usize, h as usize); let m = muster(w, h, &px, k.farben[0]).map(|mut m| { for b in &mut m.baender { b.2 = weiss(b.2); } std::sync::Arc::new(m) }); Some((m, aermel(w, h, &px, k.farben[0]))) });
-    CACHE.lock().unwrap().get_or_insert_with(Default::default).insert(team, m.clone());
+    STOFFE.lock().unwrap().get_or_insert_with(Default::default).insert(team, m.clone());
     m
 }
 fn abstand(a: [u8; 3], b: [u8; 3]) -> i32 { (0..3).map(|i| (a[i] as i32 - b[i] as i32).abs()).sum() }
@@ -375,7 +381,23 @@ mod tests {
         assert_eq!(v[0].farben, [0xff0000, 0xff0000, 0xffffff, 0xff0000]);
         assert!(v[0].textur.is_some() && v[1].textur.is_none());
         assert!(trikots(&s, 8).is_empty());
+        for karte in [&b"\xef\xbb\xbf7, \"Liga\\Verein\"\r\n"[..], b"7, \"Liga\\Verein\"\r\n9, \"Liga\\K\xf6ln\"\r\n"] {
+            std::fs::write(k.join("map.txt"), karte).unwrap();
+            assert_eq!(trikots(&s, 7).len(), 3, "a BOM, or another club's Latin-1 name");
+        }
         std::fs::remove_dir_all(&s).ok();
+    }
+    /// Discord 26.12. (kuka205): P1 saved in Kit Studio and seen before the match, then P2 and P3 saved: still "1/1".
+    #[test]
+    fn neu_gelesene_trikots_in_der_wahl() {
+        const TEAM: u32 = 999_983; // no club has it
+        let alt = vec![Trikot { name: "p1".into(), farben: [0; 4], textur: None }];
+        TEAMS.lock().unwrap().get_or_insert_with(Default::default).insert(TEAM, alt.clone());
+        assert_eq!(von_team(TEAM), alt);
+        let stand = STAND.load(std::sync::atomic::Ordering::Relaxed);
+        crate::kitstudio::scan(TEAM, true);
+        assert!(von_team(TEAM).is_empty(), "read anew after Kit Studio has read the kits");
+        assert!(STAND.load(std::sync::atomic::Ordering::Relaxed) > stand, "and the shirt's picture too");
     }
     #[test]
     fn viertes_aus_der_uniformliste() {

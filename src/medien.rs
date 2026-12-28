@@ -590,13 +590,31 @@ impl Career {
         }
         let mut zeilen: Vec<String> = zeilen.into_iter().map(|z| { let v: Vec<&str> = z.splitn(4, '\t').collect(); let k = self.vkey(&format!("ui.zeitung.bezug.{}", v[0]), v[1]); gross(&crate::tf!(&k, zitat_in(crate::inhalt::t(&k), v[1]), v[2], v[3])) }).collect();
         let max = z(crate::id("schlagzeilen")) as usize;
+        // rumour, talks, medical, signing: of one player's move only the newest headline (Kai 27.12.: one transfer three times)
+        let mut schon = std::collections::HashSet::new();
+        let mut neu = |n: &crate::game::News| {
+            if !n.transfer { return true; }
+            let (wer, rest) = crate::pages::namen_im_text(&self.world, self.own, &n.head);
+            let namen: Vec<String> = wer.into_iter().map(|p| self.world.players[p].name.clone()).chain(rest).collect();
+            let erste = !namen.iter().any(|x| schon.contains(x));
+            schon.extend(namen);
+            erste
+        };
         for nw in self.feed.iter().filter(|n| crate::game::abs_day(n.season, n.day) + 7 > abs && n.betrifft(self.own, &own)) {
             if zeilen.len() >= max { break; }
-            zeilen.push(nw.head.clone());
+            if neu(nw) { zeilen.push(nw.head.clone()); }
         }
         // one weekly paper instead of two (Posteingang, five questions): the rest of the league follows the own club's lines
-        let welt: Vec<String> = self.feed.iter().filter(|n| crate::game::abs_day(n.season, n.day) + 7 > abs && !n.betrifft(self.own, &own)).take(max).map(|n| n.head.clone()).collect();
-        if welt.len() >= 3 { zeilen.push(crate::tf!("ui.zeitung.aus_der_liga", welt.join(" · "))); }
+        // … with the league's name; what happened in other leagues stands apart
+        let l = self.league();
+        let teams = &self.world.leagues[l].teams;
+        let welt: Vec<&crate::game::News> = self.feed.iter().filter(|n| crate::game::abs_day(n.season, n.day) + 7 > abs && !n.betrifft(self.own, &own) && neu(n)).take(max).collect();
+        if welt.len() >= 3 {
+            let (liga, fern): (Vec<_>, Vec<_>) = welt.into_iter().partition(|n| n.verein.is_some_and(|k| teams.contains(&k)) || teams.iter().any(|&k| n.head.contains(self.world.clubs[k].name.as_str())));
+            let kette = |v: Vec<&crate::game::News>| v.iter().map(|n| n.head.as_str()).collect::<Vec<_>>().join(" · ");
+            if !liga.is_empty() { zeilen.push(crate::tf!("ui.zeitung.aus_der_liga", self.world.leagues[l].anzeige(), kette(liga))); }
+            if !fern.is_empty() { zeilen.push(crate::tf!("ui.zeitung.anderswo", kette(fern))); }
+        }
         if zeilen.is_empty() { return; }
         self.journalisten_an();
         let blatt_s = if self.me.blaetter.is_empty() { PAPERS[(abs as usize / 7) % PAPERS.len()].to_string() } else { self.me.blaetter[(abs as usize / 7) % self.me.blaetter.len()].clone() };
@@ -653,12 +671,15 @@ impl Career {
     }
     /// A rumour about an own player (real after an offer, or made up): the person may deny it.
     pub fn geruecht(&mut self, p: usize, echt: bool) { self.geruecht_mit(p, echt, None) }
-    /// A club that could really want him: needs his position group, has the money, at least the own club's reputation.
+    /// Is he good enough for club `c`'s team? The interest in him has to be believable, like a real offer (transfer.rs). No limit
+    /// the other way: a world star is far better than the average of every team.
+    pub fn staerke_passt(&self, c: usize, p: usize) -> bool { self.world.clubs[c].level - self.world.players[p].ovr <= f("medien", "geruecht.staerke_abstand") }
+    /// A club that could really want him: he is good enough for it, it needs his position group, has the money, at least the own club's reputation.
     pub fn plausibler_interessent(&self, p: usize) -> Option<usize> {
         let pl = &self.world.players[p];
         let gr = crate::kimarkt::gruppe(&pl.pos);
         let own_rep = self.club().rep;
-        (0..self.world.clubs.len()).filter(|&c| c != self.own && self.world.clubs[c].rep >= own_rep - 5.0 && self.world.clubs[c].balance * 0.5 + self.world.revenue(c) * 0.1 >= pl.value && crate::game::is_derby(&self.world.clubs[c].name, &self.club().name).is_none())
+        (0..self.world.clubs.len()).filter(|&c| c != self.own && self.staerke_passt(c, p) && self.world.clubs[c].rep >= own_rep - 5.0 && self.world.clubs[c].balance * 0.5 + self.world.revenue(c) * 0.1 >= pl.value && self.world.derby(c, self.own).is_none())
             .filter(|&c| self.bedarf(c).iter().any(|b| b.0 == gr)).max_by(|a, b| self.world.clubs[*a].rep.partial_cmp(&self.world.clubs[*b].rep).unwrap())
     }
     pub fn geruecht_mit(&mut self, p: usize, echt: bool, club: Option<usize>) {
@@ -904,6 +925,29 @@ mod tests {
         let text = &c.inbox.iter().find(|m| m.title == crate::inhalt::t("ui.zeitung.wochenschau")).expect("a weekly paper").body;
         assert!(text.lines().count() >= 2 && text.lines().all(|l| l.starts_with("• ") && !l[3..].contains(" • ")), "{text}");
         assert!(!text.contains(".“.") && !text.contains(".\".") && !text.contains(".”."), "{text}");
+    }
+    /// Kai 27.12.: the league has its name, other leagues stand apart, and one move is one headline, the newest.
+    #[test]
+    fn wochenschau_liga_und_ein_wechsel_einmal() {
+        let mut c = crate::game::Career::new(crate::world::testwelt(7), 0, "Test");
+        c.world.day = 10;
+        am_zeitungstag(&mut c);
+        (c.inbox, c.feed) = (vec![], vec![]);
+        let l = c.league();
+        let nah = *c.world.leagues[l].teams.iter().find(|&&k| k != c.own).unwrap();
+        let fern = (0..c.world.clubs.len()).find(|k| !c.world.leagues[l].teams.contains(k)).unwrap();
+        let p = c.world.clubs[fern].squad[0];
+        c.world.players[p].name = "Umberto Quoxley".into();
+        let (nn, fnn) = (c.world.clubs[nah].name.clone(), c.world.clubs[fern].name.clone());
+        let news = |c: &mut crate::game::Career, head: String, transfer| c.feed.insert(0, crate::game::News { day: c.world.day, season: c.world.season, paper: String::new(), medium: String::new(), head, text: String::new(), sammel: None, verein: None, transfer });
+        for w in ["rumour", "medical", "signed"] { news(&mut c, format!("{fnn} and Umberto Quoxley: {w}"), true); }
+        news(&mut c, format!("{nn} win"), false);
+        news(&mut c, format!("{nn} win again"), false);
+        c.zeitung_woche();
+        let text = &c.inbox[0].body;
+        assert!(text.contains("signed") && !text.contains("medical") && !text.contains("rumour"), "{text}");
+        let zeile = |s: &str| text.lines().find(|x| x.contains(s)).unwrap().to_string();
+        assert!(zeile("win again").contains(&c.world.leagues[l].anzeige()) && !zeile("win again").contains("Quoxley"), "{text}");
     }
     /// The line of the weekly paper about the quote `zitat`, said `vor` days before, `n` results known then.
     fn wochenschau_zeile(c: &mut crate::game::Career, zitat: &str, vor: u32, n: usize) -> String {
@@ -1393,6 +1437,23 @@ mod tests {
         c.world.day += 1;
         c.geruecht(p, true);
         assert_eq!(c.me.geruechte.len(), n, "no new rumour the day after a denial");
+    }
+    /// Kai 27.12.: Real Madrid and PSG were linked with players far below their level; nobody fits means no rumour.
+    #[test]
+    fn interesse_nur_von_passenden_vereinen() {
+        let mut c = crate::game::Career::new(crate::world::testwelt(7), 0, "Test");
+        let (own, p) = (c.own, c.squad()[0]);
+        c.world.clubs[own].rep = 0.0;
+        for k in c.world.clubs.iter_mut() { k.balance = 1e9; }
+        // whoever is asked: the club found is never far above him in strength, however famous the others are
+        let mut gefunden = 0;
+        for ovr in (45..100).step_by(5) {
+            c.world.players[p].ovr = ovr as f32;
+            if let Some(k) = c.plausibler_interessent(p) { gefunden += 1; assert!(c.world.clubs[k].level - ovr as f32 <= 5.0, "{ovr}: {}", c.world.clubs[k].level); }
+        }
+        assert!(gefunden > 0 && c.plausibler_interessent(p).is_some(), "a world star is still wanted");
+        c.world.players[p].ovr = 5.0;
+        assert_eq!(c.plausibler_interessent(p), None);
     }
     #[test]
     fn varianten_wiederholen_sich_nicht() {

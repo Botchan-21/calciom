@@ -44,7 +44,12 @@ impl Career {
             }
         }
         for v in self.vorvertraege.iter().filter(|v| v.nach == own) { kommt.push((v.pid, crate::tf!("ui.kp.n.vorvertrag", self.world.clubs[v.von].name.clone()))); }
-        for n in self.geplant.iter().filter(|n| !n.verkauf && !n.renew && n.leihe.is_none()) { kommt.push((n.pid, t("ui.kp.n.vereinbart").into())); }
+        for n in self.geplant.iter().filter(|n| !n.verkauf && !n.renew && n.leihe.is_none()) {
+            // one who only comes after next season has begun is no part of that plan yet
+            let da = self.geplant_ab(n).max(n.kl.leihe_bis);
+            let tag = crate::wechseltermin::tag(da);
+            if da / crate::date::SEASON_DAYS <= season { kommt.push((n.pid, crate::tf!("ui.kp.n.kommt_am", tag))); } else { offen.push((n.pid, crate::tf!("ui.kp.n.spaeter", tag))); }
+        }
         for p in 0..self.world.players.len() {
             let x = pl(p);
             let Some(l) = x.leihe.as_ref().filter(|l| l.von == own && x.team >= 0 && x.team != own as i32 && l.bis <= season && x.youth == 0) else { continue };
@@ -60,7 +65,7 @@ impl Career {
         }
         let dann: Vec<usize> = jetzt.iter().copied().filter(|p| !geht.iter().any(|g| g.0 == *p)).chain(kommt.iter().map(|k| k.0)).collect();
         // the contract a new one signed counts, not the one that ends at his old club
-        let neu = |p: usize| self.vorvertraege.iter().find(|v| v.pid == p).map(|v| (v.wage, season + v.years)).or_else(|| self.geplant.iter().find(|n| n.pid == p).map(|n| (n.wage, season + n.years)));
+        let neu = |p: usize| self.vorvertraege.iter().find(|v| v.pid == p).map(|v| (v.wage, season + v.years)).or_else(|| self.geplant.iter().find(|n| n.pid == p).map(|n| (n.wage, crate::wechseltermin::vertragsende(self.geplant_ab(n), n.years))));
         let gruppen = GRUPPEN.iter().map(|&g| {
             let in_g = |l: &[usize]| l.iter().copied().filter(|&p| crate::scoutbericht::gruppe(&pl(p).pos) == g).collect::<Vec<_>>();
             let (a, b) = (in_g(&jetzt), in_g(&dann));
@@ -95,7 +100,7 @@ mod tests {
         // every centre-back out of contract: the position is empty then, not now
         for &p in &own { c.world.players[p].contract_end = s; }
         // a pre-contract brings one, one comes back from a loan, one more may be bought by the borrower
-        c.vorvertraege.push(Vorvertrag { pid: fremd[0], von: c.own + 1, nach: c.own, wage: 5e6, years: 3, tag: 0, ab: 0, ablose: 0.0 });
+        c.vorvertraege.push(Vorvertrag { pid: fremd[0], von: c.own + 1, nach: c.own, wage: 5e6, years: 3, tag: 0, ab: 0, ablose: 0.0, kl: None });
         c.world.players[fremd[0]].contract_end = s;
         for (k, o) in [(1, 0.0), (2, 9e6)] { let pl = &mut c.world.players[fremd[k]]; (pl.leihe, pl.contract_end, pl.wage) = (l(c.own, o, false), s + 1, 2e6); }
         let k = c.kaderplan();
@@ -111,7 +116,7 @@ mod tests {
         assert!((k.lohn.1 - (k.lohn.0 - weg + 5e6 + 1e6)).abs() < 1.0, "wages {:?}", k.lohn);
         // extended: he stays; signed for another club: he goes all the same
         c.world.players[own[0]].contract_end = s + 1;
-        c.vorvertraege.push(Vorvertrag { pid: own[1], von: c.own, nach: c.own + 1, wage: 1e6, years: 2, tag: 0, ab: 0, ablose: 0.0 });
+        c.vorvertraege.push(Vorvertrag { pid: own[1], von: c.own, nach: c.own + 1, wage: 1e6, years: 2, tag: 0, ab: 0, ablose: 0.0, kl: None });
         let k = c.kaderplan();
         assert!(!k.geht.iter().any(|x| x.0 == own[0]) && k.geht.iter().filter(|x| x.0 == own[1]).count() == 1);
         // a loan with an obligation to buy stays, without one he goes back

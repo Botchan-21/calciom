@@ -92,6 +92,10 @@ impl Career {
         drin.push(p);
         !self.passt(c, &drin, p)
     }
+    /// Why club `c` could not register `p`: the league's squad rules or a full list. Asked before every bid and at the table.
+    pub fn kein_platz(&self, c: usize, p: usize) -> Option<String> {
+        self.kaderregel_verstoss(c, p).or_else(|| self.liste_voll(c, p).then(|| crate::inhalt::t("ui.tauschspieler.liste_voll").to_string()))
+    }
     fn senioren(&self, c: usize) -> Vec<usize> { self.world.clubs[c].squad.iter().copied().filter(|&p| self.world.players[p].youth == 0).collect() }
     /// Does the list still fit with `neu` on it (`drin` holds him too)?
     fn passt(&self, c: usize, drin: &[usize], neu: usize) -> bool {
@@ -324,6 +328,32 @@ mod tests {
         assert!(c.liste_voll(ki, p));
         c.world.players[p].age = 20;
         assert!(!c.liste_voll(ki, p));
+    }
+    /// Tottenham bid for one of ours while the note beside it said that they had no place for him.
+    #[test]
+    fn kein_angebot_ohne_kaderplatz() {
+        let mut c = karriere("liste = 10\nfrei_bis = 15");
+        let l = c.league();
+        // everybody with money, so that the clubs of the full league are among the bidders
+        for k in 0..c.world.clubs.len() { c.world.clubs[k].balance = 1e9; c.world.clubs[k].level = 70.0; }
+        for p in c.squad() { c.world.players[p].listed = true; c.world.players[p].ovr = 70.0; }
+        let (mut gebote, mut leihen) = (0, 0);
+        for k in 0..24 {
+            c.angebote_woche();
+            // the whole AI market runs in every hour of deadline day: slow
+            if k % 4 == 0 { c.deadline_stunde(); }
+            for m in std::mem::take(&mut c.inbox) {
+                match m.action {
+                    Action::TransferOffer { pid, club, .. } => { gebote += 1; assert_ne!(c.world.clubs[club].league, l, "{} has no place", c.world.clubs[club].name); assert!(!c.liste_voll(club, pid)); }
+                    Action::Wahl { art, bezug, .. } if art.starts_with("dl:leihe") => { leihen += 1; assert!(!c.liste_voll(m.vereine[0], bezug[0]), "loan"); }
+                    _ => {}
+                }
+            }
+            c.dl_stunde = 0;
+            c.world.day += 7;
+        }
+        eprintln!("{gebote} bids, {leihen} loan requests");
+        assert!(gebote > 5);
     }
     /// The file: the rules checked at a source are there, and no limit nobody could source.
     #[test]

@@ -86,6 +86,8 @@ mod tests {
             let own = w.clubs.iter().position(|c| c.name.contains(&verein)).unwrap();
             let mut c = crate::game::Career::new(w, own, "Test"); // roh
             c.mensch.vertrag_bis = u32::MAX;
+            // CALCIOM_OHNE=<features, comma>: switched off, to measure what they change
+            for f in env("CALCIOM_OHNE").iter().flat_map(|x| x.split(',')) { c.set_feature(f, false); }
             if live > 0 { crate::livestart::anwenden(&mut c, &crate::livestart::Saisonstand { stand: live - 1, ..Default::default() }, &[], false); }
             let start = c.world.season;
             let mut zeilen = vec![];

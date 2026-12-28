@@ -181,7 +181,7 @@ impl Career {
         };
         let tabelle = if let Wo::Liga(l) = t { self.tabellen_bedeutung(l) } else { 0.0 };
         Ctx { gegner_ruf: (self.world.clubs[gegner].rep / 100.0) as f64, form: self.form_punkte(), wetter: wetter(self.world.season, self.world.day), art, top: self.topspiel(t, gegner),
-            derby: crate::game::is_derby(&self.club().name, &self.world.clubs[gegner].name).is_some(), tabelle, unter_woche: crate::date::weekday(self.world.day) < 4 }
+            derby: self.world.derby(self.own, gegner).is_some(), tabelle, unter_woche: crate::date::weekday(self.world.day) < 4 }
     }
     /// A top match: in the league against one of its biggest clubs by reputation, in Europe against a big name.
     fn topspiel(&self, wo: Wo, gast: usize) -> bool {

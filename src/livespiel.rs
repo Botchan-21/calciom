@@ -322,10 +322,37 @@ fn ideen(ui: &mut Ui, c: &Career, idx: &HashMap<u32, usize>, m: &MatchView, h: u
     ui.text(t("live.wechsel_hinweis"), rr.x + 16.0, rr.y + rr.h - 12.0, 12.0, Theme::gedaempft());
 }
 
+/// The question after "Injury just happened": everyone who is or was on the pitch, a click records him.
+fn wer_verletzt(ui: &mut Ui, v: &mut View, c: &Career, idx: &HashMap<u32, usize>, m: &MatchView, rr: Rect) {
+    let liste = [0, 1].map(|s| m.players.iter().filter(|p| p.side == s && (p.on_pitch || p.went_off)).collect::<Vec<_>>());
+    let n = liste.iter().map(Vec::len).max().unwrap_or(0).max(1) as f32;
+    let zh = ((rr.h - 150.0) / n).min(34.0);
+    let (w, hh) = (640.0_f32.min(rr.w - 20.0), 110.0 + n * zh);
+    let q = Rect::new(rr.x + (rr.w - w) / 2.0, rr.y + (rr.h - hh) / 2.0, w, hh);
+    ui.rahmen(q);
+    rrect(q.x, q.y, q.w, q.h, 14.0, Theme::ueberlagerung());
+    ui.title(t("live.vs.wer"), q.x + 16.0, q.y + 34.0, 22.0, Theme::text());
+    let bw = (q.w - 42.0) / 2.0;
+    for (s, l) in liste.iter().enumerate() {
+        for (i, p) in l.iter().enumerate() {
+            let wer = name(c, idx, m, s, p.slot);
+            if ui.button(Rect::new(q.x + 16.0 + s as f32 * (bw + 10.0), q.y + 50.0 + i as f32 * zh, bw, zh - 4.0), &ui.fit(&wer, 15.0, bw - 12.0), false) {
+                if let Some(x) = &v.fl27_suche { x.verletzt(m.minute, p, wer); }
+                v.fl27_suche_wahl = false;
+            }
+        }
+    }
+    if ui.button(Rect::new(q.x + 16.0, q.y + q.h - 46.0, q.w - 32.0, 34.0), t("st.abbrechen"), false) { v.fl27_suche_wahl = false; }
+}
+
 /// The whole live view over the match day page (it covers the cards below it; clicks there are off meanwhile).
 pub fn zeichnen(ui: &mut Ui, v: &mut View, c: &Career, h: usize, a: usize, rr: Rect) {
     let Some(m) = v.fl27_ansicht.clone() else { return };
     let idx = index(c, h, a);
+    let suche = c.feature("verletzung_suche") && (v.fl27_suche.is_some() || v.fl27_vorschau); // roh
+    v.fl27_suche_wahl &= suche;
+    let klick = ui.clicked;
+    if v.fl27_suche_wahl { ui.clicked = false; } // the question lies on top
     draw_rectangle(rr.x - 4.0, rr.y - 4.0, rr.w + 8.0, rr.h + 8.0, Theme::grund());
     // scoreboard in the team colours
     let sb = Rect::new(rr.x, rr.y, rr.w, 118.0);
@@ -361,6 +388,13 @@ pub fn zeichnen(ui: &mut Ui, v: &mut View, c: &Career, h: usize, a: usize, rr: R
         v.fl27_live = None;
         v.toast(t("ui.pages.ergebnis_wird_gebucht"), true);
     }
+    // research (feature verletzung_suche): the last minute of the memory goes into a file (verletzungssuche.rs)
+    if suche {
+        let kw = ((sb.w - bw) / 2.0 - 40.0).min(400.0) / 2.0 - 4.0;
+        let kx = sb.x + sb.w - 16.0 - 2.0 * kw - 8.0;
+        if ui.button(Rect::new(kx, sb.y + 86.0, kw, 26.0), &ui.fit(t("live.vs.jetzt"), 14.0, kw - 12.0), false) { v.fl27_suche_wahl = true; }
+        if ui.button(Rect::new(kx + kw + 8.0, sb.y + 86.0, kw, 26.0), &ui.fit(t("live.vs.probe"), 14.0, kw - 12.0), false) { if let Some(s) = &v.fl27_suche { s.gegenprobe(m.minute); } }
+    }
     // three columns, and below them flow, team figures and sub ideas
     let top = sb.y + sb.h + 10.0;
     let unten = (rr.h * 0.3).clamp(190.0, 270.0);
@@ -386,6 +420,7 @@ pub fn zeichnen(ui: &mut Ui, v: &mut View, c: &Career, h: usize, a: usize, rr: R
         ui.text(&ui.fit(hinweis, 14.0, sb.w - 200.0), sb.x + 100.0, sb.y + 40.0, 14.0, Theme::achtung());
     }
     if c.feature("parallel") { crate::pages::tormeldung(ui, c, &crate::pages::Nebenher::aus_fl27(c, h, a, m.score, m.minute as f32), rr); } // roh
+    if v.fl27_suche_wahl { ui.clicked = klick; wer_verletzt(ui, v, c, &idx, &m, rr); }
     // new goals, cards and missed penalties: a card with a sound (old events when joining late stay quiet)
     let neu: Vec<&Event> = match v.fl27_seq { None => vec![], Some(s) => m.events.iter().filter(|e| e.seq > s).collect() };
     if let Some(e) = neu.iter().rev().find(|e| einblendung_art(&e.kind).is_some()) {

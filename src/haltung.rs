@@ -1,5 +1,5 @@
 //! A player's stance on an offer for him (pesm/core/gespraeche/haltung.py): character, role, playing time, contract,
-//! morale, readiness to move and the buyer's standing. He is not sold against his will; talking to him moves it.
+//! morale, readiness to move, the buyer's standing and how much stronger his team is. He is not sold against his will; talking to him moves it.
 use crate::game::*;
 use crate::inhalt::t;
 use crate::mensch::{cw, EHRGEIZ, LOYAL};
@@ -30,6 +30,9 @@ impl Career {
         teile.push((crate::id("ehrgeiz"), (cw(pl, EHRGEIZ) - 50.0) * h(crate::id("ehrgeiz"))));
         let (rk, re) = (self.world.clubs[kaeufer].rep, self.club().rep);
         teile.push((crate::id("ruf"), ((rk - re) * h(crate::id("ruf"))).clamp(-25.0, 25.0)));
+        // the step up in football: small clubs differ little in standing, so a regular of the sixth tier turned down the third (Kai 27.12.)
+        teile.push((crate::id("aufstieg"), ((self.world.clubs[kaeufer].level - self.club().level) * h(crate::id("aufstieg"))).clamp(0.0, h("aufstieg_hoechstens"))));
+        teile.push((crate::id("rivale"), if self.world.derby(self.own, kaeufer).is_some() { -h(crate::id("rivale")) } else { 0.0 }));
         teile.push((crate::id("loyalitaet"), -(cw(pl, LOYAL) - 50.0) * h(crate::id("loyalitaet"))));
         teile.push((crate::id("wechselbereitschaft"), (pl.ps.wb - 10.0) * h(crate::id("wechselbereitschaft"))));
         let rolle = self.rolle_haltung(p);
@@ -98,5 +101,24 @@ mod tests {
         for _ in 0..5 { c.haltung_schieben(p, k, 1); }
         assert_eq!(c.world.players[p].ps.schub, 30.0, "at most three steps");
         assert!(!c.haltung_text(p, k).is_empty());
+    }
+    /// Kai 27.12.: a clearly stronger team is a reason to go, up to a limit; a weaker one adds nothing, and loyalty still counts.
+    #[test]
+    fn sportlicher_aufstieg_zaehlt() {
+        let mut c = Career::new(crate::world::testwelt(7), 0, "Test");
+        let (p, k) = (c.squad()[0], 1);
+        c.psyche_an();
+        let lv = c.club().level;
+        let wert = |c: &mut Career, d: f32| { c.world.clubs[k].level = lv + d; c.haltung(p, k).wert };
+        let gleich = wert(&mut c, 0.0);
+        assert_eq!((wert(&mut c, 8.0), wert(&mut c, 40.0), wert(&mut c, -8.0)), (gleich + 8, gleich + 20, gleich));
+        c.world.clubs[k].level = lv + 40.0;
+        let hl = c.haltung(p, k);
+        assert!(hl.gruende.contains(&("aufstieg", 1)), "{:?}", hl.gruende);
+        assert!(c.haltung_text(p, k).contains(&crate::tf!("gs.angebot.grund.aufstieg.plus", c.world.clubs[k].name.clone())));
+        c.world.players[p].ps.ch[LOYAL] = 0.0;
+        let frei = c.haltung(p, k).wert;
+        c.world.players[p].ps.ch[LOYAL] = 100.0;
+        assert_eq!(frei - c.haltung(p, k).wert, 50);
     }
 }

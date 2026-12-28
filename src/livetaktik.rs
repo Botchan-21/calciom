@@ -5,6 +5,9 @@
 //! checked and read back). The attack level is only logged: FL27's own coach changes it too. A formation is written once and
 //! never again: FL27 fills the tactic with the old one, though its menu shows the new one (docs/LIVE-WECHSEL.md).
 //! One writer only: with the feature on, the half-time plan of the LivePatch stays off (Career::halbzeitplan_an).
+//! With the feature gegner_mutig his whole plan goes in once when the ball rolls (FL27 often starts him very deep), and a
+//! later change moves the sliders from there by as many steps as his plan moves, so opening up never lowers his line.
+//! Formation and instructions stay out of it then: in 19 matches FL27 took neither over (25./26.12.).
 //! Numbers in gegner.toml [plan_live], all estimated.
 use crate::fl27::{Extra, Mem};
 use crate::fl27taktik::{self as ft, Art as F, Feld, Kopie};
@@ -16,12 +19,12 @@ use std::collections::HashMap;
 
 fn g(k: &str) -> f32 { crate::regeln::f("gegner", &format!("plan_live.{k}")) }
 
-/// Can CalcioM write into FL27 here? Linux only: directly where the system allows it, else
-/// through a memory helper that has its right and knows the operation. Asked
+/// Can CalcioM write into FL27 here? Windows: yes, until it refuses at the first write (fl27::schreiben_verweigert). Linux:
+/// directly where the system allows it, else through a memory helper that has its right and knows the operation. Asked
 /// once per start: FL27 is told at its start who changes the opponent's plan, that must not turn over in a match.
 pub fn bereit() -> bool {
     static B: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    cfg!(test) || cfg!(unix) && *B.get_or_init(|| direkt_erlaubt(std::fs::read_to_string("/proc/sys/kernel/yama/ptrace_scope").ok().as_deref()) || helfer_bereit(&crate::fl27::helfer_pfad()))
+    cfg!(test) || cfg!(windows) || cfg!(unix) && *B.get_or_init(|| direkt_erlaubt(std::fs::read_to_string("/proc/sys/kernel/yama/ptrace_scope").ok().as_deref()) || helfer_bereit(&crate::fl27::helfer_pfad()))
 }
 /// Without Yama, or with its scope 0, CalcioM reaches FL27 without the helper (fl27::finder tries that first).
 fn direkt_erlaubt(scope: Option<&str>) -> bool { scope.is_none_or(|s| s.trim() == "0") }
@@ -50,7 +53,9 @@ pub struct Lage { pub minute: u32,
     /// Red cards: his, ours.
     pub rot: [usize; 2],
     /// Mean stamina of his men on the pitch.
-    pub kraft: Option<f32> }
+    pub kraft: Option<f32>,
+    /// Whose chances they were so far, −1 ours … 1 his (kidenkt.rs).
+    pub druck: f32 }
 /// How he plays now; the default is his plan from the kick-off.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Haltung { pub art: Option<Art>,
@@ -59,31 +64,44 @@ pub struct Haltung { pub art: Option<Art>,
 /// What the bench did so far in this match, so that it does not change its mind every minute.
 #[derive(Clone, Debug, Default)]
 pub struct Merker { pub haltung: Haltung, pub seit: u32, pub anzahl: u32, pub plan_b: bool,
-    /// Minute of the last sub idea, and how many there were.
-    pub wechsel: Option<u32>, pub wechsel_zahl: u32,
+    /// Minute of the last sub idea, and the player ids of everybody it was to bring on.
+    pub wechsel: Option<u32>, pub gewollt: Vec<u32>,
     /// The formation he changed to (world::FORMATIONS; None: his own), and how often he changed.
-    pub formation: Option<usize>, pub formation_zahl: u32 }
+    pub formation: Option<usize>, pub formation_zahl: u32,
+    /// His kick-off plan was sent.
+    pub anstoss: bool }
 /// One decision: values of the running preset that differ from his kick-off plan (everything else goes back to what the
 /// match started with), the attack level in steps from there.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entscheid { pub werte: Vec<(F, usize, u32)>, pub stufe: i32, pub text: String,
+    /// His kick-off plan's values: the sliders move by the difference to it (feature gegner_mutig; else empty).
+    pub plan: Vec<(F, usize, u32)>,
     /// Another formation: one of world::FORMATIONS, or back to his own. None: it stays.
     pub formation: Option<Option<usize>> }
 
 impl Career {
     fn live_haltung(&self, club: usize, l: &Lage, jetzt: Haltung) -> Haltung {
         // a clear favourite and the home side do not wait as long when behind; the first half stays as it is
-        let eile = if l.diff < 0 && l.minute > 46 { (if l.abstand >= g("stark_ab") { g("stark_frueher") } else { 0.0 }) + if l.heim { g("heim_frueher") } else { 0.0 } } else { 0.0 };
+        let mutig = self.feature("gegner_mutig"); // roh
+        let eile = if l.diff < 0 && l.minute > 46 { (if mutig && l.diff < -1 { g("mutig_zwei_frueher") } else { 0.0 }) + (if l.abstand >= g("stark_ab") { g("stark_frueher") } else { 0.0 }) + if l.heim { g("heim_frueher") } else { 0.0 } } else { 0.0 };
         let m = (l.minute as f32 + eile).min(120.0) as u8;
         let unterzahl = l.rot[0] > l.rot[1];
         let fragen = |m: u8| self.gegner_reaktion(club, m, l.diff, unterzahl, l.pokal);
-        let mut art = if (46..=g("pause_bis") as u32).contains(&l.minute) { fragen(46).or_else(|| fragen(m)) } else { fragen(m) };
+        let pause = (46..=g("pause_bis") as u32).contains(&l.minute);
+        // the plan of the break (kidenkt.rs) holds as long as it fits the score; his later reactions go before it
+        let halbzeit = self.feature("ki_halbzeit").then(|| jetzt.art.filter(|a| a.pausenplan(l.diff)).or_else(|| if pause { self.gegner_pause(club, &self.pause_lage(club, l.diff, l.druck, Self::muede_fl27(l.kraft))).0 } else { None })).flatten(); // roh
+        let mut art = if pause { fragen(46).or_else(|| fragen(m)) } else { fragen(m) };
+        if let Some(h) = halbzeit { if matches!((h, art), (_, None) | (Art::Pressen, Some(Art::Aufmachen)) | (Art::Dicht, Some(Art::Verwalten))) { art = Some(h); } }
         // what he began at the break he goes on with while behind; a man more and not ahead: go for it
-        if art.is_none() && l.diff < 0 && matches!(jetzt.art, Some(Art::Pause | Art::Aufmachen)) { art = jetzt.art; }
+        if art.is_none() && l.diff < 0 && matches!(jetzt.art, Some(Art::Pause | Art::Aufmachen | Art::Pressen)) { art = jetzt.art; }
         if art == Some(Art::Aufmachen) && jetzt.art == Some(Art::Pause) { art = jetzt.art; }
         if art.is_none() && l.rot[1] > l.rot[0] && l.diff <= 0 && l.minute as f32 >= g("ueberzahl_ab") { art = Some(Art::Aufmachen); }
-        let schluss = l.diff < 0 && l.minute as f32 >= g("schluss_ab") && matches!(art, Some(Art::Aufmachen | Art::Pause));
+        // only a narrow lead late in the match is worth sitting on
+        if mutig && matches!(art, Some(Art::Verwalten | Art::Dicht)) && !(l.diff == 1 && l.minute as f32 >= g("mutig_halten_ab")) { art = None; }
+        let ab = if mutig && l.diff < -1 { g("mutig_schluss_zwei") } else { g("schluss_ab") };
+        let schluss = l.diff < 0 && l.minute as f32 >= ab && matches!(art, Some(Art::Aufmachen | Art::Pause | Art::Pressen));
         // tired legs stay tired
+        if mutig { return Haltung { art, schluss, muede: l.diff >= 0 && l.minute as f32 >= g("mutig_muede_ab") && (jetzt.muede || l.kraft.is_some_and(|k| k < g("mutig_kraft_unter"))) }; }
         Haltung { art, schluss, muede: jetzt.muede || l.kraft.is_some_and(|k| k < g("kraft_unter")) }
     }
     /// What the opponent changes now; None: he leaves it. At least `abstand` minutes between two changes (a red card does
@@ -95,26 +113,36 @@ impl Career {
         let sofort = neu.art == Some(Art::Rot) && mk.haltung.art != Some(Art::Rot);
         if !sofort && (mk.anzahl >= g(crate::id("hoechstens")) as u32 || mk.anzahl > 0 && l.minute < mk.seit + g(crate::id("abstand")) as u32) { return None; }
         let k = self.gegner_plan(club)?.k;
+        let mutig = self.feature("gegner_mutig"); // roh
         let mut n = k.clone();
         let mut anweisung = 0;
         if let Some(a) = neu.art {
             n = plan_nach(&n, a);
             if neu.schluss { n = plan_nach(&n, a); }
-            anweisung = match a { Art::Aufmachen | Art::Pause => g("anweisung_aufmachen"), Art::Verwalten | Art::Rot => g("anweisung_verwalten") } as u32;
+            anweisung = match a { Art::Aufmachen | Art::Pause | Art::Pressen => g("anweisung_aufmachen"), Art::Verwalten | Art::Rot | Art::Dicht => g("anweisung_verwalten"), Art::Umbau => 0.0 } as u32;
         }
         if neu.muede { crate::gegnerplan::add(&mut n, "pressing", crate::regeln::f("gegner", "plan.muede_pressing") as i8); } // roh
         let mut werte: Vec<(F, usize, u32)> = spielwerte(&n).into_iter().zip(spielwerte(&k)).filter(|(a, b)| a != b).map(|x| x.0).collect();
-        if anweisung > 0 { werte.push((F::Anweisung, 3, anweisung)); }
+        if anweisung > 0 && !mutig { werte.push((F::Anweisung, 3, anweisung)); }
         *mk = Merker { haltung: neu, seit: l.minute, anzahl: mk.anzahl + 1, ..mk.clone() };
         // a man down the formation stays: its places are eleven
-        let ziel = match neu.art { _ if l.rot[0] > 0 => mk.formation, None => None,
+        let ziel = match neu.art { _ if l.rot[0] > 0 || mutig => mk.formation, None => None,
             Some(Art::Aufmachen | Art::Pause) => formation_nr(if neu.schluss { "formation_schluss" } else { "formation_aufmachen" }), // roh
+            // pressing higher or closing the shop is no change of shape, a new shape is
+            Some(Art::Pressen) if neu.schluss => formation_nr("formation_schluss"), Some(Art::Pressen | Art::Dicht) => None, Some(Art::Umbau) => formation_nr("formation_umbau"), // roh
             Some(Art::Verwalten) => formation_nr("formation_verwalten"), Some(Art::Rot) => mk.formation }; // roh
         let formation = (ziel != mk.formation && mk.formation_zahl < g("formation_hoechstens") as u32).then_some(ziel); // roh
         if formation.is_some() { mk.formation = ziel; mk.formation_zahl += 1; }
-        let stufe = match neu.art { None => 0, Some(Art::Aufmachen | Art::Pause) => 1 + neu.schluss as i32, Some(Art::Verwalten | Art::Rot) => -1 };
-        let was = match neu.art { None => "zurück zum Plan vom Anstoß", Some(Art::Aufmachen) => "macht auf", Some(Art::Pause) => "macht nach der Pause auf", Some(Art::Verwalten) => "verwaltet die Führung", Some(Art::Rot) => "ordnet sich in Unterzahl" }; // roh
-        Some(Entscheid { werte, stufe, formation, text: format!("Gegner {was}{}{} (Trainertyp {}, Tore {:+}, Stärke {:+.1})", if neu.schluss { ", Schlussphase" } else { "" }, if neu.muede { ", müde Beine" } else { "" }, crate::ki::TYPEN[self.ki_typ(club)], l.diff, l.abstand) }) // roh
+        let stufe = match neu.art { None | Some(Art::Umbau) => 0, Some(Art::Aufmachen | Art::Pause | Art::Pressen) => 1 + neu.schluss as i32, Some(Art::Verwalten | Art::Rot | Art::Dicht) => -1 };
+        let was = match neu.art { None => "zurück zum Plan vom Anstoß", Some(Art::Aufmachen) => "macht auf", Some(Art::Pause) => "macht nach der Pause auf", Some(Art::Verwalten) => "verwaltet die Führung", Some(Art::Rot) => "ordnet sich in Unterzahl", Some(Art::Pressen) => "presst nach der Pause höher", Some(Art::Dicht) => "macht nach der Pause dicht", Some(Art::Umbau) => "baut zur Pause um" }; // roh
+        Some(Entscheid { werte, stufe, formation, plan: if mutig { spielwerte(&k) } else { vec![] }, text: format!("Gegner {was}{}{} (Trainertyp {}, Tore {:+}, Stärke {:+.1})", if neu.schluss { ", Schlussphase" } else { "" }, if neu.muede { ", müde Beine" } else { "" }, crate::ki::TYPEN[self.ki_typ(club)], l.diff, l.abstand) }) // roh
+    }
+    /// His whole plan for the first minute the live view sees (feature gegner_mutig), with its way of playing for the log.
+    pub fn gegner_anstoss(&self, club: usize, l: &Lage) -> Option<Entscheid> {
+        if !self.feature("gegner_mutig") { return None; } // roh
+        let p = self.gegner_plan(club)?;
+        let f = self.world.clubs[club].trainer.as_ref().map(|t| crate::fl27::formation_name(&t.formation)).unwrap_or_default();
+        Some(Entscheid { werte: spielwerte(&p.k), stufe: 0, formation: None, plan: vec![], text: format!("Spielweise {} (Idee {}, Trainertyp {}, eigene Formation {f}, Stärke {:+.1}, {})", p.stil?, crate::taktik9::IDEEN[(p.k.idee as usize).min(crate::taktik9::FREI)], crate::ki::TYPEN[self.ki_typ(club)], l.abstand, if l.heim { "daheim" } else { "auswärts" }) }) // roh
     }
     /// Our own side: only the Plan B we set ourselves, once, when its minute has come. The steps of the attack level.
     pub fn eigen_live(&self, minute: u32, diff: i32, mk: &mut Merker) -> Option<i32> {
@@ -159,13 +187,23 @@ fn spielwerte(k: &Taktik9) -> Vec<(F, usize, u32)> {
     v
 }
 
+/// The running preset and its three sliders CalcioM writes, for the log.
+fn regler_text(k: &Kopie) -> String {
+    let felder = ft::felder();
+    let p = k.wert(&felder[0]).unwrap_or(9) as usize;
+    let w = |i| felder.iter().find(|f| (f.art, f.p, f.i) == (F::Regler, p, i)).and_then(|f| k.wert(f).ok()).map_or("?".into(), |v| v.to_string()); // roh
+    format!("Preset {}: Abstand {}, Abwehrlinie {}, Kompaktheit {}", p + 1, w(0), w(2), w(3)) // roh
+}
+
 /// For the thread beside the match: the side, the decision, and whether it may write.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Auftrag { pub kopf: String, pub seite: usize,
     /// The opponent's player ids: a write needs them to know his side.
     pub kader: Vec<u32>,
     /// Sliders, switches and instructions stay out of it: our own side always, a sub alone.
     pub ohne_werte: bool, pub werte: Vec<(F, usize, u32)>,
+    /// Sliders relative to this plan (`Entscheid::plan`), and: this is his plan from the kick-off.
+    pub plan: Vec<(F, usize, u32)>, pub anstoss: bool,
     /// Attack level in steps from the start of the match; None leaves it.
     pub stufe: Option<i32>, pub formation: Option<Umbau>,
     /// Squad places going off and coming on, and the sentence for the log.
@@ -179,6 +217,8 @@ struct Ausfuehrer {
     /// Places (side, offset) CalcioM changed (or would have): only these go back, what FL27's own coach changes stays his.
     gesetzt: Vec<(usize, usize)>,
     listen: [String; 2],
+    /// The opponent's side and his sliders after our last write: what FL27 changes itself goes into the log.
+    gesehen: Option<(usize, String)>,
     /// A write failed: nothing more in this match.
     gestoppt: bool,
     /// The sub entered last, until FL27's own line-up has it: side, going off, coming on, since.
@@ -195,12 +235,18 @@ impl Ausfuehrer {
             let l = x.schreib.wechsel_text();
             if l != self.listen[s] { out.push(format!("Wechsel-Liste {}: {l}", crate::taktiklesen::SEITEN[s])); self.listen[s] = l; } // roh
         }
-        if self.basis.as_ref().map(|b| b.0) != Some(sp) { self.basis = Some((sp, [h.lese, a.lese])); self.gesetzt.clear(); self.gestoppt = false; self.warte = None; }
+        if let (true, Some((s, alt))) = (self.basis.as_ref().is_some_and(|b| b.0 == sp), &mut self.gesehen) {
+            let neu = regler_text(&[&h, &a][*s].lese);
+            if neu != *alt { out.push(format!("  FL27 meldet beim Gegner jetzt {neu} (vorher {alt})")); *alt = neu; } // roh
+        }
+        if self.basis.as_ref().map(|b| b.0) != Some(sp) { self.basis = Some((sp, [h.lese, a.lese])); self.gesetzt.clear(); self.gestoppt = false; self.warte = None; self.gesehen = None; }
         if let Some((s, raus, rein, seit)) = self.warte {
-            let da = crate::fl27::live_elf(m).is_ok_and(|e| e.schlange[s].contains(&(rein, raus, 0x101)));
+            let da = crate::fl27::live_elf(m).is_ok_and(|e| e.schlange[s].contains(&(rein, raus, 0x101)) || e.liste[s][..11].contains(&(rein as u8)));
             if da { out.push(format!("  FL27 hat gewechselt: Platz {raus} geht, Platz {rein} kommt")); } // roh
-            else if seit.elapsed().as_secs() > 300 { self.gestoppt = true; out.push("  Wechsel nach 5 Minuten nicht in FL27s Aufstellung, für dieses Spiel gestoppt".into()); } // roh
-            if da || self.gestoppt { self.warte = None; }
+            // no stoppage yet, or FL27 left it: no reason to give up his tactics (that ended 11 of 19 matches)
+            let zu_lang = seit.elapsed().as_secs() > 300;
+            if !da && zu_lang { out.push("  Wechsel nach 5 Minuten noch nicht in FL27s Aufstellung".into()); } // roh
+            if da || zu_lang { self.warte = None; }
         }
         out
     }
@@ -235,11 +281,12 @@ impl Ausfuehrer {
         let w = if matches!(u, Umbau::Zurueck) { ft::formation_alle(&live, p, &ziel)? } else { ft::formation_werte(&live, p, &ziel)? };
         Ok((!w.is_empty()).then_some((w, name)))
     }
-    /// The result of a write for the log; only one that went wrong halfway ends it for this match, a refusal does not.
+    /// The result of a write for the log; only one that went wrong halfway or that Windows does not allow ends it for this
+    /// match, a refusal by a check does not.
     fn ergebnis(&mut self, r: Result<(), String>, gut: String) -> String {
         match r {
             Ok(()) => format!("  {gut}"),
-            Err(e) => { if e.contains(ft::HALB) { self.gestoppt = true; } format!("  NICHT geschrieben: {e}") } // roh
+            Err(e) => { if e.contains(ft::HALB) || crate::fl27::schreiben_verweigert() { self.gestoppt = true; } format!("  NICHT geschrieben: {e}") } // roh
         }
     }
     fn auftrag(&mut self, m: &mut dyn Mem, a: &Auftrag) -> Vec<String> {
@@ -260,6 +307,13 @@ impl Ausfuehrer {
                         Err(e) => { self.gestoppt = true; out.push(format!("  NICHT geschrieben, für dieses Spiel gestoppt: {e}")); } // roh
                     }
                 }
+            }
+        }
+        if !a.ohne_werte && a.schreiben && !self.gestoppt {
+            if let Some(x) = ft::spiel(m).ok().and_then(|sp| ft::seite(m, sp, a.seite).ok()) {
+                self.gesehen = Some((a.seite, regler_text(&x.lese)));
+                // his plan stands: from now on this is what "back to the kick-off plan" means
+                if let (true, Some(b)) = (a.anstoss, &mut self.basis) { b.1[a.seite] = x.lese; self.gesetzt.retain(|g| g.0 != a.seite); }
             }
         }
         if let Some(u) = &a.formation {
@@ -293,6 +347,8 @@ impl Ausfuehrer {
         for f in felder.iter().filter(|f| !a.ohne_werte && f.p == p && (f.art == F::Regler || f.art == F::Schalter || f.art == F::Anweisung && f.i == 3)) {
             let (jetzt, anfang) = (live.wert(f)?, basis.wert(f)?);
             let ziel = a.werte.iter().find(|w| (w.0, w.1) == (f.art, f.i)).map(|w| w.2);
+            // from where he really started, by as much as his plan moves
+            let ziel = match (ziel, a.plan.iter().find(|w| (w.0, w.1) == (f.art, f.i))) { (Some(z), Some(p)) if f.art == F::Regler => Some((anfang as i32 + z as i32 - p.2 as i32).clamp(1, 10) as u32), _ => ziel };
             // an instruction only goes into a free place, and not twice
             let ziel = if f.art == F::Anweisung { ziel.filter(|z| anfang == 0 && !felder.iter().any(|x| x.art == F::Anweisung && x.p == p && x.i == 2 && live.wert(x) == Ok(*z))) } else { ziel };
             let neu = ziel.unwrap_or(if self.gesetzt.contains(&(a.seite, f.ab)) { anfang } else { jetzt });
@@ -326,7 +382,7 @@ impl Steuerung {
                     if a.rollt(m.as_mut()) { for (_, x) in offen.drain(..) { z.extend(a.auftrag(m.as_mut(), &x)); } }
                     protokoll(&z);
                 }
-                offen.retain(|(seit, x)| { let gilt = seit.elapsed().as_secs() < 180; if !gilt { protokoll(&[x.kopf.clone(), "  verfallen: der Ball rollte 3 Minuten nicht".into()]); } gilt }); // roh
+                offen.retain(|(seit, x)| { let gilt = x.anstoss || seit.elapsed().as_secs() < 180; if !gilt { protokoll(&[x.kopf.clone(), "  verfallen: der Ball rollte 3 Minuten nicht".into()]); } gilt }); // roh
                 let zeilen = match (m.as_mut(), auftrag) {
                     (Some(m), Some(x)) => a.auftrag(m.as_mut(), &x),
                     (Some(m), None) => a.beobachten(m.as_mut()),
@@ -348,36 +404,41 @@ fn protokoll(zeilen: &[String]) {
 }
 /// A new reading of the live view: once per match minute both benches are asked, and what comes out goes to the thread.
 pub fn nach_ansicht(c: &Career, h: usize, a: usize, m: &MatchView, e: &Extra, st: &mut Option<Steuerung>) {
-    if m.minute == 0 || !m.minute_tracked { return; }
+    // the reader knows the minute only after FL27's first quarter of an hour: his plan from kick-off must not wait for it
+    let minute_bekannt = m.minute > 0 && m.minute_tracked;
     if st.as_ref().is_none_or(|s| s.tag != c.abs()) { *st = Some(Steuerung::start(c.abs())); }
     let Some(s) = st.as_mut() else { return };
-    if s.minute == m.minute { return; }
-    s.minute = m.minute;
+    if s.mk.anstoss && (!minute_bekannt || s.minute == m.minute) { return; }
+    if minute_bekannt { s.minute = m.minute; }
     let (gs, geg) = if h == c.own { (1usize, a) } else { (0, h) };
     let diff = m.score[gs] as i32 - m.score[1 - gs] as i32;
     let rot = [gs, 1 - gs].map(|x| m.events.iter().filter(|e| e.side == x && matches!(e.kind, EventKind::Red | EventKind::SecondYellow)).count());
     let kraft: Vec<f32> = e.plaetze.iter().filter(|p| p.side as usize == gs && p.auf && p.pos != 0).filter_map(|p| p.kraft.map(f32::from)).collect();
     let l = Lage { minute: m.minute, diff, heim: gs == 0, abstand: crate::mensch::kaderstaerke(&c.world, geg) - crate::mensch::kaderstaerke(&c.world, c.own), rot,
-        kraft: (!kraft.is_empty()).then(|| kraft.iter().sum::<f32>() / kraft.len() as f32), pokal: matches!(c.today_match(), Some((crate::game::Wo::Pokal(_), _))) };
+        kraft: (!kraft.is_empty()).then(|| kraft.iter().sum::<f32>() / kraft.len() as f32), pokal: matches!(c.today_match(), Some((crate::game::Wo::Pokal(_), _))), druck: crate::kidenkt::anteil(m.xg[gs], m.xg[1 - gs]) };
     let kopf = |t: &str| format!("Minute {}, Stand {}:{}: {t}", m.minute, m.score[0], m.score[1]); // roh
     let idx = crate::livespiel::index(c, h, a);
+    let kader: Vec<u32> = c.world.clubs[geg].squad.iter().map(|&p| c.world.players[p].id).collect();
+    if !std::mem::replace(&mut s.mk.anstoss, true) {
+        if let Some(e) = c.gegner_anstoss(geg, &l) { let _ = s.tx.send(Auftrag { kopf: kopf(&e.text), seite: gs, kader: kader.clone(), werte: e.werte, anstoss: true, schreiben: c.gegner_live_an(), ..Default::default() }); }
+    }
+    if !minute_bekannt { return; }
     let ent = c.gegner_live(geg, &l, &mut s.mk);
     let wechsel = gegner_wechsel(c, &idx, m, e, gs, ent.as_ref().and(s.mk.haltung.art), &mut s.mk);
     if ent.is_some() || wechsel.is_some() {
         let k = ent.as_ref().map_or_else(|| kopf("Gegner wechselt"), |x| kopf(&x.text)); // roh
         // a sub alone changes nothing in the plan: only the text
         let nur_wechsel = ent.is_none();
-        let (werte, stufe, formation) = ent.map(|x| (x.werte, Some(x.stufe), x.formation)).unwrap_or_default();
+        let (werte, stufe, formation, plan) = ent.map(|x| (x.werte, Some(x.stufe), x.formation, x.plan)).unwrap_or_default();
         let formation = formation.map(|f| f.map_or(Umbau::Zurueck, |f| {
             let ziel = plaetze(f);
             let wert = m.players.iter().filter(|p| p.side == gs).filter_map(|p| Some((p.slot as u8, *idx.get(&p.id)?))).map(|(platz, q)| (platz, ziel.map(|z| c.world.eff(q, crate::pesdb::POS[z.0 as usize])))).collect();
             Umbau::Neu { name: crate::world::FORMATIONS[f], plaetze: ziel, wert, offensiv: s.mk.haltung.art != Some(Art::Verwalten) }
         }));
-        let kader = c.world.clubs[geg].squad.iter().map(|&p| c.world.players[p].id).collect();
-        let _ = s.tx.send(Auftrag { kopf: k, seite: gs, kader, ohne_werte: nur_wechsel, werte, stufe, formation, wechsel, schreiben: c.gegner_live_an() });
+        let _ = s.tx.send(Auftrag { kopf: k, seite: gs, kader, ohne_werte: nur_wechsel, werte, plan, stufe, formation, wechsel, schreiben: c.gegner_live_an(), anstoss: false });
     }
     if let Some(stufe) = c.eigen_live(m.minute, -diff, &mut s.mk) {
-        let _ = s.tx.send(Auftrag { kopf: kopf("unser Plan B"), seite: 1 - gs, kader: vec![], ohne_werte: true, werte: vec![], stufe: Some(stufe), formation: None, wechsel: None, schreiben: false }); // roh
+        let _ = s.tx.send(Auftrag { kopf: kopf("unser Plan B"), seite: 1 - gs, ohne_werte: true, stufe: Some(stufe), ..Default::default() }); // roh
     }
 }
 /// The sub his bench would make now, as squad places (off, on) with its sentence: with a new plan the one that fits it (as in
@@ -387,7 +448,9 @@ fn gegner_wechsel(c: &Career, idx: &HashMap<u32, usize>, m: &MatchView, e: &Extr
     let limit = if m.subs.from_memory && m.subs.limit[gs] > 0 { m.subs.limit[gs] as usize } else { c.wechsel_regel().max as usize };
     let gemacht: Vec<u32> = m.events.iter().filter(|e| e.kind == EventKind::Sub && e.side == gs).map(|e| e.minute).collect();
     let zuletzt = gemacht.iter().copied().chain(mk.wechsel).max();
-    if m.minute < g("wechsel_ab") as u32 || gemacht.len() >= limit || mk.wechsel_zahl >= g("wechsel_hoechstens") as u32 || zuletzt.is_some_and(|w| m.minute < w + g("wechsel_abstand") as u32) { return None; } // roh
+    // FL27 may leave one out: only who really came on counts
+    let gekommen = m.players.iter().filter(|p| p.side == gs && p.came_on && mk.gewollt.contains(&p.id)).count() as u32;
+    if m.minute < g("wechsel_ab") as u32 || gemacht.len() >= limit || gekommen >= g("wechsel_hoechstens") as u32 || zuletzt.is_some_and(|w| m.minute < w + g("wechsel_abstand") as u32) { return None; } // roh
     let wer = |f: &dyn Fn(&&pesm_coaching_zone::live::PlayerView) -> bool| -> Vec<usize> { m.players.iter().filter(|p| p.side == gs && !p.sent_off).filter(|p| f(p)).filter_map(|p| idx.get(&p.id).copied()).collect() };
     let tor = |p: &usize| c.world.players[*p].pos == crate::id("GK");
     let elf: Vec<usize> = wer(&|p| p.on_pitch && !p.came_on).into_iter().filter(|p| !tor(p)).collect();
@@ -400,14 +463,14 @@ fn gegner_wechsel(c: &Career, idx: &HashMap<u32, usize>, m: &MatchView, e: &Extr
             let ideen = crate::livespiel::wechselideen(c, idx, m, gs).into_iter().map(|x| (x.0, x.2));
             ideen.chain(muede.into_iter().map(|(k, p)| (p, format!("Kondition {k}")))).filter(|x| elf.contains(&x.0)).find_map(|(raus, grund)| { // roh
                 let pos = &c.world.players[raus].pos;
-                let rein = bank.iter().copied().filter(|&p| crate::world::pos_penalty(&c.world.players[p].pos, pos) <= g("wechsel_passend")).max_by(|a, b| c.world.eff(*a, pos).total_cmp(&c.world.eff(*b, pos)))?; // roh
+                let rein = bank.iter().copied().filter(|&p| crate::world::platz_stufe(&c.world.players[p], pos) <= g("wechsel_stufe") as i32).max_by(|a, b| c.world.eff(*a, pos).total_cmp(&c.world.eff(*b, pos)))?; // roh
                 Some((raus, rein, grund))
             })
         })?;
     let platz = |q: usize| m.players.iter().find(|p| p.side == gs && idx.get(&p.id) == Some(&q)).map(|p| p.slot as u32);
     let w = (platz(raus)?, platz(rein)?, format!("Wechsel {} für {} ({grund})", c.world.players[rein].name, c.world.players[raus].name)); // roh
     mk.wechsel = Some(m.minute);
-    mk.wechsel_zahl += 1;
+    mk.gewollt.push(c.world.players[rein].id);
     Some(w)
 }
 
@@ -418,14 +481,15 @@ mod tests {
     use crate::taktiklesen::tests::{gueltig, puffer_ab, Nachbau};
     fn karriere() -> Career { Career::new(crate::world::testwelt(7), 0, "Test") } // roh
     fn vom_typ(c: &Career, typ: &str) -> usize { let t = crate::ki::TYPEN.iter().position(|x| *x == typ).unwrap(); (0..c.world.clubs.len()).find(|&k| k != c.own && c.ki_typ(k) == t).expect("a coach of this type") }
-    fn lage(minute: u32, diff: i32) -> Lage { Lage { minute, diff, abstand: 0.0, heim: false, pokal: false, rot: [0, 0], kraft: Some(90.0) } }
+    fn lage(minute: u32, diff: i32) -> Lage { Lage { minute, diff, abstand: 0.0, heim: false, pokal: false, rot: [0, 0], kraft: Some(90.0), druck: 0.0 } }
 
     /// A FL27 that can be written to: `kaputt` = the write with this number does nothing; `zahl` counts the writes.
-    struct Schreib { n: Nachbau, zahl: usize, kaputt: Option<usize> }
+    struct Schreib { n: Nachbau, zahl: usize, kaputt: Option<usize>, zu: bool }
     impl Mem for Schreib {
         fn regions(&mut self) -> Vec<(u64, u64)> { vec![] }
         fn read(&mut self, adr: u64, n: usize) -> Option<Vec<u8>> { self.n.read(adr, n) }
         fn alive(&mut self) -> bool { true }
+        fn schreibrecht(&mut self) -> Result<(), String> { if self.zu { Err("zu".into()) } else { Ok(()) } }
         fn schreiben(&mut self, adr: u64, b: &[u8]) -> bool { self.zahl += 1; if self.kaputt != Some(self.zahl) { self.n.setzen(adr, b); } true }
     }
     const G: u64 = 0x5000_0000;
@@ -467,7 +531,7 @@ mod tests {
             for (i, v) in [0u32, 0, 255, 255].iter().enumerate() { n.setzen(puffer_ab(s) + k + (WECHSEL + 4 * i) as u64, &v.to_le_bytes()); }
             n.setzen(puffer_ab(s) + k + WECHSEL as u64 - 3, &[5]);
         } }
-        Schreib { n, zahl: 0, kaputt: None }
+        Schreib { n, zahl: 0, kaputt: None, zu: false }
     }
     fn feld(art: F, p: usize, i: usize) -> Feld { felder().into_iter().find(|f| (f.art, f.p, f.i) == (art, p, i)).unwrap() }
     fn stand(m: &mut Schreib) -> Vec<Vec<u8>> { m.n.0.iter().map(|x| x.1.clone()).collect() }
@@ -502,6 +566,12 @@ mod tests {
             assert!(schreiben(&mut m, s, &KADER, &w).is_err(), "{was}");
             assert!(m.zahl == 0 && stand(&mut m) == vorher, "{was}");
         }
+        // no right to write (Windows): its own message, nothing tried, for a sub as well
+        let mut m = spielbar();
+        m.zu = true;
+        assert_eq!(schreiben(&mut m, 1, &KADER, &gut), Err("zu".into()));
+        assert_eq!(wechsel_eintragen(&mut m, 1, &KADER, 9, 13), Err("zu".into()));
+        assert_eq!(m.zahl, 0);
         // a write that does not arrive: the old values come back
         for n in 1..=4 {
             let mut m = spielbar();
@@ -570,8 +640,10 @@ mod tests {
     /// Behind he opens up: another formation goes in with each man where he is good, and only in that direction.
     #[test]
     fn formation_aus_dem_entscheider() {
-        let c = karriere();
+        let mut c = karriere();
         let k = vom_typ(&c, "pragmatisch"); // roh
+        assert_eq!(c.gegner_live(k, &lage(60, -1), &mut Merker::default()).unwrap().formation, None, "with his own way of playing the shape stays his");
+        c.set_feature("gegner_mutig", false); // roh
         let mut mk = Merker::default();
         assert_eq!(c.gegner_live(k, &lage(60, -1), &mut mk).unwrap().formation, Some(Some(0)));
         assert_eq!(c.gegner_live(k, &lage(g("schluss_ab") as u32, -1), &mut mk).unwrap().formation, Some(Some(3)));
@@ -584,8 +656,8 @@ mod tests {
         // place 1 is good at the centre-forward's place only
         let cf = ziel.iter().position(|p| p.0 == 12).unwrap();
         let wert = HashMap::from([(1u8, std::array::from_fn(|j| if j == cf { 90.0 } else { 10.0 }))]);
-        let auf = |offensiv, schreiben| Auftrag { kopf: "k".into(), seite: 1, kader: KADER.to_vec(), ohne_werte: true, werte: vec![], stufe: None, wechsel: None, schreiben,
-            formation: Some(Umbau::Neu { name: "4-3-3", plaetze: ziel, wert: wert.clone(), offensiv }) };
+        let auf = |offensiv, schreiben| Auftrag { kopf: "k".into(), seite: 1, kader: KADER.to_vec(), ohne_werte: true, schreiben,
+            formation: Some(Umbau::Neu { name: "4-3-3", plaetze: ziel, wert: wert.clone(), offensiv }), ..Default::default() };
         let live = |m: &mut Schreib| formation(&seite(m, 0x2000_0000, 1).unwrap().lese, 0, &[]).unwrap();
         let alt = live(&mut m);
         let tiefer = ziel.iter().map(|p| p.1 as i32).sum::<i32>() > alt[0].iter().map(|p| p.1 as i32).sum::<i32>();
@@ -621,10 +693,14 @@ mod tests {
             assert!((1..11).contains(&raus) && rein > 10);
             let (r, n) = (q(&m, raus), q(&m, rein));
             assert!(c.world.players[r].pos != "GK" && c.world.players[n].pos != "GK" && c.world.verfuegbar(n));
-            if art.is_none() { assert!(crate::world::pos_penalty(&c.world.players[n].pos, &c.world.players[r].pos) <= g("wechsel_passend")); }
+            if art.is_none() { assert!(crate::world::platz_stufe(&c.world.players[n], &c.world.players[r].pos) <= g("wechsel_stufe") as i32); }
             assert!(gegner_wechsel(&c, &idx, &m, &e, gs, art, &mut mk).is_none(), "not two at once");
-            mk = Merker { wechsel_zahl: g("wechsel_hoechstens") as u32, ..Default::default() };
-            assert!(gegner_wechsel(&c, &idx, &m, &e, gs, art, &mut mk).is_none());
+            // his ideas alone do not count, only who really came on
+            let bank: Vec<u32> = m.players.iter().filter(|p| p.side == gs && p.slot > 10).map(|p| p.id).take(g("wechsel_hoechstens") as usize).collect();
+            let mut drauf = m.clone();
+            for p in drauf.players.iter_mut().filter(|p| bank.contains(&p.id)) { p.came_on = true; }
+            assert!(gegner_wechsel(&c, &idx, &m, &e, gs, art, &mut Merker { gewollt: bank.clone(), ..Default::default() }).is_some());
+            assert!(gegner_wechsel(&c, &idx, &drauf, &e, gs, art, &mut Merker { gewollt: bank, ..Default::default() }).is_none());
             let mut voll = m.clone();
             let s = crate::livespiel::beispiel(&c).unwrap().events.into_iter().find(|e| e.kind == EventKind::Sub).unwrap();
             voll.events.extend((0..5).map(|_| pesm_coaching_zone::live::Event { side: gs, minute: 50, ..s.clone() }));
@@ -642,7 +718,7 @@ mod tests {
         assert!(!a.rollt(&mut m) && !a.rollt(&mut m), "nothing moves");
         for p in 1..4 { m.n.setzen(spieler_ab(0, p) + 0x100, &[1]); }
         assert!(a.rollt(&mut m) && !a.rollt(&mut m));
-        let auf = Auftrag { kopf: "k".into(), seite: 1, kader: KADER.to_vec(), ohne_werte: true, werte: vec![], stufe: None, formation: None, wechsel: Some((9, 13, "Wechsel".into())), schreiben: true };
+        let auf = Auftrag { kopf: "k".into(), seite: 1, kader: KADER.to_vec(), ohne_werte: true, wechsel: Some((9, 13, "Wechsel".into())), schreiben: true, ..Default::default() };
         assert!(a.auftrag(&mut m, &auf).join("\n").contains("eingetragen: Wechsel"));
         let n = m.zahl;
         assert!(a.auftrag(&mut m, &auf).join("\n").contains("würde jetzt: Wechsel") && m.zahl == n, "one at a time");
@@ -652,12 +728,66 @@ mod tests {
         assert!(a.auftrag(&mut m, &auf).join("\n").contains("nicht leer") && !a.gestoppt && m.zahl == n);
     }
     #[test]
+    fn anstossplan_wartet_nicht_auf_die_minute() {
+        // before the first quarter of an hour is over the reader has no minute (minute_tracked false)
+        let mut c = karriere();
+        for _ in 0..400 { if c.today_match().is_some() { break; } let _ = c.end_day(); }
+        let mut m = crate::livespiel::beispiel(&c).expect("a match day");
+        let e = crate::livespiel::beispiel_extra(&m);
+        let f = c.fixture(c.today_match().unwrap());
+        let (h, a) = (f.h, f.a);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut st = Some(Steuerung { tag: c.abs(), minute: 0, mk: Merker::default(), tx });
+        m.minute_tracked = false;
+        for _ in 0..3 { nach_ansicht(&c, h, a, &m, &e, &mut st); }
+        let alle: Vec<Auftrag> = rx.try_iter().collect();
+        assert!(alle.len() == 1 && alle[0].anstoss && !alle[0].werte.is_empty(), "his plan once, nothing else");
+        m.minute_tracked = true;
+        nach_ansicht(&c, h, a, &m, &e, &mut st);
+        assert_eq!(st.unwrap().minute, m.minute);
+        assert!(rx.try_iter().all(|x| !x.anstoss));
+    }
+    /// His plan goes in at the kick-off, and what comes later moves from there: opening up never lowers the line.
+    #[test]
+    fn anstoss_und_schritte() {
+        let mut m = spielbar();
+        let mut a = Ausfuehrer::default();
+        a.beobachten(&mut m);
+        let linie = |m: &mut Schreib| seite(m, 0x2000_0000, 1).unwrap().lese.wert(&feld(F::Regler, 0, 2)).unwrap();
+        let auf = |ziel: Option<u32>, plan: u32, anstoss| Auftrag { kopf: "k".into(), seite: 1, kader: KADER.to_vec(), werte: ziel.map(|z| (F::Regler, 2, z)).into_iter().collect(), plan: if anstoss { vec![] } else { vec![(F::Regler, 2, plan)] }, anstoss, schreiben: true, ..Default::default() };
+        // without the kick-off write FL27's own 3 is the start: two steps up from there, not the plan's number
+        a.auftrag(&mut m, &auf(Some(6), 4, false));
+        assert_eq!(linie(&mut m), 5);
+        a.auftrag(&mut m, &auf(Some(8), 0, true));
+        assert_eq!(linie(&mut m), 8);
+        a.auftrag(&mut m, &auf(Some(10), 8, false));
+        assert_eq!(linie(&mut m), 10);
+        a.auftrag(&mut m, &auf(None, 8, false));
+        assert_eq!(linie(&mut m), 8, "back to his plan, not to FL27's start");
+        // FL27 pulls him back on its own: the log says so, once
+        for k in [LESEKOPIE, SCHREIBKOPIE] { m.n.setzen(puffer_ab(1) + k + feld(F::Regler, 0, 2).ab as u64, &[2]); }
+        assert!(a.beobachten(&mut m).join("\n").contains("Abwehrlinie 2") && a.beobachten(&mut m).is_empty());
+        // a sub that does not come leaves his tactics alone
+        a.warte = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(301)).map(|t| (1, 9, 13, t));
+        assert!(a.beobachten(&mut m).join("\n").contains("noch nicht") && !a.gestoppt && a.warte.is_none());
+    }
+    #[test]
+    fn mutig_in_stufen() {
+        let c = karriere();
+        let k = vom_typ(&c, "pragmatisch"); // roh
+        let h = |m: u32, d: i32, kraft: f32| c.live_haltung(k, &Lage { kraft: Some(kraft), ..lage(m, d) }, Haltung::default());
+        assert!(!h(66, -1, 90.0).schluss && h(66, -2, 90.0).schluss && h(85, -1, 90.0).schluss, "two down he goes all in earlier");
+        assert!(h(52, -1, 90.0).art != Some(Art::Aufmachen) && h(52, -2, 90.0).art == Some(Art::Aufmachen), "and opens up earlier");
+        assert_eq!([h(60, 1, 90.0).art, h(80, 1, 90.0).art, h(80, 2, 90.0).art], [None, Some(Art::Verwalten), None], "only a narrow lead, only late");
+        assert!(!h(40, 0, 30.0).muede && !h(75, 0, 50.0).muede && h(75, 0, 30.0).muede && !h(75, -1, 30.0).muede, "tired only late, and never while behind");
+    }
+    #[test]
     fn trockenlauf_schreibt_nie() {
         let mut m = spielbar();
         let mut a = Ausfuehrer::default();
         a.beobachten(&mut m);
         let vorher = stand(&mut m);
-        let auf = |schreiben| Auftrag { kopf: "k".into(), seite: 1, kader: KADER.to_vec(), ohne_werte: false, werte: vec![(F::Regler, 2, 8), (F::Anweisung, 3, 13)], stufe: Some(1), formation: None, wechsel: Some((9, 13, "Wechsel".into())), schreiben };
+        let auf = |schreiben| Auftrag { kopf: "k".into(), seite: 1, kader: KADER.to_vec(), ohne_werte: false, werte: vec![(F::Regler, 2, 8), (F::Anweisung, 3, 13)], stufe: Some(1), wechsel: Some((9, 13, "Wechsel".into())), schreiben, ..Default::default() };
         let z = a.auftrag(&mut m, &auf(false)).join("\n");
         assert!(z.contains("würde jetzt: Abwehrlinie 3 → 8") && z.contains("Angriffsstufe 2 → 3") && z.contains("würde jetzt: Wechsel"), "{z}");
         assert!(!z.contains("Abwehr 2"), "13 is his first instruction already: {z}");
@@ -708,7 +838,9 @@ mod tests {
     }
     #[test]
     fn typ_und_lage_zaehlen() {
-        let c = karriere();
+        // the rule without the plans of the break (kidenkt.rs)
+        let mut c = karriere();
+        c.set_feature("ki_halbzeit", false);
         let erste = |k: usize, f: &dyn Fn(Lage) -> Lage| { let mut mk = Merker::default(); (46..=95).find(|&m| c.gegner_live(k, &f(lage(m, -1)), &mut mk).is_some()).unwrap() };
         let (starr, prag) = (vom_typ(&c, "starr"), vom_typ(&c, "pragmatisch")); // roh
         assert!(erste(starr, &|l| l) > erste(prag, &|l| l));
@@ -721,8 +853,24 @@ mod tests {
         assert!(c.gegner_live(prag, &lage(g("schluss_ab") as u32, -1), &mut mk).is_some_and(|e| e.stufe == 2), "all in at the end");
         // tired legs once
         let mut mk = Merker::default();
-        assert!(c.gegner_live(starr, &Lage { kraft: Some(30.0), ..lage(65, 0) }, &mut mk).is_some());
+        assert!(c.gegner_live(starr, &Lage { kraft: Some(30.0), ..lage(72, 0) }, &mut mk).is_some());
         assert!(c.gegner_live(starr, &Lage { kraft: Some(90.0), ..lage(80, 0) }, &mut mk).is_none());
+    }
+    /// The plans of the break in FL27: clubs answer differently, and a plan holds until the score or the closing stage ends it.
+    #[test]
+    fn halbzeitplan_in_fl27() {
+        let c = karriere();
+        let clubs: Vec<usize> = c.world.leagues[c.world.clubs[c.own].league].teams.iter().copied().filter(|&k| k != c.own).collect();
+        let mut stufen = std::collections::HashSet::new();
+        for &k in &clubs { for diff in [-1, 0, 1] { for druck in [-0.6, 0.0, 0.6] {
+            let lage = |m: u32, d: i32| Lage { druck, ..lage(m, d) };
+            let mut mk = Merker::default();
+            let plan = c.gegner_live(k, &lage(47, diff), &mut mk).map(|e| e.stufe);
+            stufen.insert((diff, plan));
+            assert!(diff <= 0 || plan != Some(1), "nobody opens up in front");
+            assert!((48..54).all(|m| c.gegner_live(k, &lage(m, diff), &mut mk).is_none()), "kept after the window");
+        } } }
+        assert!([-1, 0].iter().all(|d| stufen.iter().filter(|x| x.0 == *d).count() >= 2), "{stufen:?}");
     }
     #[test]
     fn eigenes_team_nur_plan_b() {

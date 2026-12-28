@@ -265,6 +265,9 @@ frist_puffer_tage = 1          # die Antwort kommt spätestens so viele Tage vor
 [haltung]
 ehrgeiz = 0.4                  # (Ehrgeiz − 50) × Faktor
 ruf = 0.5                      # (Ruf des Käufers − Ruf des eigenen Vereins) × Faktor, begrenzt auf ±25
+aufstieg = 1.0                 # je Stärkepunkt, den die Mannschaft des Käufers besser ist (sportlicher Aufstieg) …
+aufstieg_hoechstens = 20       # … höchstens so viel; ein schwächerer Käufer zählt nur über den Ruf
+rivale = 25                    # Abschlag, wenn der Käufer der Derby-Rivale ist
 loyalitaet = 0.5               # −(Loyalität − 50) × Faktor
 wechselbereitschaft = 0.5      # (Wechselbereitschaft − 10) × Faktor
 moral = 0.3                    # (50 − Moral) × Faktor

@@ -79,7 +79,7 @@ pub(super) fn kaderplanung(ui: &mut Ui, v: &mut View, c: &mut Career) {
     for gr in GR { if c.kaderluecke(gr) == 2 && slots.contains(&gr) { ideen.push((crate::tf!("ui.kp.idee_kaufen", t(&format!("ui.auftrag.gruppe.{gr}"))), None, Some(gr))); } }
     for &p in &enden_jetzt { let pl = &c.world.players[p]; if pl.ovr >= c.team_strength() - 2.0 && pl.age <= 30 { ideen.push((crate::tf!("ui.kp.idee_verlaengern", pl.name.clone()), Some(p), None)); } }
     for &p in &sq { let pl = &c.world.players[p]; if pl.age >= 30 && pl.apps < 5 && pl.wage > lohn / sq.len().max(1) as f64 * 1.3 && c.world.day > 60 { ideen.push((crate::tf!(crate::world::lohn_key("ui.kp.idee_verkaufen", "ui.lohn.idee_verkaufen"), pl.name.clone(), crate::world::lohn(pl.wage)), Some(p), None)); } }
-    for &p in &sq { let pl = &c.world.players[p]; if pl.age <= 21 && pl.pot >= pl.ovr + 8.0 && pl.apps < 3 && c.world.day > 45 && pl.leihe.is_none() { ideen.push((crate::tf!("ui.kp.idee_leihen", pl.name.clone()), Some(p), None)); } }
+    for &p in &sq { let pl = &c.world.players[p]; if pl.age <= 21 && pl.pot >= pl.ovr + 8.0 && pl.apps < 3 && c.world.day > 45 && pl.leihe.is_none() && c.verleih_ratsam(p) { ideen.push((crate::tf!("ui.kp.idee_leihen", pl.name.clone()), Some(p), None)); } }
     for &p in &talente { let pl = &c.world.players[p]; if pl.youth > 0 && pl.ovr >= c.team_strength() - 8.0 { ideen.push((crate::tf!("ui.kp.idee_hochziehen", pl.name.clone()), Some(p), None)); } }
     for &p in &alt { let pl = &c.world.players[p]; if pl.ps.rolle <= 3 && pl.age >= 33 { ideen.push((crate::tf!("ui.kp.idee_nachfolger", pl.name.clone()), Some(p), None)); } }
     if ideen.is_empty() { ui.paragraph(t("ui.kp.keine_ideen"), r.x + 14.0, r.y + 60.0, 14.0, r.w - 28.0, Theme::text2()); }

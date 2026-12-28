@@ -395,7 +395,7 @@ pub(super) fn uefa_seite(ui: &mut Ui, v: &mut View, c: &mut Career) {
                 ui.text(&ui.fit(&cl.name, 15.0, r.w * 0.4), r.x + 90.0, y, 15.0, t1);
                 ui.text(&ui.fit(&c.world.leagues[cl.league].anzeige(), 13.0, r.w * 0.3), r.x + r.w * 0.5, y, 13.0, t2);
                 ui.text_right(&format!("{w:.1}"), r.x + r.w - 20.0, y, 15.0, t1);
-                if ui.hit(rr) { v.kontext = None; v.sel_club = Some(k); v.go(Page::Vereine); }
+                if ui.hit(rr) { v.kontext = None; v.verein_oeffnen(c, k, 0); }
             }
         }
     }

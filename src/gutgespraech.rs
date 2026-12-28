@@ -59,7 +59,7 @@ impl Career {
         // the first thing that fits, in this order: an expiring regular, a young one without minutes, an expensive
         // bench player, a thin position
         let ende = sq.iter().copied().filter(|&p| self.world.players[p].contract_end <= season && self.world.players[p].ovr >= self.team_strength() - 2.0).max_by(|a, b| self.world.players[*a].ovr.partial_cmp(&self.world.players[*b].ovr).unwrap());
-        let jung = sq.iter().copied().find(|&p| { let pl = &self.world.players[p]; pl.inj == 0 && pl.age <= 21 && pl.apps < 2 && pl.leihe.is_none() && !pl.ps.leihliste && self.world.day > 60 });
+        let jung = sq.iter().copied().find(|&p| { let pl = &self.world.players[p]; pl.inj == 0 && pl.age <= 21 && pl.apps < 2 && pl.leihe.is_none() && !pl.ps.leihliste && self.world.day > 60 && self.verleih_ratsam(p) });
         let teuer = sq.iter().copied().find(|&p| { let pl = &self.world.players[p]; pl.inj == 0 && pl.age >= 29 && pl.apps < 3 && pl.wage > lohn * 1.4 && !pl.listed && self.world.day > 60 });
         let (art, p, text) = if let Some(p) = ende { (crate::id("verlaengern"), p, crate::tf!("ui.sd.verlaengern", self.world.players[p].name.clone())) }
             else if let Some(p) = jung { (crate::id("leihen"), p, crate::tf!("ui.sd.leihen", self.world.players[p].name.clone())) }
@@ -100,5 +100,59 @@ mod tests {
         }
         assert!(zahl.values().all(|&n| n == 1), "a talk twice: {zahl:?}");
         c.sportdirektor_monat();
+    }
+    /// A squad of `n` seniors with `tw` keepers where only one player is young and without minutes: a keeper or not.
+    fn kader(tw: usize, n: usize, torwart: bool) -> (Career, usize) {
+        let mut c = Career::new(crate::world::testwelt(5), 1, "Test");
+        c.world.day = 100;
+        let sq: Vec<usize> = c.squad().into_iter().take(n).collect();
+        assert_eq!(sq.len(), n);
+        for (i, &q) in sq.iter().enumerate() {
+            let pl = &mut c.world.players[q];
+            pl.pos = if i < tw { "GK" } else { ["CB", "LB", "CMF", "AMF", "CF"][i % 5] }.into();
+            (pl.age, pl.apps, pl.inj, pl.contract_end, pl.leihe, pl.listed, pl.ps.leihliste) = (25, 20, 0, c.world.season + 3, None, false, false);
+        }
+        c.world.clubs[c.own].squad = sq.clone();
+        let p = sq[if torwart { 1 } else { tw }];
+        (c.world.players[p].age, c.world.players[p].apps) = (19, 0);
+        (c, p)
+    }
+    fn rat_leihen(c: &mut Career) -> Option<usize> {
+        c.inbox.clear();
+        c.sportdirektor_monat();
+        c.inbox.iter().find_map(|m| match &m.action { Action::Wahl { art, bezug, .. } if art == "sd:leihen" => Some(bezug[0]), _ => None })
+    }
+    #[test]
+    fn sportdirektor_laesst_zwei_torhueter() {
+        let (mut c, _) = kader(2, 23, true);
+        assert_eq!(rat_leihen(&mut c), None, "one of two keepers stays");
+        let (mut c, p) = kader(3, 23, true);
+        assert_eq!(rat_leihen(&mut c), Some(p), "the third keeper may go");
+        let (mut c, p) = kader(3, 23, true);
+        let q = c.squad().into_iter().find(|&q| q != p && c.world.players[q].pos == "GK").unwrap();
+        c.world.players[q].inj = 90;
+        assert_eq!(rat_leihen(&mut c), None, "one of the other two is out for months");
+        let (mut c, p) = kader(3, 23, true);
+        let q = c.squad().into_iter().find(|&q| q != p && c.world.players[q].pos == "GK").unwrap();
+        c.world.players[q].ps.leihliste = true;
+        assert_eq!(rat_leihen(&mut c), None, "another keeper is already on the loan list");
+    }
+    /// The one check behind his advice and the staff's loan ideas in the squad planning.
+    #[test]
+    fn sportdirektor_und_kaderplanung_gleiche_regel() {
+        let ratsam = |tw, n, torwart| { let (c, p) = kader(tw, n, torwart); c.verleih_ratsam(p) };
+        assert!(!ratsam(2, 23, true) && ratsam(3, 23, true), "two keepers stay");
+        assert!(!ratsam(2, 21, false) && ratsam(2, 23, false), "the squad keeps its minimum");
+        let (mut c, p) = kader(3, 23, true);
+        let q = c.squad().into_iter().find(|&q| q != p && c.world.players[q].pos == "GK").unwrap();
+        c.world.players[q].listed = true;
+        assert!(!c.verleih_ratsam(p), "another keeper is already for sale");
+    }
+    #[test]
+    fn sportdirektor_achtet_auf_kadergroesse() {
+        let (mut c, _) = kader(2, 21, false);
+        assert_eq!(rat_leihen(&mut c), None, "21 seniors are the minimum");
+        let (mut c, p) = kader(2, 23, false);
+        assert_eq!(rat_leihen(&mut c), Some(p), "a young outfield player is still recommended");
     }
 }

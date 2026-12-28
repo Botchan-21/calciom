@@ -165,7 +165,7 @@ pub(super) fn tabellen(ui: &mut Ui, v: &mut View, c: &mut Career) {
                 if area.w > 734.0 { seite_wappen(ui, area.x + 724.0, y + rh / 2.0, 9.0, o, bg.unwrap_or(Theme::flaeche())); }
             }
         } else { for (j, ch) in r.form.iter().enumerate() { let col = match ch { 'S' => Theme::gut(), 'N' => Theme::problem(), _ => Theme::achtung() }; rrect(area.x + 620.0 + j as f32 * 14.0, y + rh * 0.25, 10.0, rh * 0.45, 2.0, col); } }
-        if ui.hit(rr) && r.club != c.own { /* club profile: not in this version */ }
+        if ui.hit(rr) { v.verein_oeffnen(c, r.club, 0); }
     }
     // legend of the zones shown, under the table
     zonen.sort();
@@ -197,7 +197,11 @@ pub(super) fn tabellen(ui: &mut Ui, v: &mut View, c: &mut Career) {
         let quelle: Vec<usize> = if vorsaison { archiv.as_ref().map(|a| a.torjaeger.iter().map(|x| x.0).collect()).unwrap_or_default() } else { spieler.clone() };
         let mut l2: Vec<usize> = quelle.iter().copied().filter(|&p| wert(p) > 0).collect();
         l2.sort_by_key(|&p| std::cmp::Reverse(wert(p)));
-        if l2.is_empty() { ui.text(crate::inhalt::t("statistik.keine_tore"), sx, r1.y + 80.0, 13.0, Theme::text2()); }
+        if l2.is_empty() {
+            // a league without scorers says why: it plays no matches here, or only its results are known
+            let grund = if leer { "ui.liga.tore_beobachtet" } else if table.iter().any(|r| r.gf > 0) { "ui.liga.tore_unbekannt" } else { "statistik.keine_tore" };
+            ui.paragraph(crate::inhalt::t(grund), sx, r1.y + 80.0, 13.0, halb, Theme::text2());
+        }
         let n = ((r1.h - 76.0) / 24.0) as usize;
         for (j, &p) in l2.iter().take(n).enumerate() {
             let pl = &c.world.players[p];
@@ -327,6 +331,7 @@ fn cup_spiele_kasten(ui: &mut Ui, v: &mut View, c: &Career, ci: usize, r: Rect, 
                 ui.club_crest(x + 9.0, y - 5.0, 9.0, kl.id, hex(kl.c1), &kl.short);
                 ui.text(&ui.fit(&kl.name, 14.0, halb - 24.0), x + 24.0, y, 14.0, farbe);
             }
+            verein_klick(ui, v, c, &f.f, Rect::new(r.x + 14.0, y - 17.0, 2.0 * halb + 30.0, 22.0), r.x + 14.0 + halb + 15.0);
             ui.text_center("–", r.x + 14.0 + halb + 15.0, y, 14.0, Theme::gedaempft());
             ui.text_right(&res, r.x + r.w - 14.0, y, 13.0, Theme::text2());
             y += 24.0;
@@ -403,6 +408,9 @@ fn cup_view(ui: &mut Ui, v: &mut View, c: &Career, ci: usize, x: f32, tw: f32) -
             for (k2, (_, f)) in spalten.iter().enumerate() { ui.text_center(&werte[k2], area.x + area.w * f, y + rh * 0.75, fs, if k2 == 6 { tf } else { alpha(tf, 0.8) }); }
             let form: String = r.form.iter().rev().take(5).collect();
             ui.text_right(&form, area.x + area.w - 10.0, y + rh * 0.75, fs * 0.9, alpha(tf, 0.7));
+            let rr = Rect::new(area.x + 4.0, y, area.w - 8.0, rh);
+            if ui.hover(rr) { draw_rectangle(rr.x, rr.y, rr.w, rr.h, alpha(tf, 0.06)); }
+            if ui.hit(rr) { v.verein_oeffnen(c, r.club, 0); }
         }
         bereich_ende(ta, sc, area.y + 66.0 + tab.len() as f32 * rh + kopf - sc);
         return None;
@@ -425,7 +433,7 @@ fn cup_view(ui: &mut Ui, v: &mut View, c: &Career, ci: usize, x: f32, tw: f32) -
             if let Some(i) = ui.segment_in(Rect::new(rr.x + rr.w - 230.0, rr.y + 8.0, 220.0, 28.0), &[crate::inhalt::t("ui.cup.baum"), crate::inhalt::t("ui.cup.liste")], modus, lk.akzent_lesbar) { modus = i; CUP_BAUM.store(i, std::sync::atomic::Ordering::Relaxed); }
             if modus == 0 && ui.button(Rect::new(rr.x + rr.w - 420.0, rr.y + 8.0, 180.0, 28.0), crate::inhalt::t("ui.cup.bild_speichern"), false) { BILD_WUNSCH.store(true, std::sync::atomic::Ordering::Relaxed); }
         }
-        if modus == 0 && turnierbaum(ui, c, ci, Rect::new(rr.x + 8.0, rr.y + 44.0, rr.w - 16.0, rr.h - 52.0), &lk) {
+        if modus == 0 && turnierbaum(ui, v, c, ci, Rect::new(rr.x + 8.0, rr.y + 44.0, rr.w - 16.0, rr.h - 52.0), &lk) {
             if aufnahme {
                 let name: String = format!("{}_{}", cup.name, date::season_label(c.world.season)).chars().map(|z| if z.is_alphanumeric() { z } else { '_' }).collect();
                 if let Ok(mut b) = BILD_BEREIT.lock() { *b = Some((rr, crate::fl27::datenordner().join(crate::id("turnierbaum")).join(format!("{name}.png")))); }
@@ -478,7 +486,7 @@ pub(super) fn baum_start(cup: &crate::cups::Cup) -> Option<(Vec<u8>, usize)> {
     Some((stages, erste))
 }
 
-fn turnierbaum(ui: &mut Ui, c: &Career, ci: usize, r: Rect, lk: &Look) -> bool {
+fn turnierbaum(ui: &mut Ui, v: &mut View, c: &Career, ci: usize, r: Rect, lk: &Look) -> bool {
     let cup = &c.world.cups[ci];
     let Some((stages, erste)) = baum_start(cup) else { return false };
     let paare = |st: u8| -> Vec<Paarung> {
@@ -522,7 +530,7 @@ fn turnierbaum(ui: &mut Ui, c: &Career, ci: usize, r: Rect, lk: &Look) -> bool {
     let bw = (sw - 10.0).min(150.0);
     let bh = 40.0;
     let mitte_y = |k: usize, i: usize, n: usize| -> f32 { let h = r.h - 30.0; r.y + 24.0 + h * (i as f32 + 0.5) / n as f32 };
-    let kasten = |ui: &mut Ui, x: f32, y: f32, p: &Paarung, finale: bool| {
+    let mut kasten = |ui: &mut Ui, x: f32, y: f32, p: &Paarung, finale: bool| {
         let br = Rect::new(x - bw / 2.0, y - bh / 2.0, bw, bh);
         rrect(br.x, br.y, br.w, br.h, 6.0, if finale { alpha(lk.c1, 0.9) } else { Theme::erhoehung() });
         if p.a == Some(c.own) || p.b == Some(c.own) { rrect_line(br.x, br.y, br.w, br.h, 6.0, Theme::gold()); } else if finale { rrect_line(br.x, br.y, br.w, br.h, 6.0, lk.akzent); }
@@ -536,6 +544,7 @@ fn turnierbaum(ui: &mut Ui, c: &Career, ci: usize, r: Rect, lk: &Look) -> bool {
                     let raus = p.sieger.is_some() && p.sieger != Some(*k);
                     let col = if *k == c.own { Theme::gold() } else if raus { alpha(farbe, 0.45) } else { farbe };
                     ui.text(&ui.fit(&cl.short, 13.0, bw - 30.0), br.x + 22.0, yy, 13.0, col);
+                    if ui.hit(Rect::new(br.x, br.y + 2.0 + j as f32 * 18.0, br.w, 18.0)) { v.verein_oeffnen(c, *k, 0); }
                 }
                 None => { ui.text("–", br.x + 22.0, yy, 13.0, alpha(farbe, 0.4)); }
             }
@@ -599,7 +608,7 @@ thread_local! { static SPIELTAG: std::cell::Cell<Option<(usize, usize)>> = const
 fn spieltag_seite(ui: &mut Ui, v: &mut View, c: &Career, l: usize, runden: &[(String, Vec<Fixture>)], s: &Seite, lk: &Look) -> Option<Fixture> {
     let x = x0() + 4.0;
     let tw = cbreite();
-    if runden.is_empty() { ui.text(crate::inhalt::t("ui.spielplan.leer"), x + 16.0, seite_oben() + 40.0, 15.0, Theme::text2()); return None; }
+    if runden.is_empty() { ui.text(crate::inhalt::t("ui.spielplan.leer"), x + 16.0, seite_oben() + 60.0, 15.0, Theme::text2()); return None; }
     let wo = if l >= 1000 { Wo::Pokal(l - 1000) } else { Wo::Liga(l) };
     let mut klick = None;
     // sandbox: room for the button on the right of each row
@@ -657,11 +666,21 @@ fn spieltag_seite(ui: &mut Ui, v: &mut View, c: &Career, l: usize, runden: &[(St
             }
         }
         if super::sandbox::knopf(ui, v, c, wo, f, Rect::new(r.x + r.w - knopf_b, r.y + 6.0, knopf_b - 8.0, 30.0)) { klick = Some(*f); }
+        verein_klick(ui, v, c, f, Rect::new(r.x, r.y, r.w - knopf_b, r.h), mx);
         y += 46.0;
     }
     bereich_ende(innen, sc, y);
     if let Some(k) = wahl { SPIELTAG.with(|x| x.set(Some((l, k)))); }
     klick
+}
+
+/// A click on a fixture's row `r`: left of `mx` opens the home club, right of it the away club.
+fn verein_klick(ui: &mut Ui, v: &mut View, c: &Career, f: &Fixture, r: Rect, mx: f32) {
+    for (k, h) in [(f.h, Rect::new(r.x, r.y, mx - r.x, r.h)), (f.a, Rect::new(mx, r.y, r.x + r.w - mx, r.h))] {
+        if k >= crate::pokalregeln::AMA { continue; }
+        if ui.hover(h) { draw_rectangle(h.x, h.y, h.w, h.h, alpha(Theme::text(), 0.06)); }
+        if ui.hit(h) { v.verein_oeffnen(c, k, 0); }
+    }
 }
 
 /// Competitions › Fixtures (Fabian 24.11.): the whole schedule of the chosen competition by matchday (by day for a
@@ -739,6 +758,7 @@ pub(super) fn spielplan(ui: &mut Ui, v: &mut View, c: &mut Career) {
             ui.club_crest(mx + 30.0, y - 5.0, 9.0, ac.id, hex(ac.c1), &ac.short);
             ui.text(&ui.fit(&ac.name, 15.0, area.w / 2.0 - 90.0 - knopf_b), mx + 46.0, y, 15.0, Theme::text());
             if super::sandbox::knopf(ui, v, c, wo, f, Rect::new(area.x + area.w - knopf_b - 8.0, y - 20.0, knopf_b - 8.0, rh - 4.0)) { klick = Some(*f); }
+            verein_klick(ui, v, c, f, Rect::new(area.x + 8.0, y - 19.0, area.w - 24.0 - knopf_b, rh - 2.0), mx);
         }
         y += rh;
     }

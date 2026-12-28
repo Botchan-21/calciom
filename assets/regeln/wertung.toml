@@ -1,0 +1,236 @@
+# CalcioM-Gesamtwert: was auf einer Position und in einem Spielertyp zählt (Fabian 26.12.: "ein DM, auch wenn er Zerstörer
+# hat, ist auf Passspiel angewiesen"). Nur Anzeige. Die Gewichte der Taktik (spielideen.toml) sind davon getrennt.
+# Rohwert = gewichtetes Mittel der Einzelwerte, Gewichte je `positionsanteil` aus der Position und der Rest aus dem Spielertyp;
+# davon ab `schwaeche` mal die gewichteten Punkte, die Einzelwerte unter diesem Mittel liegen: eine Schwäche in dem, was
+# die Position verlangt, gleicht eine Stärke nicht ganz aus. Dann der Abgleich des Typs, der Ausgleich der Position, dann die Kurve (gesamtwert.toml).
+positionsanteil = 0.6
+schwaeche = 0.5
+# `nah`: So viele Rohpunkte darf ein weiterer Typ unter dem besten liegen, damit er auch gezeigt wird (höchstens drei).
+nah = 0.4
+
+# Gewichte je Position (je Zeile zusammen 100). In der Aufstellung zählt die Position des Platzes.
+[position]
+# Torwartgefühl, Reflexe, Reichweite
+GK = { torwartgefuehl = 24, reflexe = 22, reichweite = 18, fangen = 14, klaeren = 12, sprungkraft = 5, flachpass = 3, koerperkontakt = 2 }
+# Verteidigen, Zweikampf, Körper, Kopfball, dazu Tempo und etwas Passspiel
+CB = { defensivgeist = 24, balleroberung = 20, koerperkontakt = 13, kopfball = 11, schnelligkeit = 10, sprungkraft = 6, flachpass = 8, aggressivitaet = 4, ballkontrolle = 4 }
+# Laufen (Tempo, Antritt, Ausdauer), Verteidigen, Flanke und Pass
+LB = { defensivgeist = 16, balleroberung = 13, schnelligkeit = 14, ausdauer = 14, antritt = 10, steilpass = 9, flachpass = 9, ballkontrolle = 6, dribbling = 5, koerperkontakt = 4 }
+# wie links
+RB = { defensivgeist = 16, balleroberung = 13, schnelligkeit = 14, ausdauer = 14, antritt = 10, steilpass = 9, flachpass = 9, ballkontrolle = 6, dribbling = 5, koerperkontakt = 4 }
+# Verteidigen und Balleroberung, gleich viel Passspiel und Ballsicherheit, dazu Ausdauer: auch ein Zerstörer muss passen
+DMF = { defensivgeist = 17, balleroberung = 15, flachpass = 16, ballkontrolle = 11, ausdauer = 11, steilpass = 8, koerperkontakt = 8, enge_ballfuehrung = 7, antritt = 4, aggressivitaet = 3 }
+# Pass und Ballsicherheit, dazu Ausdauer und Arbeit gegen den Ball
+CMF = { flachpass = 17, ausdauer = 14, ballkontrolle = 13, defensivgeist = 10, steilpass = 8, enge_ballfuehrung = 8, balleroberung = 8, offensivgeist = 6, antritt = 6, koerperkontakt = 6, dribbling = 4 }
+# Tempo, Ausdauer, Dribbling und Flanke
+LMF = { schnelligkeit = 14, ausdauer = 14, dribbling = 12, antritt = 11, ballkontrolle = 10, steilpass = 10, flachpass = 9, offensivgeist = 8, defensivgeist = 7, enge_ballfuehrung = 5 }
+# wie links
+RMF = { schnelligkeit = 14, ausdauer = 14, dribbling = 12, antritt = 11, ballkontrolle = 10, steilpass = 10, flachpass = 9, offensivgeist = 8, defensivgeist = 7, enge_ballfuehrung = 5 }
+# Ballkontrolle, Pass, Offensivgeist, enge Räume, dazu Antritt und Abschluss
+AMF = { ballkontrolle = 14, flachpass = 14, offensivgeist = 13, dribbling = 11, enge_ballfuehrung = 11, abschluss = 9, antritt = 9, ausdauer = 7, schnelligkeit = 5, steilpass = 4, balance = 3 }
+# Tempo, Antritt und Dribbling, dann Abschluss
+LWF = { schnelligkeit = 16, antritt = 16, dribbling = 16, offensivgeist = 12, ballkontrolle = 11, abschluss = 10, enge_ballfuehrung = 8, flachpass = 6, ausdauer = 5 }
+# wie links
+RWF = { schnelligkeit = 16, antritt = 16, dribbling = 16, offensivgeist = 12, ballkontrolle = 11, abschluss = 10, enge_ballfuehrung = 8, flachpass = 6, ausdauer = 5 }
+# Offensivgeist, Abschluss, Technik und Antritt
+SS = { offensivgeist = 17, abschluss = 16, ballkontrolle = 13, dribbling = 11, antritt = 10, flachpass = 9, enge_ballfuehrung = 8, schnelligkeit = 8, ausdauer = 4, koerperkontakt = 4 }
+# Abschluss und Offensivgeist, dann Kopfball, Körper und Tempo
+CF = { abschluss = 23, offensivgeist = 20, ballkontrolle = 10, kopfball = 9, koerperkontakt = 9, schnelligkeit = 9, antritt = 9, schusskraft = 6, flachpass = 5 }
+
+# Ausgleich je Position auf den Rohwert: [bei 55, bei 80], dazwischen linear, außerhalb gleich. Die Einzelwerte in FL27 sind
+# nicht auf jeder Position gleich hoch (Torhüter haben hohe Torwartwerte): so steht keine Position im Schnitt über den anderen.
+# Gemessen am 26.12.2026 an 130.119 Spielern. Der Abgleich der Typen steht bei den Typen.
+[ausgleich]
+GK = [0.16, -5.31]
+CB = [-0.98, -2.05]
+LB = [-0.12, 1.0]
+RB = [0.08, 0.98]
+DMF = [0.35, 0.31]
+CMF = [0.4, -0.0]
+LMF = [-0.49, -0.84]
+RMF = [-0.49, -1.0]
+AMF = [-0.27, -0.92]
+LWF = [-1.76, -1.99]
+RWF = [-1.74, -2.12]
+SS = [-1.25, -0.86]
+CF = [-1.34, -1.4]
+
+# CalcioM-Spielertypen (Fabian 26.12.), von hinten nach vorn: Der beste erlaubte Typ zählt im Gesamtwert, der Spielstil von
+# FL27 nicht mehr. `id`: fester Name (Texte ui.typ.<id>), nicht umbenennen. `symbol`: Zeichen der Rolle (rollen_icon).
+# `auf`: Position = Abgleich in Rohpunkten [bei Rohwert 55, bei 80], dazwischen linear: ohne ihn wäre auf jeder Position fast
+# jeder derselbe Typ, weil manche Einzelwerte dort allgemein höher sind. `fuss`: "gegen" nur auf der Seite gegenüber dem
+# starken Fuß, "gleich" nur auf dessen Seite. Ohne `gewichte`: neutraler Typ mit den Gewichten der Position, für Spieler ohne
+# klares Profil. Entscheidungen, Übersicht und Antizipation gibt es in FL27 nicht: Offensiv- und Defensivgeist stehen dafür.
+
+[[typ]]
+id = "sweeper_keeper"
+symbol = 16
+auf = { GK = [1.59, 3.06] }
+gewichte = { torwartgefuehl = 26, reflexe = 18, klaeren = 16, schnelligkeit = 10, antritt = 10, flachpass = 10, reichweite = 6, ballkontrolle = 4 }
+
+[[typ]]
+id = "ball_playing_goalkeeper"
+symbol = 22
+auf = { GK = [2.17, 3.05] }
+gewichte = { torwartgefuehl = 24, reflexe = 20, flachpass = 18, reichweite = 12, steilpass = 12, ballkontrolle = 8, schusskraft = 6 }
+
+[[typ]]
+id = "classic_goalkeeper"
+symbol = 17
+auf = { GK = [-0.52, -0.45] }
+gewichte = { reflexe = 27, torwartgefuehl = 26, reichweite = 20, fangen = 18, sprungkraft = 6, koerperkontakt = 3 }
+
+[[typ]]
+id = "ball_playing_defender"
+symbol = 15
+auf = { CB = [0.92, 1.95] }
+gewichte = { flachpass = 22, defensivgeist = 18, steilpass = 17, ballkontrolle = 14, balleroberung = 13, enge_ballfuehrung = 6, koerperkontakt = 5, kopfball = 5 }
+
+[[typ]]
+id = "stopper"
+symbol = 9
+auf = { CB = [-0.85, -0.46] }
+gewichte = { aggressivitaet = 26, balleroberung = 24, koerperkontakt = 24, kopfball = 10, sprungkraft = 8, antritt = 8 }
+
+[[typ]]
+id = "cover_defender"
+symbol = 23
+auf = { CB = [0.21, 0.76] }
+gewichte = { defensivgeist = 29, schnelligkeit = 21, balleroberung = 20, antritt = 14, ausdauer = 8, ballkontrolle = 4, balance = 4 }
+
+[[typ]]
+id = "classic_centre_back"
+symbol = 24
+auf = { CB = [0.35, 0.35] }
+
+[[typ]]
+id = "inverted_fullback"
+symbol = 25
+auf = { LB = [0.78, 1.07], RB = [0.78, 1.07] }
+gewichte = { flachpass = 24, ballkontrolle = 19, enge_ballfuehrung = 16, defensivgeist = 16, steilpass = 10, balleroberung = 8, ausdauer = 7 }
+
+[[typ]]
+id = "attacking_wingback"
+symbol = 11
+auf = { LB = [-0.04, 0.17], RB = [-0.04, 0.17] }
+gewichte = { ausdauer = 18, schnelligkeit = 17, dribbling = 17, offensivgeist = 17, antritt = 13, steilpass = 12, effet = 6 }
+
+[[typ]]
+id = "overlapping_fullback"
+symbol = 21
+auf = { LB = [-1.24, -0.41], RB = [-1.24, -0.41] }
+gewichte = { steilpass = 28, ausdauer = 24, schnelligkeit = 20, effet = 14, antritt = 14 }
+
+[[typ]]
+id = "classic_fullback"
+symbol = 12
+auf = { LB = [0.25, 0.3], RB = [0.25, 0.3] }
+
+[[typ]]
+id = "holding_midfielder"
+symbol = 8
+auf = { DMF = [0.37, 0.32], CMF = [1.41, 1.15] }
+gewichte = { defensivgeist = 30, balleroberung = 18, flachpass = 18, koerperkontakt = 16, ballkontrolle = 10, kopfball = 8 }
+
+[[typ]]
+id = "ball_winning_midfielder"
+symbol = 26
+auf = { DMF = [-0.31, -0.2], CMF = [0.74, 0.32] }
+gewichte = { balleroberung = 24, ausdauer = 20, defensivgeist = 16, koerperkontakt = 12, aggressivitaet = 10, flachpass = 8, antritt = 6, ballkontrolle = 4 }
+
+[[typ]]
+id = "regista"
+symbol = 20
+auf = { DMF = [0.19, 0.41], CMF = [-0.3, 0.04] }
+gewichte = { flachpass = 24, steilpass = 24, ballkontrolle = 16, enge_ballfuehrung = 12, defensivgeist = 9, effet = 8, ausdauer = 7 }
+
+[[typ]]
+id = "box_to_box"
+symbol = 7
+auf = { DMF = [0.09, 0.07], CMF = [0.54, 0.23], LMF = [1.68, 1.6], RMF = [1.68, 1.6] }
+gewichte = { ausdauer = 30, offensivgeist = 15, defensivgeist = 14, koerperkontakt = 12, balleroberung = 12, schnelligkeit = 9, antritt = 8 }
+
+[[typ]]
+id = "balanced_midfielder"
+symbol = 27
+auf = { DMF = [0.2, 0.32], CMF = [0.35, 0.37] }
+
+[[typ]]
+id = "mezzala"
+symbol = 6
+auf = { CMF = [0.33, 0.58], AMF = [0.55, 0.4] }
+gewichte = { offensivgeist = 22, dribbling = 20, ausdauer = 20, abschluss = 16, antritt = 12, flachpass = 10 }
+
+[[typ]]
+id = "advanced_playmaker"
+symbol = 5
+auf = { CMF = [-0.21, 0.31], AMF = [-0.02, -0.41] }
+gewichte = { flachpass = 25, ballkontrolle = 17, steilpass = 15, enge_ballfuehrung = 12, offensivgeist = 12, dribbling = 10, effet = 9 }
+
+[[typ]]
+id = "free_roaming_playmaker"
+symbol = 14
+auf = { LMF = [0.18, 0.36], RMF = [0.18, 0.36], AMF = [-0.31, -0.48], LWF = [0.47, 1.14], RWF = [0.47, 1.14], SS = [0.4, -0.27] }
+gewichte = { flachpass = 26, ballkontrolle = 16, enge_ballfuehrung = 16, steilpass = 16, dribbling = 12, offensivgeist = 8, balance = 6 }
+
+[[typ]]
+id = "traditional_winger"
+symbol = 19
+auf = { LMF = [-1.12, -0.59], RMF = [-1.12, -0.59], LWF = [-0.35, 0.18], RWF = [-0.35, 0.18] }
+fuss = "gleich"
+gewichte = { steilpass = 23, schnelligkeit = 20, dribbling = 19, antritt = 14, ausdauer = 14, effet = 10 }
+
+[[typ]]
+id = "inverted_winger"
+symbol = 4
+auf = { LMF = [0.47, 0.09], RMF = [0.47, 0.09], LWF = [0.4, 0.3], RWF = [0.4, 0.3] }
+fuss = "gegen"
+gewichte = { abschluss = 22, dribbling = 20, antritt = 16, ballkontrolle = 14, enge_ballfuehrung = 14, effet = 14 }
+
+[[typ]]
+id = "inside_forward"
+symbol = 18
+auf = { LMF = [1.27, 0.47], RMF = [1.27, 0.47], LWF = [1.1, 0.85], RWF = [1.1, 0.85] }
+gewichte = { offensivgeist = 22, abschluss = 22, schnelligkeit = 16, antritt = 14, dribbling = 12, schusskraft = 8, koerperkontakt = 6 }
+
+[[typ]]
+id = "shadow_striker"
+symbol = 2
+auf = { AMF = [0.69, 0.48], SS = [-0.27, 0.03] }
+gewichte = { offensivgeist = 26, abschluss = 20, antritt = 18, dribbling = 10, ballkontrolle = 10, ausdauer = 8, schnelligkeit = 8 }
+
+[[typ]]
+id = "false_nine"
+symbol = 29
+auf = { SS = [0.51, -0.41], CF = [0.86, 1.86] }
+gewichte = { flachpass = 26, ballkontrolle = 18, enge_ballfuehrung = 14, dribbling = 12, offensivgeist = 12, steilpass = 10, abschluss = 8 }
+
+[[typ]]
+id = "pressing_forward"
+symbol = 30
+auf = { CF = [0.69, 2.69] }
+gewichte = { ausdauer = 26, antritt = 16, aggressivitaet = 14, offensivgeist = 14, schnelligkeit = 10, balleroberung = 8, koerperkontakt = 8, defensivgeist = 4 }
+
+[[typ]]
+id = "advanced_forward"
+symbol = 1
+auf = { SS = [-0.54, 0.25], CF = [-0.87, -0.02] }
+gewichte = { schnelligkeit = 24, offensivgeist = 22, abschluss = 22, antritt = 21, ausdauer = 6, ballkontrolle = 5 }
+
+[[typ]]
+id = "complete_forward"
+symbol = 28
+auf = { CF = [0.89, 0.83] }
+gewichte = { abschluss = 20, flachpass = 20, ballkontrolle = 18, koerperkontakt = 18, kopfball = 14, schusskraft = 10 }
+
+[[typ]]
+id = "target_man"
+symbol = 13
+auf = { CF = [0.67, 0.37] }
+gewichte = { koerperkontakt = 27, kopfball = 25, sprungkraft = 14, abschluss = 13, ballkontrolle = 11, flachpass = 10 }
+
+[[typ]]
+id = "poacher"
+symbol = 3
+auf = { CF = [0.33, -0.04] }
+gewichte = { abschluss = 40, offensivgeist = 36, balance = 8, schusskraft = 8, kopfball = 8 }

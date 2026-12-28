@@ -44,6 +44,8 @@ impl Cup {
     /// Stage of a league's title round as if it began with the last 16: 20/30 last 16, 21/31 quarter-finals, 22/32 semi-finals;
     /// 25 the round before, with more than 16 clubs (turniere.rs).
     pub fn endrunden_stufe(&self, st: u8) -> u8 { if self.teams.len() <= 16 || !(20..33).contains(&st) { st } else if st % 10 == 0 { 25 } else { st - 1 } }
+    /// The Champions League and its like, in Europe and on the other continents.
+    pub fn international(&self) -> bool { (1..=3).contains(&self.kind) || self.kind == 0 && KONTINENTAL.iter().any(|k| k.1 == self.key || k.0 == self.name) }
     /// A supercup (two or four clubs), kept as a national cup but none for bonuses and goals.
     pub fn ist_supercup(&self) -> bool { self.kind == 0 && self.teams.len() <= 4 }
     /// The club won the cup or played in its quarter-finals or later (a small early round or a supercup does not count).
@@ -256,6 +258,81 @@ impl World {
             }
         }
     }
+    /// First day of the round after `stage` of a UEFA competition, in the league phase of the next matchday after `day`;
+    /// None: other cups, the qualifying and the final.
+    fn europa_naechste(&self, kind: u8, stage: u8, day: u32) -> Option<u32> {
+        let t = (1..=3).contains(&kind).then(|| kind as usize - 1)?;
+        match stage {
+            0..=9 => {
+                let tage = self.echter_plan.as_ref().filter(|p| p.saison == self.season).map_or(&L_DAYS[t][..], |p| &p.europa[t][..]);
+                tage.iter().copied().take(if t == 2 { 6 } else { 8 }).skip(stage as usize + 1).chain([KO_DAYS[t][0].0]).find(|&d| d > day)
+            }
+            30..=32 => Some(KO_DAYS[t][stage as usize - 29].0),
+            33 => Some(FINAL[t]),
+            _ => None,
+        }
+    }
+    /// A day of rest between any two matches of a club (Discord 25.12.: Carabao Cup, Premier League and FA Cup on three days
+    /// in a row): draws, real fixture lists and a live start each know only a part of the calendar, so once all days are set
+    /// every match still to come from day `ab` on that is on the day of, before or after another one of either club moves to
+    /// the nearest day with rest on both sides: league matches first, then national cups, then Europe. A league's last
+    /// day, finals, title rounds and deciders stay. `alt`: the matches each cup had before a draw; the ones drawn since may
+    /// move even from tomorrow (a tie drawn after today's match). Returns the matches moved.
+    pub fn ruhetage_schaffen(&mut self, ab: u32, alt: Option<&[usize]>) -> usize {
+        let mut belegt: HashMap<(usize, u32), u32> = HashMap::new();
+        for f in self.leagues.iter().flat_map(|l| l.fixtures.iter()).chain(self.cups.iter().flat_map(|c| c.fx.iter().map(|x| &x.f))) { for t in [f.h, f.a] { *belegt.entry((t, f.day)).or_default() += 1; } }
+        let eng = |b: &HashMap<(usize, u32), u32>, f: &Fixture, d: u32| [f.h, f.a].iter().any(|&t| (d.saturating_sub(1)..=d + 1).any(|e| b.get(&(t, e)).is_some_and(|&n| n > 0)));
+        // (order, cup?, league or cup, match, first and last day it may move to)
+        let mut offen: Vec<(u8, bool, usize, usize, u32, u32)> = vec![];
+        for (l, lg) in self.leagues.iter().enumerate() {
+            // Apertura and Clausura: a match stays inside its own half, before the last day and so before the play-offs
+            let haelften = if lg.turniere.is_empty() { vec![(0, u32::MAX)] } else { lg.turniere.iter().map(|t| (t.von, t.bis)).collect() };
+            for (a, b) in haelften {
+                let drin = |f: &&Fixture| (a..=b).contains(&f.day);
+                let letzter = lg.fixtures.iter().filter(drin).map(|f| f.day).max().unwrap_or(0);
+                for (i, f) in lg.fixtures.iter().enumerate().filter(|x| drin(&x.1)) { if f.hg < 0 && f.day >= ab && f.day < letzter { offen.push((0, false, l, i, ab.max(f.day.saturating_sub(3)).max(a), letzter.saturating_sub(2))); } }
+            }
+        }
+        for (ci, c) in self.cups.iter().enumerate().filter(|x| x.1.kind < 4) {
+            for (i, x) in c.fx.iter().enumerate() {
+                if x.f.hg >= 0 || x.f.day < ab && alt.is_none_or(|v| i < v.get(ci).copied().unwrap_or(0)) || x.stage == 34 { continue; }
+                let (mut von, mut bis) = (ab.max(x.f.day.saturating_sub(6)), x.f.day + 14);
+                if let Some(&d) = c.days.iter().find(|&&d| d > x.f.day + 7) { bis = bis.min(d - 1); } // before the next round
+                // Europe has its days here, not in Cup::days: put off again and again, a semi-final came to the day before the final
+                if let Some(d) = self.europa_naechste(c.kind, x.stage, x.f.day) { bis = bis.min(d - 2); von = ab.max(x.f.day.min(bis).saturating_sub(6)); }
+                // the first leg stays before the second
+                if let Some(y) = c.fx.iter().find(|y| x.leg > 0 && y.leg > 0 && y.leg != x.leg && y.stage == x.stage && y.f.h == x.f.a && y.f.a == x.f.h) { if x.leg == 1 { bis = bis.min(y.f.day.saturating_sub(2)) } else { von = von.max(y.f.day + 2) } }
+                offen.push((1 + (c.kind > 0) as u8, true, ci, i, von, bis));
+            }
+        }
+        let tag = |w: &World, o: &(u8, bool, usize, usize, u32, u32)| if o.1 { w.cups[o.2].fx[o.3].f } else { w.leagues[o.2].fixtures[o.3] };
+        offen.sort_by_key(|o| (o.0, tag(self, o).day));
+        let pausen = self.pausen();
+        let mut n = 0;
+        for o in offen {
+            let f = tag(self, &o);
+            for t in [f.h, f.a] { *belegt.get_mut(&(t, f.day)).unwrap() -= 1; }
+            let mut d = f.day;
+            if eng(&belegt, &f, d) || o.0 == 2 && d > o.5 {
+                let wt = crate::date::weekday;
+                let wochenende = |d: u32| wt(d) >= 4 || wt(d) == 0;
+                // the same weekend or a Tuesday or Wednesday (Thursday for the Europa and Conference League), else any day
+                let ueblich = |x: u32| if o.1 && self.cups[o.2].kind >= 2 { wt(x) == 3 } else { [1, 2].contains(&wt(x)) || wochenende(f.day) && wochenende(x) && x.abs_diff(f.day) <= 2 };
+                let mut tage: Vec<u32> = (o.4..=o.5).filter(|&x| !pausen.iter().any(|(a, b)| x >= *a && x <= *b) && !eng(&belegt, &f, x)).collect();
+                tage.sort_by_key(|&x| (!ueblich(x), x.abs_diff(f.day)));
+                if let Some(&x) = tage.first() { d = x; }
+            }
+            for t in [f.h, f.a] { *belegt.entry((t, d)).or_default() += 1; }
+            if d == f.day { continue; }
+            n += 1;
+            if o.1 { self.cups[o.2].fx[o.3].f.day = d; self.cups[o.2].fx[o.3].f.zeit = self.anstoss_pokal(o.2, o.3); continue; }
+            // the league's usual kick-off on that day of the week
+            let zeit = self.leagues[o.2].fixtures.iter().find(|x| x.zeit > 0 && crate::date::weekday(x.day) == crate::date::weekday(d)).map_or(f.zeit, |x| x.zeit);
+            let f = &mut self.leagues[o.2].fixtures[o.3];
+            (f.day, f.zeit) = (d, zeit);
+        }
+        n
+    }
     pub fn add_fx(&mut self, ci: usize, busy: &mut HashSet<(usize, u32)>, h: usize, a: usize, target: u32, stage: u8, leg: u8, neutral: bool) {
         // the second leg always comes days after the first (the round is decided on the second leg's day)
         let target = if leg == 2 { self.cups[ci].fx.iter().filter(|x| x.leg == 1 && x.stage == stage && x.f.h == a && x.f.a == h).map(|x| x.f.day + 5).max().map_or(target, |d| target.max(d)) } else { target };
@@ -408,6 +485,7 @@ impl World {
         }
         // now that the cup days are known: the league rounds spread over their real days and times
         self.anstoss_alle();
+        self.ruhetage_schaffen(1, None);
     }
     /// The league phase of European competition `ci` with the clubs in `teams`: start money, the draw, the days.
     fn ligaphase_anlegen(&mut self, ci: usize, busy: &mut HashSet<(usize, u32)>) {
@@ -713,23 +791,30 @@ impl World {
             q.zugang.iter().take(4).position(|z| z.iter().any(|x| x.0 == club)).map(|r| (q.ci, Q_STUFE + r as u8))
         })
     }
-    /// uefa.py _fill: top up to 36 with the strongest clubs of the UEFA top leagues not yet qualified, at most FILL_CAP per country.
+    /// Tops up to 36: each place goes to the UEFA country with the fewest clubs in that competition (then the better one in
+    /// the ranking), to its strongest free club of the upper half of its top league; the lower half (promoted clubs, last
+    /// places) only when no country has another one. At most FILL_CAP per country.
     fn fill(&self, mut out: [Vec<usize>; 3], mut taken: HashSet<usize>) -> [Vec<usize>; 3] {
         // a club of another confederation never plays in a UEFA competition (a database or pack list may name one)
         for t in &mut out { t.retain(|&c| self.regel_land(self.clubs[c].league).map_or(true, |l| l.verband == "UEFA")); } // roh
-        let mut pool: Vec<usize> = self.uefa_ligen().iter().flat_map(|(l, _)| self.leagues[*l].teams.iter().copied()).filter(|&c| self.erste_von(c).is_none()).collect();
-        pool.sort_by(|a, b| self.clubs[*b].level.partial_cmp(&self.clubs[*a].level).unwrap());
+        let rang: Vec<String> = crate::preise::uefa_laender(self).into_iter().map(|x| x.0).collect();
+        // (country, its clubs strongest first), best country first
+        let mut laender: Vec<(&str, Vec<usize>)> = self.uefa_ligen().into_iter().map(|(l, _)| {
+            let mut v: Vec<usize> = self.leagues[l].teams.iter().copied().filter(|&c| self.erste_von(c).is_none()).collect();
+            v.sort_by(|a, b| self.clubs[*b].level.total_cmp(&self.clubs[*a].level));
+            (self.leagues[l].land.as_str(), v)
+        }).collect();
+        laender.sort_by_key(|x| rang.iter().position(|r| r == x.0).unwrap_or(usize::MAX));
         for t in 0..3 {
-            // the cap counts per competition (uefa.py _fill counts inside the list it fills)
-            let mut per: HashMap<usize, usize> = HashMap::new();
-            for c in &out[t] { *per.entry(self.clubs[*c].league).or_default() += 1; }
             out[t].truncate(36);
-            for &c in &pool {
-                if out[t].len() >= 36 { break; }
-                let lg = self.clubs[c].league;
-                if taken.contains(&c) || *per.get(&lg).unwrap_or(&0) >= FILL_CAP { continue; }
+            while out[t].len() < 36 {
+                let naechster = |oben: bool| laender.iter().filter_map(|(land, v)| {
+                    let n = out[t].iter().filter(|&&c| self.leagues[self.clubs[c].league].land == *land).count();
+                    let c = v.iter().take(if oben { v.len().div_ceil(2) } else { v.len() }).copied().find(|c| !taken.contains(c))?;
+                    (n < FILL_CAP).then_some((n, c))
+                }).min_by_key(|x| x.0).map(|x| x.1);
+                let Some(c) = naechster(true).or_else(|| naechster(false)) else { break };
                 taken.insert(c);
-                *per.entry(lg).or_default() += 1;
                 out[t].push(c);
             }
         }
@@ -920,6 +1005,12 @@ impl World {
     }
     /// Draws and schedules the next stage when the current one is complete.
     pub fn cup_progress(&mut self) {
+        let spiele = |w: &World| w.cups.iter().map(|c| c.fx.len()).collect::<Vec<usize>>();
+        let vorher = spiele(self);
+        self.runden_auslosen();
+        if !self.ohne_ruhetage && spiele(self) != vorher { self.ruhetage_schaffen(self.day + 2, Some(&vorher)); }
+    }
+    fn runden_auslosen(&mut self) {
         if !self.euro_quali.is_empty() { let mut b = self.busy_days(); self.quali_weiter(&mut b); }
         self.kontinental_weiter();
         let mut busy: Option<HashSet<(usize, u32)>> = None;
@@ -1033,7 +1124,7 @@ impl World {
             };
             let ns = self.cups[ci].stage;
             if ns == 34 {
-                self.add_fx(ci, busy, seeded[0], others[0], FINAL[t], 34, 0, true);
+                self.add_fx(ci, busy, seeded[0], others[0], FINAL[t].max(self.day + 3), 34, 0, true); // rest after a late semi-final
             } else {
                 let (d1, d2) = KO_DAYS[t][(ns - 30) as usize];
                 // two legs, the seeded club at home in the second leg
@@ -1475,6 +1566,57 @@ mod t {
         let cl = &w.cups.iter().find(|c| c.kind == 1).unwrap().teams;
         assert_eq!(cl.len(), 36);
         assert!(db[0].iter().take(20).all(|t| cl.contains(t)), "Champions-League-Einträge der Datenbank fehlen");
+    }
+    /// Discord 26.12. (plocluk, FL27 without the megapack): Coventry, Hull and Ipswich played the Conference League of the
+    /// first season. The places of the real clubs this world lacks go across the countries, not to one league's last clubs.
+    #[test]
+    fn auffuellen_streut_ueber_die_laender() {
+        let _g = crate::game::HOME_LOCK.lock().unwrap_or_else(|e| e.into_inner()); // other tests move the data folder
+        let echt = crate::fl27::spielordner().join("download/data_s2627.cpk");
+        if !crate::fl27::echte_welt(&echt) { return; }
+        let g = std::env::temp_dir().join(format!("calciom-cpk-europa-{}", std::process::id()));
+        std::fs::create_dir_all(g.join("download")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&echt, g.join("download/data_s2627.cpk")).unwrap();
+        let w = crate::pesdb::welt_aus_cpk(&g).and_then(|p| World::from_pesdb(&p.join("common/etc/pesdb"), 7));
+        let _ = std::fs::remove_dir_all(&g);
+        let w = w.expect("world from the CPK");
+        eprintln!("{} UEFA countries", w.uefa_ligen().len());
+        for k in 0..3 {
+            let paket = crate::preise::paket_teilnehmer(&w, k);
+            let c = w.cups.iter().find(|c| c.kind == k as u8 + 1).unwrap();
+            let mut je: std::collections::BTreeMap<&str, Vec<&str>> = Default::default();
+            for &t in &c.teams { je.entry(w.leagues[w.clubs[t].league].land.as_str()).or_default().push(&w.clubs[t].name); }
+            eprintln!("{}: real {:?}, db {}", c.name, paket.as_ref().map(|p| p.len()), w.db_euro.as_ref().unwrap()[k].len());
+            for (land, v) in &je { eprintln!("  {land} {}: {}", v.len(), v.join(", ")); }
+        }
+        for k in 0..3 {
+            let c = w.cups.iter().find(|c| c.kind == k as u8 + 1).unwrap();
+            assert_eq!(c.teams.len(), 36, "{}", c.name);
+            // the pack's list, else the database's own (no Conference League there: 58 places to fill, more than all upper halves have)
+            let liste = crate::preise::paket_teilnehmer(&w, k);
+            let mit_paket = liste.is_some();
+            let paket = liste.unwrap_or_else(|| w.db_euro.as_ref().unwrap()[k].clone());
+            assert!(paket.iter().all(|t| c.teams.contains(t)), "the real clubs stay");
+            for n in ["Coventry City", "Hull City", "Ipswich Town"] { assert!(!c.teams.iter().any(|&t| w.clubs[t].name == n), "{}: {n}", c.name); } // roh
+            let oben = |t: usize| { let v = &w.leagues[w.clubs[t].league].teams; v.iter().filter(|&&x| w.clubs[x].level > w.clubs[t].level).count() < v.len().div_ceil(2) };
+            let voll = |l: usize| c.teams.iter().filter(|&&t| w.clubs[t].league == l).count() >= FILL_CAP;
+            let frei: Vec<&str> = w.uefa_ligen().iter().filter(|x| !voll(x.0)).flat_map(|x| &w.leagues[x.0].teams).filter(|&&t| oben(t) && !w.cups.iter().any(|c| (1..=3).contains(&c.kind) && c.teams.contains(&t))).map(|&t| w.clubs[t].name.as_str()).collect();
+            for &t in c.teams.iter().filter(|t| !paket.contains(t)) {
+                // from the lower half only without the pack, and only when no country has a club of the upper half left
+                assert!(oben(t) || !mit_paket && frei.is_empty(), "{}: {} is in the lower half, free: {frei:?}", c.name, w.clubs[t].name);
+            }
+        }
+    }
+    /// Without any entry: every country gives its best clubs in turn, no list has a club twice, all are full.
+    #[test]
+    fn auffuellen_ohne_teilnehmer() {
+        let w = crate::world::testwelt(5);
+        let out = w.fill(Default::default(), HashSet::new());
+        let alle: HashSet<usize> = out.iter().flatten().copied().collect();
+        assert_eq!((out.each_ref().map(|t| t.len()), alle.len()), ([36; 3], 108));
+        let je: Vec<usize> = w.uefa_ligen().iter().map(|(l, _)| out[0].iter().filter(|&&c| w.clubs[c].league == *l).count()).collect();
+        assert!(je.iter().max().unwrap() - je.iter().min().unwrap() <= 1, "{je:?}");
     }
     /// A save from before daten/kontinental.toml: its continental cup has no plan and ends in the old format.
     #[test]

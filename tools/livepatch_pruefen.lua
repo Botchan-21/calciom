@@ -29,6 +29,28 @@ ctx.mis = 0x20000000
 o = ev.set_match_settings(ctx, {})
 assert(o.extra_time == 1 and o.penalties == 1 and geschrieben[0x20000015] == string.char(2, 1), "first leg written")
 
+-- a level second leg ended after 90 minutes: Sider hands over a pointer above 4 GB (sider.log), and LuaJIT on Windows
+-- reads a number with a base in 32 bits only
+local zahl = tonumber
+tonumber = function(x, basis) local n = zahl(x, basis) return basis and n and math.min(n, 0xFFFFFFFF) or n end
+ctx.mis = "userdata: 0x7ff5fd8f5970"
+o = ev.set_match_settings(ctx, {})
+assert(o.extra_time == 1 and o.penalties == 1, "second leg: extra time and penalties stay on")
+assert(geschrieben[0x7ff5fd8f5985] == string.char(2, 1), "first leg written above 4 GB")
+ev.after_set_conditions(ctx)
+assert(geschrieben[0x7ff5fd8f599c] == nil, "asked itself: nothing written after it")
+-- another module above us answered and cleared the first leg: CalcioM's rules go in afterwards
+geschrieben = { [0x7ff5fd8f5985] = "\0\0" }
+ev.after_set_conditions(ctx)
+assert(geschrieben[0x7ff5fd8f5985] == string.char(2, 1) and geschrieben[0x7ff5fd8f599c] == "\1" and geschrieben[0x7ff5fd8f599f] == "\1", "first leg, extra time, penalties")
+assert(geschrieben[0x7ff5fd8f59a1] == "\5" and geschrieben[0x7ff5fd8f59a2] == "\1", "substitutions")
+-- a match without CalcioM: the other module's choice stays
+files["spielregeln.txt"], geschrieben = nil, {}
+ev.after_set_conditions(ctx)
+ev.after_set_conditions(ctx)
+assert(geschrieben[0x7ff5fd8f5985] == "\0\0" and geschrieben[0x7ff5fd8f599c] == nil, "only our first leg is taken back")
+tonumber = zahl
+
 files["wettbewerb.txt"] = "2\r\n"
 files["wetter.txt"] = "wetter=rainy\r\ntageszeit=nacht\r\n"
 ctx.weather_conditions = { set_conditions = function(_, x) x.timeofday = 0 return x end }
@@ -78,6 +100,14 @@ log = function() end
 files["wetter.txt"] = NACHT
 runde(false)
 for _ = 1, 3 do assert(runde(false) == 1, "night without stadiums.lua") end
+
+-- a friendly after a competition match, FL27 still open: without the file the exhibition look is back everywhere
+ctx.common_lib = { tid_same_league = function() return nil end }
+ev.set_teams(ctx, 1, 2)
+assert(ctx.common_lib.tid_same_league(1, 2) == 2 and ctx.tournament_id == 2)
+files["wettbewerb.txt"] = nil
+ev.set_teams(ctx, 1, 2)
+assert(ctx.common_lib.tid_same_league(1, 2) == nil and ctx.tournament_id == 65535, "no file: exhibition")
 
 files["wetter.txt"] = nil
 ctx.weather_conditions = nil

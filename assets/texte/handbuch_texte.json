@@ -128,6 +128,6 @@
   "handbuch.controller.titel": "Controller",
   "handbuch.controller.kurz": "CalcioM ganz ohne Maus und Tastatur bedienen.",
   "handbuch.controller.ablauf": "Linker Stick oder Steuerkreuz bewegt den Rahmen, bei Reglern ändert links und rechts den Wert.\nA wählt. In der Aufstellung nimmst du mit A einen Spieler und tauschst mit A auf dem zweiten.\nB schließt Fenster und bricht ab, sonst geht es eine Seite zurück.\nY zeigt Details. Hat die Stelle keine, zeigt Y die nächste Info auf der Seite, noch einmal Y die übernächste.\nX öffnet das Menü wie ein Rechtsklick.\nLB und RB wechseln den Reiter, LT und RT die Ansicht darunter.\nDer rechte Stick scrollt, auf Karten zoomt er.\nDie Menü-Taste ist der große Knopf Weiter, die Ansicht-Taste springt ins linke Menü.",
-  "handbuch.controller.mehr": "Drückst du den linken Stick, bekommst du einen freien Zeiger. Mit gehaltenem A ziehst du damit, zum Beispiel Spieler auf dem Feld.\nBei Textfeldern erscheint eine Tastatur.\nLäuft ein Spiel in FL27 oder ist CalcioM im Hintergrund, ruht der Controller.",
+  "handbuch.controller.mehr": "Drückst du den linken Stick, bekommst du einen freien Zeiger. Mit gehaltenem A ziehst du damit, zum Beispiel Spieler auf dem Feld.\nBei Textfeldern erscheint eine Tastatur.\nIst CalcioM im Hintergrund, ruht der Controller.",
   "handbuch.controller.tipps": "Unter Einstellungen, Anzeige wählst du die Zeichen von Xbox oder PlayStation oder schaltest den Controller aus.\nReagiert er nicht, starte CalcioM über Steam und wähle dort die Vorlage Gamepad."
 }

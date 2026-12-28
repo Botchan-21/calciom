@@ -467,8 +467,9 @@ impl Career {
         if tm < 40.0 && ts > 65.0 { pers *= 1.2; gruende.push("ui.jugend.grund.ruhig"); }
         if tm > 65.0 && ts > 65.0 { pers *= 0.5; }
         let lernen = if mp.attrs.len() == 25 && sp.attrs.len() == 25 {
-            let w = crate::pesdb::wvec(crate::pesdb::pos_index(&sp.pos));
-            let haupt: Vec<usize> = (0..25).filter(|&i| w[i] > 0.0).collect();
+            let pos = crate::pesdb::pos_index(&sp.pos);
+            let w = crate::pesdb::wvec(pos);
+            let haupt: Vec<usize> = (0..25).filter(|&i| w[i] > 0.0 && !crate::pesdb::tw_fremd(i, pos)).collect();
             haupt.iter().filter(|&&i| mp.attrs[i] - sp.attrs[i] >= 8.0).count() as f32 / haupt.len().max(1) as f32
         } else { 0.5 };
         if lernen >= 0.5 { gruende.push("ui.jugend.grund.lernen"); }

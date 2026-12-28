@@ -176,14 +176,16 @@ impl Career {
         let abs = self.abs();
         if self.mensch.co_sperre.iter().any(|x| x.0 == "umschulung" && abs < x.1) { return; } // roh
         let sq: Vec<usize> = self.squad().into_iter().filter(|&p| self.world.players[p].youth == 0).collect();
-        let natuerlich = |pos: &str| sq.iter().filter(|&&p| self.world.players[p].pos == pos).count();
+        // a position he has fully learned counts like his own (Kai 27.12.: DMF for somebody who already plays there)
+        let kann = |p: usize, pos: &str| { let pl = &self.world.players[p]; pl.pos == pos || pl.pp.get(crate::pesdb::pos_index(pos) as usize) == Some(&2) };
+        let natuerlich = |pos: &str| sq.iter().filter(|&&p| kann(p, pos)).count();
         let mut best: Option<(f32, usize, &'static str)> = None;
         for pos in crate::pesdb::POS {
             if natuerlich(pos) >= 2 { continue; }
             let pi = crate::pesdb::pos_index(pos);
             for &p in &sq {
                 let pl = &self.world.players[p];
-                if pl.pos == pos || pl.ps.umschulung.is_some() || part_of(&pl.pos) != part_of(pos) || pl.attrs.len() != 25 || natuerlich(&pl.pos) <= 2 { continue; }
+                if kann(p, pos) || pl.ps.umschulung.is_some() || part_of(&pl.pos) != part_of(pos) || pl.attrs.len() != 25 || natuerlich(&pl.pos) <= 2 { continue; }
                 let dort = crate::pesdb::ovr(&pl.attrs, pi);
                 let verlust = pl.ovr - dort;
                 if verlust > 4.0 { continue; }
@@ -269,6 +271,28 @@ mod tests {
             assert!(!c.umschulung_antwort(&pos, bezug[0], "ja").is_empty()); // roh
             assert!(c.world.players[bezug[0]].ps.umschulung.is_some());
         }
+    }
+    /// Whatever the assistant suggests, the player has not learned it yet; a line full of learned positions is no gap.
+    #[test]
+    fn umschulung_nicht_fuer_gelerntes() {
+        let mut c = Career::new(crate::world::testwelt(7), 0, "Test");
+        for q in c.squad() {
+            let pl = &mut c.world.players[q];
+            if pl.pos == "DMF" { pl.pos = "CMF".into(); } // roh
+            (pl.attrs, pl.pp) = (vec![90.0; 25], vec![0; 13]); // equally good everywhere
+        }
+        let vorschlag = |c: &mut Career| { c.inbox.clear(); c.mensch.co_sperre.clear(); c.umschulung_vorschlag(); c.inbox.iter().find_map(|m| match &m.action { Action::Wahl { art, bezug, .. } => art.strip_prefix("umschulen:").map(|a| (a.to_string(), bezug[0])), _ => None }) };
+        let mut n = 0;
+        // each suggested position is learned at once: the same one never comes back for him
+        while let Some((pos, p)) = vorschlag(&mut c) {
+            let pi = crate::pesdb::pos_index(&pos) as usize;
+            assert_ne!(c.world.players[p].pp.get(pi), Some(&2), "{pos}");
+            c.world.players[p].pp.resize(13, 0);
+            c.world.players[p].pp[pi] = 2;
+            n += 1;
+            assert!(n < 60);
+        }
+        assert!(n > 0, "a thin line brings a suggestion");
     }
     #[test]
     fn stab_und_belastung() {

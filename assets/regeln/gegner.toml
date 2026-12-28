@@ -142,12 +142,42 @@ anpassung = 0.8
 [plan.tags.struktur]
 anpassung = 0.85
 
+# Spielweise des Gegners (Schalter gegner_mutig, gegnerplan.rs): seine Idee gehört zu einer von vier; je Spielweise die Spanne
+# [von, bis] der Regler (1–5) und der Mentalität (1–7), in der sein fertiger Plan bleibt. FL27s Abwehrreihe ist das Doppelte.
+[stil]
+block_auswaerts = 10.0      # so viel stärker sind wir: er stellt sich hinten rein (auswärts und auf neutralem Platz)
+block_heim = 16.0           # zu Hause erst ab hier
+block_ueberzeugt = 1.5      # Trainer, die pressen oder den Ball wollen, geben ihren Fußball erst beim so Vielfachen auf
+[stil.pressing]
+linie = [4, 5]
+pressing = [4, 5]
+mentalitaet = [5, 7]
+[stil.ballbesitz]
+linie = [3, 5]
+tempo = [1, 3]
+passweg = [1, 3]
+pressing = [3, 4]
+mentalitaet = [4, 7]
+[stil.umschalten]
+linie = [3, 4]
+tempo = [4, 5]
+pressing = [2, 4]
+mentalitaet = [4, 6]
+[stil.block]
+linie = [1, 2]
+kompakt = [4, 5]
+pressing = [1, 2]
+mentalitaet = [1, 3]
+
 # Reaktionen im Spiel (Plan B des Gegners): Faktoren auf seine Tore und unsere Tore für den Rest des Spiels.
 [plan_b]
 aufmachen = [1.05, 1.0]
 verwalten = [0.86, 0.92]
 rot = [0.92, 0.95]
 pause = [1.03, 1.0]
+pressen = [1.06, 1.03]      # die Pläne der Halbzeit (kidenkt.rs)
+dicht = [0.86, 0.90]
+umbau = [1.04, 1.0]
 pokal_frueher = 10          # im Pokal macht er so viele Minuten früher auf
 rot_nach = 3                # so viele Minuten nach einer Roten Karte stellt er um
 pause_von = 45              # FL27: in diesen Minuten wird die Pausen-Umstellung vorbereitet
@@ -161,10 +191,11 @@ wechsel_abstand = 6          # so viele Minuten mindestens zwischen zwei Wechsel
 wechsel_ab = 50              # vorher wechselt CalcioM für ihn nicht
 wechsel_hoechstens = 3       # so viele Wechsel macht CalcioM höchstens für ihn; dazu gilt immer FL27s Kontingent
 wechsel_kraft = 45           # Kondition in FL27: darunter ist einer ein Kandidat zum Rausgehen
-wechsel_passend = 8          # so viel Abzug auf der Position darf der Neue höchstens haben (world::pos_penalty)
+wechsel_stufe = 1            # so weit weg darf die Position für den Neuen höchstens sein (world::platz_stufe): 0 eigene oder gelernte, 1 verwandte
 formation_aufmachen = 0      # 0 4-3-3, 1 4-4-2, 2 4-2-3-1, 3 3-5-2, 4 5-3-2, -1 = Formation bleibt
 formation_schluss = 3        # Rückstand in der Schlussphase
 formation_verwalten = 4      # Führung über die Zeit bringen
+formation_umbau = 1          # neue Grundordnung zur Pause (kidenkt.rs)
 formation_hoechstens = 3     # so viele Umstellungen der Formation je Spiel, die zurück mitgezählt
 stark_ab = 4                 # ab so viel mehr Kaderstärke ist er klarer Favorit …
 stark_frueher = 8            # … und macht bei Rückstand so viele Minuten früher auf
@@ -174,3 +205,9 @@ schluss_ab = 82              # Rückstand in der Schlussphase: noch eine Stufe m
 kraft_unter = 55             # mittlere Kondition seiner Elf in FL27: darunter weniger Pressing
 anweisung_aufmachen = 13     # Einzelanweisung auf den freien zweiten Abwehrplatz (Nummern wie in taktik9.rs; 0 = keine)
 anweisung_verwalten = 12
+# nur mit der Spielweise (Schalter gegner_mutig):
+mutig_schluss_zwei = 65      # zwei Tore zurück: ab dieser Minute schon die letzte Stufe
+mutig_zwei_frueher = 10      # zwei Tore zurück: so viele Minuten früher macht er auf
+mutig_halten_ab = 70         # eine Führung verwaltet er erst ab hier, und nur mit genau einem Tor Vorsprung
+mutig_muede_ab = 70          # müde Beine zählen erst ab dieser Minute …
+mutig_kraft_unter = 40       # … und unter dieser mittleren Kondition; wer zurückliegt, presst trotzdem

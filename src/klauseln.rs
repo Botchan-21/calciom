@@ -36,7 +36,12 @@ pub struct Klauseln {
 /// The choice in a negotiation as step numbers (release, goal bonus, match bonus, raise, sell-on, buy-back).
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
 #[serde(default)]
-pub struct Wahl { pub ausstieg: u8, pub tor: u8, pub einsatz: u8, pub steigerung: u8, pub weiterverkauf: u8, pub rueckkauf: u8, pub titel: u8, pub raten: u8, pub bonus: u8, pub meilenstein: u8, pub klassenerhalt: u8 }
+pub struct Wahl { pub ausstieg: u8, pub tor: u8, pub einsatz: u8, pub steigerung: u8, pub weiterverkauf: u8, pub rueckkauf: u8, pub titel: u8, pub raten: u8, pub bonus: u8, pub meilenstein: u8, pub klassenerhalt: u8,
+    /// A purchase (wechseltermin.rs), all as abs days: he moves from this day on (0: with the window), and after it stays
+    /// at his club on loan until this day (0: he joins us).
+    pub ab: u32, pub leihe_bis: u32,
+    /// His market value at the signature, which the release clause is a multiple of (0: his value now).
+    pub wert: f64 }
 
 /// A payment still to come from a transfer in instalments (+ to us, − from us), due on an absolute day.
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -103,30 +108,32 @@ impl Career {
     pub fn klausel_kv(&self, n: &Neg) -> f64 {
         // instalments and add-ons on the fee (Fabian 24.11.): for a purchase they change what the seller gets; for a sale
         // (our demand against the buyer) the buyer saves what we give up
-        if n.verkauf { -self.klausel_kosten_kaeufer(n.pid, &n.kl, n.fee) - n.fee * zahlweise_anteil(&n.kl) } else if n.stage == 1 { self.klausel_wert_spieler(n.pid, &n.kl, n.wage, n.years) + self.wunsch_wert(n) } else { n.fee * zahlweise_anteil(&n.kl) + self.tauschwert(n) }
+        if n.verkauf { -self.klausel_kosten_kaeufer(n.pid, &n.kl, n.fee) - n.fee * zahlweise_anteil(&n.kl) } else if n.stage == 1 { self.klausel_wert_spieler(n.pid, &n.kl, n.wage, n.years) + self.wunsch_wert(n) + self.warte_wert(n) } else { n.fee * zahlweise_anteil(&n.kl) + self.tauschwert(n) + self.termin_wert(n) }
     }
     /// The signed contract takes the clauses (purchase or renewal; for a sale the buyer's club holds them for us).
     pub fn klauseln_unterschrift(&mut self, n: &Neg) {
-        let season = self.world.season;
-        let mw = self.world.players[n.pid].value;
-        let wage = n.wage;
+        if !n.verkauf { self.klauseln_antreten(n.pid, &n.kl, n.wage); return; }
+        let (season, mw) = (self.world.season, self.world.players[n.pid].value);
         let k = &mut self.world.players[n.pid].profil.klauseln;
-        if n.verkauf {
-            let pct = stufe("weiterverkauf.stufen", n.kl.weiterverkauf) as u8;
-            k.weiterverkauf = (pct > 0).then_some((self.own, pct));
-            let r = stufe("rueckkauf.stufen", n.kl.rueckkauf) * mw;
-            k.rueckkauf = (r > 0.0).then(|| (self.own, round_money(r), season + f("rueckkauf.saisons") as u32));
-            k.ausstieg = 0.0; k.praemie_tor = 0.0; k.praemie_einsatz = 0.0; k.praemie_titel = 0.0; k.steigerung = 0.0; k.praemie_meilenstein = 0.0; k.praemie_klassenerhalt = 0.0;
-        } else {
-            k.ausstieg = round_money(stufe("ausstieg.stufen", n.kl.ausstieg) * mw);
-            k.praemie_tor = round_money(stufe("praemie.tor_stufen", n.kl.tor) * wage);
-            k.praemie_einsatz = round_money(stufe("praemie.einsatz_stufen", n.kl.einsatz) * wage);
-            k.praemie_titel = round_money(stufe("praemie.titel_stufen", n.kl.titel) * wage);
-            k.steigerung = stufe("steigerung.stufen", n.kl.steigerung) as f32;
-            k.praemie_meilenstein = round_money(stufe("praemie.meilenstein_stufen", n.kl.meilenstein) * wage);
-            k.praemie_klassenerhalt = round_money(stufe("praemie.klassenerhalt_stufen", n.kl.klassenerhalt) * wage);
-            k.meilensteine_bezahlt.get_or_insert((season, vec![]));
-        }
+        let pct = stufe("weiterverkauf.stufen", n.kl.weiterverkauf) as u8;
+        k.weiterverkauf = (pct > 0).then_some((self.own, pct));
+        let r = stufe("rueckkauf.stufen", n.kl.rueckkauf) * mw;
+        k.rueckkauf = (r > 0.0).then(|| (self.own, round_money(r), season + f("rueckkauf.saisons") as u32));
+        k.ausstieg = 0.0; k.praemie_tor = 0.0; k.praemie_einsatz = 0.0; k.praemie_titel = 0.0; k.steigerung = 0.0; k.praemie_meilenstein = 0.0; k.praemie_klassenerhalt = 0.0;
+    }
+    /// His contract with us begins: the clauses `kl` at the wage `wage`.
+    pub fn klauseln_antreten(&mut self, p: usize, kl: &Wahl, wage: f64) {
+        let season = self.world.season;
+        let mw = if kl.wert > 0.0 { kl.wert } else { self.world.players[p].value };
+        let k = &mut self.world.players[p].profil.klauseln;
+        k.ausstieg = round_money(stufe("ausstieg.stufen", kl.ausstieg) * mw);
+        k.praemie_tor = round_money(stufe("praemie.tor_stufen", kl.tor) * wage);
+        k.praemie_einsatz = round_money(stufe("praemie.einsatz_stufen", kl.einsatz) * wage);
+        k.praemie_titel = round_money(stufe("praemie.titel_stufen", kl.titel) * wage);
+        k.steigerung = stufe("steigerung.stufen", kl.steigerung) as f32;
+        k.praemie_meilenstein = round_money(stufe("praemie.meilenstein_stufen", kl.meilenstein) * wage);
+        k.praemie_klassenerhalt = round_money(stufe("praemie.klassenerhalt_stufen", kl.klassenerhalt) * wage);
+        k.meilensteine_bezahlt.get_or_insert((season, vec![]));
     }
     /// After an own match: bonuses for goals and matches of own players with such clauses.
     pub fn praemien_nach_spiel(&mut self, res: &crate::world::MatchResult, freundschaft: bool) {
@@ -197,7 +204,7 @@ impl Career {
         if self.ohne_ki_klauseln { return; }
         for p in self.squad() {
             let (a, value, ovr, id) = { let pl = &self.world.players[p]; (pl.profil.klauseln.ausstieg, pl.value, pl.ovr, pl.id) };
-            if a <= 0.0 || a > value * f("ausstieg.zieh_bis") as f64 || self.world.players[p].leihe.is_some() { continue; }
+            if a <= 0.0 || a > value * f("ausstieg.zieh_bis") as f64 || self.world.players[p].leihe.is_some() || self.fester_wechsel(p).is_some() || self.ist_unverkaeuflich(p) { continue; }
             if crate::mensch::zufall(&[crate::id("ausstieg"), &id.to_string(), &woche]) >= f("ausstieg.chance_woche") { continue; }
             let eigen = self.club().level;
             let Some(k) = (0..self.world.clubs.len()).filter(|&k| k != self.own && self.world.erste_von(k).is_none() && self.world.clubs[k].level > eigen && self.world.clubs[k].balance >= a && (self.world.clubs[k].level - ovr).abs() <= 6.0)
@@ -240,7 +247,7 @@ impl Career {
             if crate::mensch::zufall(&[crate::id("ausstieg_ki"), &id.to_string(), &woche]) >= f("ki.chance_woche") { continue; }
             let von = team as usize;
             // a clause cannot be refused, so the buyer does not pull it when the seller would be left without cover
-            if self.ki_sperre(p, von) || self.abgabe_kader_verstoss(p, von).is_some() { continue; }
+            if self.world.players[p].leihe.is_some() || self.fester_wechsel(p).is_some() || self.ki_sperre(p, von) || self.abgabe_kader_verstoss(p, von).is_some() { continue; }
             let lv = self.world.clubs[von].level;
             let Some(k) = (0..self.world.clubs.len()).filter(|&k| k != self.own && k != von && self.world.erste_von(k).is_none() && self.world.clubs[k].level > lv && self.world.clubs[k].balance >= a && (self.world.clubs[k].level - ovr).abs() <= 6.0 && self.world.clubs[k].squad.len() < 32 && self.zugang_verstoss(p, k, a, false).is_none())
                 .max_by(|x, y| self.world.clubs[*x].level.partial_cmp(&self.world.clubs[*y].level).unwrap()) else { continue };

@@ -41,6 +41,7 @@ mod live;
 mod livespiel;
 mod pool;
 mod verletzungen;
+mod verletzungssuche;
 mod vereinsfuehrung;
 mod taktik9;
 mod spieltiefe;
@@ -66,6 +67,7 @@ mod kimarkt;
 mod kabinenlage;
 mod kaderliste;
 mod kaderplan;
+mod hinweise;
 mod kaderschutz;
 mod wetter;
 mod weltgeschehen;
@@ -89,6 +91,7 @@ mod tv;
 mod ingamebilder;
 mod herausragend;
 mod laufarbeit;
+mod laufbahn;
 mod eingewoehnung;
 mod rivalitaet;
 mod spielvorbereitung;
@@ -104,6 +107,7 @@ mod taktik;
 mod abwerbung;
 mod akademie;
 mod ki;
+mod kidenkt;
 mod storys;
 mod personal;
 mod vorgang;
@@ -122,6 +126,7 @@ mod merkliste;
 mod zustaendig;
 mod suchprofil;
 mod termine;
+mod wechseltermin;
 mod praemien;
 mod ffp;
 mod sondierung;
@@ -414,7 +419,7 @@ fn verein_info(ui: &mut Ui, r: Rect, w: &world::World, t: usize, zoom: &mut f32,
     // the real history (only when known)
     if let Some(rd) = crate::realdaten::verein(&cl.name) {
         let mut kopf = vec![];
-        if let Some(g) = rd.gruendung { kopf.push(crate::tf!("ui.real.gruendung", g, rd.ort)); }
+        if let Some(g) = rd.gruendung { kopf.push(crate::tf!("ui.real.gruendung", g, realdaten::ort(rd))); }
         if !rd.stadion.is_empty() { kopf.push(rd.stadion.clone()); }
         if rd.meister > 0 { kopf.push(crate::tf!("ui.real.meister", rd.meister)); }
         let mut z = vec![];
@@ -470,14 +475,14 @@ fn karriere_karte(ui: &mut Ui, r: Rect, i: &serde_json::Value, datei: &str) {
         let txt = format!("{} ({wo}) · {} · {} · {wann}", g("name"), g("wettbewerb"), g("datum")); // roh
         ui.text(&ui.fit(&txt, 12.0, r.w - 92.0), r.x + 80.0, y, 12.0, Theme::text());
     } else if let Some(z) = i["ziel"].as_str() { ui.text(&ui.fit(z, 12.0, r.w - 92.0), r.x + 80.0, r.y + 80.0, 12.0, Theme::text2()); }
-    // the last results, newest on the right, under the buttons
+    // the last results, newest on the right, between the buttons and the line of the next match
     let form: Vec<char> = s("form").chars().collect();
     for (k, c) in form.iter().enumerate() {
         let x = r.x + r.w - 20.0 - (form.len() - k) as f32 * 20.0;
         let f = match c { 'S' => Theme::gut(), 'U' => Theme::achtung(), _ => Theme::problem() };
-        rrect(x, r.y + 52.0, 18.0, 16.0, 8.0, f);
+        rrect(x, r.y + 47.0, 18.0, 16.0, 8.0, f);
         let b = t(match c { 'S' => "live.s", 'U' => "live.u", _ => "live.n" }); // roh
-        ui.text_center(b, x + 9.0, r.y + 64.0, 10.0, Theme::auf_akzent());
+        ui.text_center(b, x + 9.0, r.y + 59.0, 10.0, Theme::auf_akzent());
     }
 }
 
@@ -794,6 +799,8 @@ fn karriere_bauen(s: &StartState, mut w: World) -> Result<Career, String> {
     let mut c = Career::new(w, platz, s.coach.trim());
     // the answer to the direct start question holds for new careers too (still changeable in Settings)
     if std::fs::read_to_string(pages::direktstart_file()).is_ok_and(|t| t.trim() == crate::id("ja")) { c.direktstart = true; c.schnellstart = true; c.fl27_erlaubt = true; c.fl27_bestaetigt = true; }
+    // whoever chose another overall keeps it on the line-up page too
+    if wertung::gewaehlt().is_some_and(|x| x != wertung::Skala::CalcioM) { c.set_feature(ovrspielplan::FEATURE, false); }
     c.preset_start(s.preset, schalter::Eigenes::laden(&schalter::Eigenes::datei()).as_ref());
     c.trainer_uebernehmen(s.profil.clone());
     if s.fest != (0, 0) { (c.spielminuten, c.schwierigkeit, c.anpfiff_fest) = (s.fest.0, s.fest.1, true); }
@@ -1079,14 +1086,13 @@ impl App {
         // a live start's match reports coming in the background
         if let (Screen::Game, Some(c)) = (&self.screen, self.career.as_mut()) { livestart::nachladen_tick(c); }
         // a bug report on screen (bericht.rs) takes the clicks; the page below is still drawn
-        let (bericht, klick, rad) = (bericht::offen(), self.ui.clicked, self.ui.wheel);
-        if bericht { self.ui.clicked = false; self.ui.wheel = 0.0; }
+        let eingabe = bericht::offen().then(|| self.ui.eingabe_sperren());
         match self.screen {
             Screen::Splash(_) => self.splash(),
             Screen::Start => { self.start_screen(); self.ui.nachweise_zeichnen(); }
             Screen::Game => self.game_screen(),
         }
-        if bericht { self.ui.clicked = klick; self.ui.wheel = rad; bericht::fenster(&mut self.ui); }
+        if let Some(e) = eingabe { self.ui.eingabe_freigeben(e); bericht::fenster(&mut self.ui); }
         if let Some(c) = &self.career { bericht::statistik(c); }
         self.ui.fokus_zeichnen();
         self.ui.flush_sounds();
@@ -1262,10 +1268,12 @@ impl App {
         if self.start_lauf.is_some() { return self.start_laden(); }
         if let Some(rx) = &self.ladend {
             match rx.try_recv() {
-                Ok(Ok(c)) => {
+                Ok(Ok(mut c)) => {
                     // an older save gets its card for the list now (club, place, next match)
                     if game::save_info(&c.save_path()).is_none_or(|i| i.get(crate::id("id")).is_none()) { let _ = std::fs::write(c.save_path().with_extension(crate::id("info")), c.info_karte().to_string()); }
-                    self.ladend = None; self.last_inbox = c.inbox.len(); self.career = Some(c); self.screen = Screen::Game; self.v = View::new(); return; }
+                    self.ladend = None; self.last_inbox = c.inbox.len();
+                    c.werte_hinweis(wertung::gewaehlt(), &pages::werte_hinweis_file());
+                    self.career = Some(c); self.screen = Screen::Game; self.v = View::new(); return; }
                 Ok(Err(e)) => { self.ladend = None; self.start.error = crate::tf!("ui.main.spielstand_nicht_lesbar", e); }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => { self.ladend = None; }
                 Err(_) => { pages::arbeitet(&mut self.ui, crate::inhalt::t("ui.arbeitet.laden"), true); return; }
@@ -1428,6 +1436,8 @@ impl App {
                             let (paare, unklar) = world.zweite_erkennen();
                             s.paare = paare.iter().map(|(z, e)| format!("{} → {}", world.clubs[*z].name, world.clubs[*e].name)).collect();
                             s.unklar = unklar.iter().map(|(z, t)| format!("{}: {t}", world.clubs[*z].name)).collect();
+                            // the field names the folder in use, also when it came from a button
+                            s.db_path = w.display().to_string();
                             s.welt = Some(w);
                             self.template = Some(world);
                             s.error.clear();
@@ -1730,6 +1740,7 @@ impl App {
                     let bereit = start_extra(ui, s, w, Rect::new(rr.x + 20.0, rr.y + 60.0, rr.w - 40.0, rr.h - 60.0 - 84.0 - PRESET_H));
                     if ui.button_gold(Rect::new(rr.x + 20.0, rr.y + rr.h - 70.0, 300.0, 50.0), crate::inhalt::t("ui.main.karriere_starten")) && bereit { start_new = true; }
                     if ui.button(Rect::new(rr.x + 340.0, rr.y + rr.h - 70.0, 110.0, 50.0), crate::inhalt::t("karrieren.zurueck"), false) { s.step = 2; }
+                    if s.welt.is_none() { ui.paragraph(crate::inhalt::t("ui.main.die_probewelt_hat_keine_faehigkeiten"), rr.x + 470.0, rr.y + rr.h - 48.0, 15.0, rr.w - 490.0, Theme::achtung()); }
                 } else {
                 ui.title(crate::inhalt::t("ui.main.bereit_fuer_den_anstoss"), rr.x + 20.0, rr.y + 84.0, 34.0, Theme::text());
                 let welt = s.welt.as_ref().map(|p| fl27::welt_name(p)).unwrap_or_else(|| crate::inhalt::t("ui.main.eingebaute_probewelt_2").into());
@@ -1915,18 +1926,7 @@ impl App {
         let db = self.v.fl27_ende.is_none();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let t0 = std::time::Instant::now();
-            crate::live::SCHRITT.store(crate::live::SCHRITT_TAG, std::sync::atomic::Ordering::Relaxed);
-            c.undo_merken();
-            let r = c.weiter();
-            let ms = t0.elapsed().as_secs_f32() * 1000.0;
-            crate::live::SCHRITT.store(crate::live::SCHRITT_SICHERN, std::sync::atomic::Ordering::Relaxed);
-            if r.is_ok() && c.autosave_heute() { c.save_hintergrund(true); }
-            let mut db_r = None;
-            if r.is_ok() && db {
-                c.db_beobachten(std::time::Instant::now());
-                if c.db_unruhe.take().is_some() { db_r = Some(c.db_schreiben()); }
-            }
+            let (r, ms, db_r) = tagesschritt(&mut c, db);
             let _ = tx.send((c, r, ms, db_r));
         });
         self.tag_lauf = Some(TagLauf { rx, bild, decisions });
@@ -1943,7 +1943,7 @@ impl App {
         std::thread::spawn(move || {
             crate::live::SCHRITT.store(crate::live::SCHRITT_DATENBANK, std::sync::atomic::Ordering::Relaxed);
             c.db_unruhe = None;
-            let db_r = Some(c.db_schreiben());
+            let db_r = Some(ohne_absturz(|| c.db_schreiben()));
             let _ = tx.send((c, Ok(()), -1.0, db_r));
         });
         self.tag_lauf = Some(TagLauf { rx, bild, decisions });
@@ -2017,7 +2017,11 @@ impl App {
         ui.pad.fenster = verdeckt;
         let schultern = if verdeckt { ui.pad.sperren() } else { 0 };
         let (over, title, question) = stage_text(v);
+        let challenge_ende = c.szenario.as_ref().is_some_and(|s| s.lauf.ergebnis.is_some() && !s.lauf.gesehen);
+        // what lies behind a window gets no input: head line, page, bar and menu alike
+        let eingabe = (verdeckt || challenge_ende).then(|| ui.eingabe_sperren());
         Self::kopf(ui, v, c, title, if over.is_empty() { "" } else { question });
+        if let Some(e) = eingabe { ui.eingabe_freigeben(e); }
         // content
         if v.page != Page::Spieltag && v.mv.as_ref().map(|m| m.phase == 2).unwrap_or(false) { v.mv = None; }
         // a reward moment (meilensteine.rs) takes the whole screen and all clicks until it is closed
@@ -2036,12 +2040,10 @@ impl App {
             if vorschau || (v.ds_frage == 0 && !c.direktstart && !c.ds_nicht_erinnern && pages::direktstart_file().exists() && std::env::var("CALCIOM_PAGE").is_err() && !cfg!(test)) { v.ds_frage = 4; }
         }
         let feier_offen = !c.feiern.is_empty() || !c.auslosungen.is_empty();
-        let challenge_ende = c.szenario.as_ref().is_some_and(|s| s.lauf.ergebnis.is_some() && !s.lauf.gesehen);
         let modal_open = v.modal != Modal::None || feier_offen || v.ds_frage > 0 || challenge_ende;
         // an open right-click menu takes the clicks like a window (but without darkening the page)
         let kontext_offen = v.kontext.is_some() || v.verein_kontext.is_some();
-        let saved_click = ui.clicked;
-        if modal_open || kontext_offen { ui.clicked = false; }
+        let eingabe = (modal_open || kontext_offen).then(|| ui.eingabe_sperren());
         // a page that was slow last time gets one frame with "Loading …" first, so it never looks frozen (Fabian 26.11.)
         let seite = (v.page as u16, v.tab);
         if pages::seitenzeit(seite) > pages::LANGSAM_S && v.vorab != Some(seite) {
@@ -2053,8 +2055,9 @@ impl App {
             draw_page(ui, v, c);
             pages::seitenzeit_merken(seite, (get_time() - t0) as f32);
         }
+        if let Some(e) = eingabe { ui.eingabe_freigeben(e); }
         // a right click on a player row opens his menu (the nearest photo in the row)
-        if is_mouse_button_pressed(MouseButton::Right) && v.modal == Modal::None {
+        if is_mouse_button_pressed(MouseButton::Right) && v.modal == Modal::None && !modal_open {
             if let Some(id) = ui.foto_unter_maus() { if let Some(p) = c.world.players.iter().position(|x| x.id == id) { v.kontext = Some((p, ui.mouse)); } }
             // else a club row (its crest): the club's menu
             else if let Some(id) = ui.wappen_unter_maus() { if let Some(k) = c.world.clubs.iter().position(|x| x.id == id) { v.verein_kontext = Some((k, ui.mouse)); } }
@@ -2065,24 +2068,21 @@ impl App {
         ui.rahmen.borrow_mut().clear();
         let t = (get_time() as f32 - v.changed_at) / 0.3;
         if t < 1.0 { draw_rectangle(pages::leiste_breite(), pages::KOPF_H, breite() - pages::leiste_breite(), hoehe() - pages::KOPF_H, alpha(Theme::grund(), 1.0 - crate::ui::sanft(t))); }
-        ui.clicked = saved_click && !modal_open && !kontext_offen;
+        let eingabe = (modal_open || kontext_offen).then(|| ui.eingabe_sperren());
         let weiter = Self::top_bar(ui, v, c);
         Self::sidebar(ui, v, c);
+        if let Some(e) = eingabe { ui.eingabe_freigeben(e); }
         ui.rahmen.borrow_mut().clear();
         // the selection frame moves only among what is on top: a window, or the page
         if modal_open || kontext_offen { ui.fokus_oben(); ui.pad.freigeben(schultern); }
-        if v.modal == Modal::None && kontext_offen { ui.clicked = saved_click; pages::kontext_menue(ui, v, c); pages::verein_kontext_menue(ui, v, c); }
+        if v.modal == Modal::None && kontext_offen { pages::kontext_menue(ui, v, c); pages::verein_kontext_menue(ui, v, c); }
         if v.ds_frage > 0 {
-            ui.clicked = saved_click;
             pages::direktstart_frage(ui, v, c);
         } else if challenge_ende {
-            ui.clicked = saved_click;
             challenge_ende_zeichnen(ui, v, c);
         } else if feier_offen {
-            ui.clicked = saved_click;
             if c.feiern.is_empty() { pages::auslosung_overlay(ui, v, c); } else { pages::feier_overlay(ui, v, c); }
         } else if modal_open {
-            ui.clicked = saved_click;
             draw_rectangle(0.0, 0.0, breite(), hoehe(), Color::new(0.0, 0.0, 0.0, 0.6));
             match v.modal {
                 Modal::Player(p) => { v.sel_player = Some(p); v.modal = Modal::None; v.go(Page::Spielerprofil); }
@@ -2131,17 +2131,17 @@ impl App {
             for (k, z) in zeilen.iter().enumerate() { ui.text(z, x + 10.0, y + 19.0 + 19.0 * k as f32, 15.0, Theme::text()); }
         }
         if ui.details_offen() { pages::rechnung_zeichnen(ui); }
-        let key_weiter = !v.market_focus && v.auswahl.is_none() && v.modal == Modal::None && (is_key_pressed(KeyCode::Space));
+        let key_weiter = !v.market_focus && v.auswahl.is_none() && v.modal == Modal::None && !verdeckt && !challenge_ende && (is_key_pressed(KeyCode::Space));
         // B on the controller, when nothing on the page took it: the page before
         if !verdeckt && !challenge_ende && controller::taste_nehmen(KeyCode::Escape) { v.blaettern(false); }
         // the mouse's side buttons: the arrows in the head line, with the same locks
         if !verdeckt && !challenge_ende { if let Some(vor) = ui.seitentaste(v.auswahl.is_some()) { v.blaettern(vor); } }
         // F10: Settings from anywhere (a key that can be put on a controller button, e.g. on the Steam Deck)
-        if v.modal == Modal::None && !v.market_focus && is_key_pressed(KeyCode::F10) { v.go(Page::Optionen); }
+        if v.modal == Modal::None && !verdeckt && !challenge_ende && !v.market_focus && is_key_pressed(KeyCode::F10) { v.go(Page::Optionen); }
         // Ctrl+Z: the last day step or own match undone, exactly as it was
-        if v.modal == Modal::None && is_key_pressed(KeyCode::Z) && (is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl)) {
+        if v.modal == Modal::None && !verdeckt && !challenge_ende && is_key_pressed(KeyCode::Z) && (is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl)) {
             if let Some(c) = self.career.as_mut() {
-                if c.rueckgaengig() { self.v.mv = None; self.last_inbox = c.inbox.len(); self.v.toast(crate::inhalt::t("undo.ok"), true); } else { self.v.toast(crate::inhalt::t("undo.nichts"), false); }
+                if self.v.rueckgaengig(c) { self.last_inbox = c.inbox.len(); self.v.toast(crate::inhalt::t("undo.ok"), true); } else { self.v.toast(crate::inhalt::t("undo.nichts"), false); }
             }
         }
         // a slow day step shows "Simulating …" first and runs in the next frame (Fabian 26.11.)
@@ -2170,7 +2170,7 @@ impl App {
     }
     fn datum_text(c: &Career) -> (String, String) {
         (date::long(c.world.season, c.world.day), match c.next_match() {
-            Some(f) => crate::tf!("ui.main.gegen", if f.h == c.own { crate::inhalt::t("zentrale.k.heim") } else { crate::inhalt::t("zentrale.k.auswaerts") }, c.world.clubs[if f.h == c.own { f.a } else { f.h }].short, if f.day == c.world.day { crate::inhalt::t("ui.wort.heute").to_string() } else { crate::tf!("zentrale.in_tagen.viele", f.day - c.world.day) }),
+            Some(f) => crate::tf!("ui.main.gegen", if f.h == c.own { crate::inhalt::t("zentrale.k.heim") } else { crate::inhalt::t("zentrale.k.auswaerts") }, c.world.clubs[if f.h == c.own { f.a } else { f.h }].short, if f.day == c.world.day { crate::inhalt::t("ui.wort.heute").to_string() } else { crate::tf!("zentrale.in_tagen.viele", f.day.saturating_sub(c.world.day)) }),
             None => crate::inhalt::t("ui.main.saisonende").into(),
         })
     }
@@ -2349,7 +2349,8 @@ impl App {
         // the pages of the open tab
         let mut x = x0() + 4.0;
         let um = pages::umschalter(v.page, c);
-        if let Some(i) = ui.pad.naechster_reiter(controller::LT, controller::RT, um.iter().position(|x| x.0 == v.page).unwrap_or(0), um.len()) { ziel = Some((Some(um[i].0), 0)); }
+        // the club page walks its own eight tabs first and leaves over their ends (welt.rs)
+        if v.page != Page::Vereine { if let Some(i) = ui.pad.naechster_reiter(controller::LT, controller::RT, um.iter().position(|x| x.0 == v.page).unwrap_or(0), um.len()) { ziel = Some((Some(um[i].0), 0)); } }
         for (p, l) in um {
             let (z, sel) = (zaehler(p, c), p == v.page);
             let b = ui.measure_semi(l, 16.0) + 24.0 + if z > 0 { 24.0 } else { 0.0 };
@@ -2393,6 +2394,11 @@ impl App {
             rrect(m.x, m.y, m.w, m.h, 11.0, Theme::text());
             ui.text_center(&s, m.x + m.w / 2.0, m.y + 16.0, 13.0, Theme::grund());
             if g == 0 && ui.hit(m) { v.go(Page::Posteingang); }
+            // the number at the squad: who it counts, and the page where they stand (Kai 27.12.)
+            if g == 1 {
+                if ui.hover(m) { *ui.tooltip.borrow_mut() = Some(crate::tf!("ui.pages.spieler_sind_unzufrieden", z)); }
+                if ui.hit(m) { v.go(Page::Kabine); }
+            }
         }
         let key = [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4, KeyCode::Key5, KeyCode::Key6, KeyCode::Key7, KeyCode::Key8, KeyCode::Key9, KeyCode::Key0][g];
         let taste = is_key_pressed(key) && v.modal == Modal::None && !v.market_focus && v.page != Page::Posteingang && v.page != Page::Presse && v.page != Page::Spieltag && v.page != Page::Kabine;
@@ -2474,6 +2480,7 @@ impl App {
     /// `--controller-rundgang <report.json>`: every page with its tabs, the windows and the start steps, one after the
     /// other: which clickable places the cross does not reach, and which lie wholly under another one.
     fn rundgang_schritt(&mut self) -> bool {
+        if self.career.is_none() { return false; } // away in the background for a moment
         let r = self.rundgang.as_mut().unwrap();
         r.frame += 1;
         self.ui.pad.an = true;
@@ -2489,7 +2496,7 @@ impl App {
             // the inner tabs of the page
             if self.screen == Screen::Game && self.v.modal == pages::Modal::None {
                 let c = self.career.as_ref().unwrap();
-                let tabs = pages::kopf_reiter(self.v.page, c).len().max(if pages::umschalter(self.v.page, c).is_empty() { self.ui.pad.reiter_n.get() } else { 0 });
+                let tabs = pages::kopf_reiter(self.v.page, c).len().max(if self.v.page == pages::Page::Vereine || pages::umschalter(self.v.page, c).is_empty() { self.ui.pad.reiter_n.get() } else { 0 });
                 if r.tab + 1 < tabs { r.tab += 1; self.v.tab = r.tab; r.jetzt = Some(format!("{:?}/{}", self.v.page, r.tab)); return false; }
             }
         }
@@ -2647,6 +2654,10 @@ async fn main() {
         if let Err(e) = taktiklesen::kommando(&args[i + 1..]) { eprintln!("{e}"); std::process::exit(1) }
         std::process::exit(0)
     }
+    // calciom --verletzung-auswerten [<folder>]: what changed only at the injured player in the recordings (verletzungssuche.rs)
+    if let Some(i) = args.iter().position(|a| a == crate::id("--verletzung-auswerten")) {
+        match verletzungssuche::auswerten(&args.get(i + 1).map_or_else(verletzungssuche::ordner, std::path::PathBuf::from)) { Ok(t) => { println!("{t}"); std::process::exit(0) } Err(e) => { eprintln!("{e}"); std::process::exit(1) } }
+    }
     let selftest = arg(crate::id("--self-test"));
     // check runs never touch the real FL27 process or game folder (fl27::testmodus)
     if shot.is_some() || selftest.is_some() || rundgang.is_some() || args.iter().any(|a| a == crate::id("--start-test")) { std::env::set_var("CALCIOM_TESTMODUS", "1"); }
@@ -2745,7 +2756,7 @@ async fn main() {
     }
     // preview aid: CALCIOM_SPIELSTAND=<copy of a career .json> shows that career (only read; saves go to CALCIOM_KARRIEREN)
     if let (Some(_), Ok(f)) = (&vorschau, std::env::var("CALCIOM_SPIELSTAND")) {
-        if let Ok(c) = game::load(std::path::Path::new(&f)) { app.career = Some(c); app.screen = Screen::Game; }
+        match game::load(std::path::Path::new(&f)) { Ok(c) => { app.career = Some(c); app.screen = Screen::Game; } Err(e) => eprintln!("CALCIOM_SPIELSTAND: {e}") } // roh
     }
     // preview aid for checks: CALCIOM_PAGE=kader|aufstellung|... opens that page, CALCIOM_DAYS=n advances days first
     if let (Ok(pg), Some(_), true) = (std::env::var("CALCIOM_PAGE"), &vorschau, app.career.is_some()) {
@@ -2857,7 +2868,7 @@ async fn main() {
                     let res = crate::world::MatchResult { h: own, a: gegner, hg: 2, ag: 1, pens: None, events: vec![crate::world::MatchEvent { min: 23, side: 0, kind: 0, pid: sq[sq.len() - 1], pid2: None }, crate::world::MatchEvent { min: 67, side: 0, kind: 0, pid: sq[sq.len() - 1], pid2: None }, crate::world::MatchEvent { min: 81, side: 1, kind: 0, pid: c.world.leagues[c.league()].teams.iter().copied().find(|&t| t == gegner).and_then(|g| (0..c.world.players.len()).find(|&q| c.world.players[q].team == g as i32)).unwrap_or(p), pid2: None }], ..Default::default() };
                     c.siegerehrung(0, &res);
                 }
-                _ => c.feier_neuzugang(p, Some(gegner), 25_000_000.0),
+                _ => c.feier_neuzugang(p, Some(gegner), 25_000_000.0, None),
             }
         }
         // CALCIOM_PRESSE=1: a press conference is waiting (preview of the scene)
@@ -2874,11 +2885,11 @@ async fn main() {
             for _ in 0..n.parse().unwrap_or(0) { c.answer_press(Some(0)); }
         }
         // CALCIOM_KLUB=<Name>: that club on the clubs page
-        if let Ok(n) = std::env::var("CALCIOM_KLUB") { app.v.sel_club = app.career.as_ref().unwrap().world.clubs.iter().position(|x| x.name == n); }
+        if let Ok(n) = std::env::var("CALCIOM_KLUB") { let w = &app.career.as_ref().unwrap().world; app.v.sel_club = w.clubs.iter().position(|x| x.name == n); app.v.vereine_liga = app.v.sel_club.map(|k| w.clubs[k].league); }
         // CALCIOM_STAB=1: a year of experience, contracts near their end and an offer for someone (stableben.rs)
         if std::env::var("CALCIOM_STAB").is_ok() { let c = app.career.as_mut().unwrap(); c.stab_an(); let (abs, own) = (c.abs(), c.own); c.world.clubs[own].rep -= 20.0; for _ in 0..12 { c.stab_leben_monat(); } let (season, day, n) = (c.world.season, c.world.day, c.inbox.len()); for m in 0..60u32 { c.world.season = season + 1 + m / 12; c.world.day = m % 12 * 30; c.stab_abwerbung_zuletzt = 0; for s in c.stab.iter_mut() { s.leben.seit = 0; s.bis = 9999; } c.stab_leben_monat(); if c.inbox.len() > n { break; } } (c.world.season, c.world.day) = (season, day); if c.inbox.len() > n { c.inbox[0].frist = abs + 10; (c.inbox[0].season, c.inbox[0].day) = (season, day); } for (i, s) in c.stab.iter_mut().enumerate() { s.bis = abs + 120 + i as u32 / 3 * 200; s.leben.seit = 0; } c.stab_tag(); }
         // CALCIOM_KPLAN=1: contracts, a pre-contract and loans for the squad plan of the coming season
-        if std::env::var("CALCIOM_KPLAN").is_ok() { let c = app.career.as_mut().unwrap(); let (s, own) = (c.world.season, c.own); let l = |von: usize, option: f64| Some(crate::transfer::Leihe { von, bis: s, anteil: 0.5, option, spielzeit: false, start: 0.0, bis_tag: 0, pflicht: false, gebuehr: 0.0, beginn: 0, grund: Default::default() }); let e = c.squad(); for k in [3, 9, 14] { c.world.players[e[k]].contract_end = s; } c.world.players[e[6]].leihe = l(own + 2, 0.0); let f: Vec<usize> = c.world.clubs[own + 1].squad.iter().copied().take(3).collect(); c.vorvertraege.push(crate::termine::Vorvertrag { pid: f[0], von: own + 1, nach: own, wage: 5e6, years: 3, tag: 0, ab: 0, ablose: 0.0 }); for (k, o) in [(1, 0.0), (2, 9e6)] { c.world.players[f[k]].leihe = l(own, o); c.world.players[f[k]].contract_end = s + 2; } } // roh
+        if std::env::var("CALCIOM_KPLAN").is_ok() { let c = app.career.as_mut().unwrap(); let (s, own) = (c.world.season, c.own); let l = |von: usize, option: f64| Some(crate::transfer::Leihe { von, bis: s, anteil: 0.5, option, spielzeit: false, start: 0.0, bis_tag: 0, pflicht: false, gebuehr: 0.0, beginn: 0, grund: Default::default() }); let e = c.squad(); for k in [3, 9, 14] { c.world.players[e[k]].contract_end = s; } c.world.players[e[6]].leihe = l(own + 2, 0.0); let f: Vec<usize> = c.world.clubs[own + 1].squad.iter().copied().take(3).collect(); c.vorvertraege.push(crate::termine::Vorvertrag { pid: f[0], von: own + 1, nach: own, wage: 5e6, years: 3, tag: 0, ab: 0, ablose: 0.0, kl: None }); for (k, o) in [(1, 0.0), (2, 9e6)] { c.world.players[f[k]].leihe = l(own, o); c.world.players[f[k]].contract_end = s + 2; } } // roh
         // CALCIOM_ERLAUBNIS=1: work permits in England on (arbeitserlaubnis.rs)
         if std::env::var("CALCIOM_ERLAUBNIS").is_ok() { app.career.as_mut().unwrap().set_feature("arbeitserlaubnis", true); } // roh
         // CALCIOM_SUCHE=1: a search profile with several abilities and numbers of the season
@@ -2886,6 +2897,8 @@ async fn main() {
         // CALCIOM_NOTIZ=1: a shortlist with notes, the second one open
         if std::env::var("CALCIOM_NOTIZ").is_ok() { let c = app.career.as_mut().unwrap(); let l: Vec<usize> = c.world.clubs[c.own + 1].squad.iter().copied().take(6).collect(); let d = c.abs() + 30; c.notizen.insert(l[0], crate::merkliste::Notiz { text: "Only if the fee drops below 20m".into(), vertrag: true, ..Default::default() }); c.notizen.insert(l[1], crate::merkliste::Notiz { text: "Ask his agent again after the cup".into(), datum: d, fenster: c.naechstes_fenster(), ..Default::default() }); app.v.notiz = Some(l[1]); c.merkliste = l; } // roh
         if let Ok(t) = std::env::var("CALCIOM_REITER") { app.v.tab = t.parse().unwrap_or(0); }
+        // CALCIOM_MONAT=<1-12>: the calendar's month
+        if let Ok(m) = std::env::var("CALCIOM_MONAT") { app.v.cal_month = m.parse().unwrap_or(-1); }
         // CALCIOM_BERICHTE=<n>: the first scout's full reports on the n players best known to the club (preview of the reports)
         if let Ok(n) = std::env::var("CALCIOM_BERICHTE").unwrap_or_default().parse::<usize>() {
             let c = app.career.as_mut().unwrap();
@@ -2979,12 +2992,13 @@ async fn main() {
             c.lesezeichen = vec![crate::id("Transfermarkt").into(), crate::id("Tabellen").into()];
         }
         // CALCIOM_VERHANDLUNG=<name>: the contract talks with that own player open (clauses, Punkt 6); CALCIOM_VERKAUF=1: a sale of him;
+        // CALCIOM_TERMIN=<date>,<loan>[,1] with another club's player: that choice of the day and the loan after it; ,1: signed
         // CALCIOM_TAUSCH=1 with another club's player: our most valuable player offered in exchange
         if let Ok(n) = std::env::var("CALCIOM_VERHANDLUNG") {
             let c = app.career.as_mut().unwrap();
             // another club's player: the purchase talks (fee stage)
             if !c.squad().into_iter().any(|p| c.world.players[p].name.contains(&n)) {
-                if let Some(p) = (0..c.world.players.len()).find(|&p| c.world.players[p].team >= 0 && c.world.players[p].name.contains(&n)) { match c.open_neg(p) { Ok(k) => { app.v.modal = pages::Modal::Neg(k); if std::env::var("CALCIOM_TAUSCH").is_ok() { c.negs[k].mit = c.squad().into_iter().max_by(|a, b| c.world.players[*a].value.partial_cmp(&c.world.players[*b].value).unwrap()); } } Err(e) => eprintln!("open_neg: {e}") } }
+                if let Some(p) = (0..c.world.players.len()).find(|&p| c.world.players[p].team >= 0 && c.world.players[p].name.contains(&n)) { match c.open_neg(p) { Ok(k) => { app.v.modal = pages::Modal::Neg(k); if let Ok(t) = std::env::var("CALCIOM_TERMIN") { c.termin_vorschau(k, &t); if c.negs[k].stage == 2 { app.v.modal = pages::Modal::None; } } if std::env::var("CALCIOM_TAUSCH").is_ok() { c.negs[k].mit = c.squad().into_iter().max_by(|a, b| c.world.players[*a].value.partial_cmp(&c.world.players[*b].value).unwrap()); } } Err(e) => eprintln!("open_neg: {e}") } }
             }
             if let Some(p) = c.squad().into_iter().find(|&p| c.world.players[p].name.contains(&n)) {
                 let k = if std::env::var("CALCIOM_VERKAUF").is_ok() {
@@ -3050,7 +3064,7 @@ async fn main() {
                 let mut res = c.prepare_match_offen();
                 if std::env::var_os("CALCIOM_ELFER").is_some() { standards::vorschau(&mut res); }
                 let ende = t == crate::id("ende");
-                let mut mv = pages::MatchView { res: res.clone(), minute: t.parse().unwrap_or(90.0), speed: if ende { 1.0 } else { 0.0 }, phase: if ende { 2 } else { 1 }, ended_at: 0.0, manual: (0, 0), manual_open: false, halbzeit: 2, wirkung: vec![], nach_gesagt: false, angesprochen: vec![], eingriff: Default::default(), vorlauf: 3, vor_pause: 1.0, duell: vec![], parallel: vec![], szene: None, gezeigt: vec![], offen: None };
+                let mut mv = pages::MatchView { res: res.clone(), minute: t.parse().unwrap_or(90.0), speed: if ende { 1.0 } else { 0.0 }, phase: if ende { 2 } else { 1 }, ended_at: 0.0, manual: None, manual_open: false, halbzeit: 2, wirkung: vec![], nach_gesagt: false, angesprochen: vec![], eingriff: Default::default(), vorlauf: 3, vor_pause: 1.0, duell: vec![], parallel: vec![], szene: None, gezeigt: vec![], offen: None };
 
                 if !ende { let mut o = c.offen_start(&res); c.offen_lage(&res, mv.minute, &mut o, 0); mv.offen = Some(o); }
                 c.auslosungen.clear();
@@ -3060,7 +3074,7 @@ async fn main() {
                 // CALCIOM_LIVE_REITER=<0|1|2>: that menu on the right
                 if std::env::var_os("CALCIOM_TOR").is_none() { mv.eingriff.tor_gesehen = usize::MAX; }
                 mv.eingriff.reiter = std::env::var("CALCIOM_LIVE_REITER").ok().and_then(|x| x.parse().ok()).unwrap_or(0);
-                if ende { c.apply_own_match(res); c.press = None; if std::env::var_os("CALCIOM_PRESSE").is_some() { crate::medien::probe_abwerben(c); } if let Some(r) = c.last_result.clone() { mv.res = r; }
+                if ende { c.undo_merken(); c.apply_own_match(res); c.press = None; if std::env::var_os("CALCIOM_PRESSE").is_some() { crate::medien::probe_abwerben(c); } if let Some(r) = c.last_result.clone() { mv.res = r; }
                     // CALCIOM_ELFER: the first goal a penalty, and as if it had gone to a penalty shoot-out
                     if std::env::var_os("CALCIOM_ELFER").is_some() { let e = c.world.elfmeterschiessen(&mut mv.res); (mv.res.pens, mv.res.et, mv.res.ag) = (e, true, mv.res.hg); }
                 }
@@ -3114,14 +3128,14 @@ async fn main() {
     loop {
         hoehe_setzen(screen_width(), screen_height(), app.ui.pad.leiste_h());
         crate::passfoto::vorbereiten();
-        if let Some(c) = app.career.as_mut() { if let Some((id, datei)) = crate::kifoto::takt(c) { app.ui.foto_neu(id, datei); } }
+        if let Some(c) = app.career.as_mut() { match crate::kifoto::takt(c) { Some(Ok((id, datei))) => app.ui.foto_neu(id, datei), Some(Err(e)) => app.v.toast(&e, false), None => {} } }
         if let Some(c) = app.career.as_mut() { if let Some((id, datei)) = crate::spielerfotos::takt(c) { app.ui.foto_neu(id, datei); } }
         if let Some(m) = app.career.as_ref().and_then(crate::fotoordner::takt) { app.ui.ordner_fotos.setzen(m); }
         if let Some(c) = app.career.as_mut() { crate::tv::takt(&app.ui, &app.v, c); }
         if let Some(c) = app.career.as_mut() { crate::ingamebilder::takt(&app.v, c); }
         // the CalcioM overall is part of the feature spielervergleich: shown only while the career has it on; the same for the
         // FL27-style ability hexagon (feature spinne_fl27)
-        wertung::setzen(match wertung::gewaehlt() { wertung::Skala::CalcioM if app.career.as_ref().is_some_and(|c| !c.feature(crate::id("spielervergleich"))) => wertung::Skala::Fl27, x => x });
+        wertung::setzen(wertung::fuer(wertung::gewaehlt(), app.career.as_ref()));
         if let Some(c) = app.career.as_ref() { pages::spinne_fl27_setzen(c.feature(crate::id("spinne_fl27"))); }
         let k = view_scale();
         let mut cam = Camera2D::from_display_rect(Rect::new(-versatz(), 0.0, screen_width() * k, screen_height() * k));
@@ -3191,9 +3205,57 @@ async fn main() {
     }
 }
 
+/// Runs `f`; a panic comes back as its text (absturz.txt has the whole report, bericht.rs).
+fn ohne_absturz<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|p| Err(p.downcast_ref::<String>().cloned().or_else(|| p.downcast_ref::<&str>().map(|x| x.to_string())).unwrap_or_default()))
+}
+
+/// One day with autosave and FL27 database, in the background thread. A day that panics leaves the career as it was
+/// before it, with a message: before, the person landed in the start menu without a word, and after loading again.
+fn tagesschritt(c: &mut Career, db: bool) -> (Result<(), String>, f32, Option<Result<String, String>>) {
+    let t0 = std::time::Instant::now();
+    crate::live::SCHRITT.store(crate::live::SCHRITT_TAG, std::sync::atomic::Ordering::Relaxed);
+    c.undo_merken();
+    let mut abgestuerzt = false;
+    let r = ohne_absturz(|| Ok(c.weiter())).unwrap_or_else(|e| { abgestuerzt = true; Err(e) });
+    let ms = t0.elapsed().as_secs_f32() * 1000.0;
+    if abgestuerzt {
+        if let Some(k) = c.undo.take() { *c = *k; }
+        c.world.rng.next(); // the next try rolls anew: a crash that hangs on chance does not come back every time
+        let e = r.unwrap_err();
+        fl27::log(&format!("Tageswechsel abgestürzt, Karriere steht am Tag davor: {e}")); // roh
+        return (Err(crate::tf!("ui.main.tag_abgestuerzt", fl27::datenordner().join(crate::id("absturz.txt")).display())), ms, None);
+    }
+    crate::live::SCHRITT.store(crate::live::SCHRITT_SICHERN, std::sync::atomic::Ordering::Relaxed);
+    if r.is_ok() && c.autosave_heute() { c.save_hintergrund(true); }
+    let mut db_r = None;
+    if r.is_ok() && db {
+        c.db_beobachten(std::time::Instant::now());
+        if c.db_unruhe.take().is_some() { db_r = Some(ohne_absturz(|| c.db_schreiben())); }
+    }
+    (r, ms, db_r)
+}
+
 #[cfg(test)]
 mod start_tests {
     use super::*;
+    /// A day that panics keeps the career on the day before and says so; the next day works again.
+    #[test]
+    fn absturz_im_tag_behaelt_die_karriere() {
+        let _g = crate::game::HOME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut c = Career::new(App::builtin_world(), 0, "Test");
+        c.autosave = 2; // monthly: the two days here write no save
+        let (tag, inbox, l) = (c.world.day, c.inbox.len(), c.league());
+        let ganz = c.world.leagues[l].teams.clone();
+        c.world.leagues[l].teams.push(usize::MAX); // a club that does not exist
+        let (r, _, db) = tagesschritt(&mut c, false);
+        assert!(r.unwrap_err().contains("absturz.txt") && db.is_none());
+        assert_eq!((c.world.day, c.inbox.len()), (tag, inbox));
+        c.world.leagues[l].teams = ganz;
+        tagesschritt(&mut c, false).0.unwrap();
+        assert_eq!(c.world.day, tag + 1);
+        assert!(!c.autosave_heute());
+    }
 
     /// A start in the background: the career is there and saved; when it cannot be saved, nothing of it stays and an
     /// older folder is left alone (Fabian 23.12.).
@@ -3262,6 +3324,27 @@ mod start_tests {
         game::karriere_wegwerfen(&a.save_path()).unwrap();
         assert_ne!(ca, b.fl27_cpk());
         assert_eq!((game::kurzname("CalcioMZweitprobe02"), game::kurzname("CalcioMZweitprobe01_2"), game::kurzname("Mein Spiel 2")), ("#02".into(), "#01_2".into(), "Mein Spiel 2".into()));
+    }
+    /// A career on the built-in test world has no folder of its own for FL27 (Windows user 26.12., challenge: "os error 3"):
+    /// the match start names the missing world, in every mode, and leaves no half backup.
+    #[test]
+    fn probewelt_nennt_die_fehlende_welt() {
+        use crate::fl27::Ablauf;
+        let _g = game::HOME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut s = StartState::neu(String::new());
+        (s.team, s.coach, s.szenarien) = (Some(6), "Probewelt".into(), challenge::alle()); // not club 5: the test above counts its save names
+        for (modus, szenario) in [(0, None), (2, Some(0))] {
+            (s.modus, s.szenario) = (modus, szenario);
+            let mut c = start_fertigstellen(karriere_bauen(&s, world::testwelt(7)).unwrap()).unwrap();
+            assert!(c.fl27_welt.is_empty());
+            // stands in for the usual world folder, which exists on Fabian's PC
+            let weg = game::save_dir().join("SiderAddons/livecpk/_Weg");
+            c.fl27_welt = weg.display().to_string();
+            let dir = c.karriere_dir();
+            let e = game::Fl27Start { c: &mut c, assets: Default::default(), log: vec![] }.sicherung().unwrap_err();
+            assert_eq!(e, crate::tf!("fl.welt_fehlt", weg.display()), "mode {modus}");
+            assert!(!dir.join("original").exists());
+        }
     }
     /// How long each phase of a start takes: MESSEN_WELT=<livecpk world> MESSEN_ART=normal|live|challenge, MESSEN_VEREIN.
     #[test]

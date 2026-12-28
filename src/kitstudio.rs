@@ -161,7 +161,7 @@ fn bericht_finden(wurzel: &Path, ordner: &Path) -> Option<PathBuf> {
     }
     None
 }
-fn text_lesen(p: &Path) -> Option<String> {
+pub fn text_lesen(p: &Path) -> Option<String> {
     let roh = std::fs::read(p).ok()?;
     // UTF-8 (FL27, Kit Studio); an old map in ANSI is read as Latin-1
     Some(match String::from_utf8(roh) { Ok(t) => t, Err(e) => e.into_bytes().iter().map(|&b| b as char).collect() })
@@ -319,6 +319,7 @@ fn sperre<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> { m.lock().unwrap_or_
 pub fn scan(team: u32, neu: bool) -> Arc<Scan> {
     if !neu { if let Some((t, s)) = sperre(&SCAN).as_ref() { if *t == team { return s.clone(); } } }
     let s = Arc::new(scannen(team));
+    crate::trikots::vergessen(); // the kit choice before the match shows the same state
     *sperre(&SCAN) = Some((team, s.clone()));
     SCAN_NR.fetch_add(1, Relaxed);
     STAND.fetch_add(1, Relaxed);
@@ -430,6 +431,7 @@ pub fn starten() -> Result<u16, String> {
                 .route("/", get(|| async { ([(header::CACHE_CONTROL, "no-store")], Html(seite_mit_lage())) })) // roh
                 .route("/api/bereit", post(bereit_setzen)) // roh
                 .route("/api/vollbild", post(vollbild_setzen)) // roh
+                .route("/api/tasten", post(|| async { TASTEN.store(true, Relaxed); StatusCode::NO_CONTENT })) // roh
                 .route("/api/sider_ziel", get(sider_ziel_antwort)) // roh
                 .route("/api/sider_fertig", post(sider_fertig_antwort)) // roh
                 .route("/api/sider_datei", post(sider_datei_antwort).layer(axum::extract::DefaultBodyLimit::max(96 << 20))) // roh
@@ -704,7 +706,7 @@ async fn sider_fertig_antwort(Query(q): Query<HashMap<String, String>>) -> Respo
     if !z.kit.is_dir() { return Json(json!({"fehler": crate::tf!("kit.m.ordner_leer", z.kit.display())})).into_response(); } // roh
     let name = z.kit.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     let quelle = if q.contains_key("kopie") { sperre(&SCAN).as_ref().filter(|(t, s)| *t == z.team && s.quelle == "kitserver").and_then(|(_, s)| s.ordner.clone()) } else { None }; // roh
-    let ergebnis = (|| -> std::io::Result<usize> {
+    let ergebnis = (|| -> std::io::Result<(usize, bool)> {
         let mut kopiert = 0;
         for liste in [crate::id("order.ini"), crate::id("gk_order.ini")] {
             let op = fl27::datei_ci(&z.set, liste).unwrap_or_else(|| z.set.join(liste));
@@ -731,12 +733,14 @@ async fn sider_fertig_antwort(Query(q): Query<HashMap<String, String>>) -> Respo
         }
         let mp = fl27::datei_ci(&z.kits, crate::id("map.txt")).unwrap_or_else(|| z.kits.join(crate::id("map.txt")));
         let alt = text_lesen(&mp).unwrap_or_default();
-        if karte_finden(&alt, z.team).map(|x| x.1) != Some(z.rel.clone()) { sichern(&mp); std::fs::write(&mp, karte_setzen(&alt, z.team, &z.rel))?; }
-        Ok(kopiert)
+        let neu = karte_finden(&alt, z.team).map(|x| x.1) != Some(z.rel.clone());
+        if neu { sichern(&mp); std::fs::write(&mp, karte_setzen(&alt, z.team, &z.rel))?; }
+        Ok((kopiert, neu))
     })();
     // the page reads the kits again right after this answer (/api/team?neu=1), so nothing is read twice here
     match ergebnis {
-        Ok(k) => Json(json!({"ok": true, "karte": format!("{}, \"{}\"", z.team, z.rel), "liste": if zerlegen(&name).map_or(false, |x| x.0.starts_with('g')) { "gk_order.ini" } else { "order.ini" }, "kopiert": k})).into_response(), // roh
+        // kits.lua reads map.txt only when FL27 starts: a running FL27 still shows the club's kits from before
+        Ok((k, neu)) => Json(json!({"ok": true, "neustart": neu && fl27::laeuft_gemerkt(), "karte": format!("{}, \"{}\"", z.team, z.rel), "liste": if zerlegen(&name).map_or(false, |x| x.0.starts_with('g')) { "gk_order.ini" } else { "order.ini" }, "kopiert": k})).into_response(), // roh
         Err(e) => Json(json!({"fehler": e.to_string()})).into_response(), // roh
     }
 }
@@ -767,6 +771,9 @@ fn seite_mit_lage() -> String {
 static BEREIT: AtomicBool = AtomicBool::new(false);
 /// Full screen asked by the page: the embedded window covers the whole CalcioM window.
 static VOLLBILD: AtomicBool = AtomicBool::new(false);
+/// The last click was in the view (told by the page): the keyboard belongs to it until a click in CalcioM or until it is
+/// hidden. A click alone gives an embedded window no keyboard on Windows: only CalcioM's own window becomes active.
+static TASTEN: AtomicBool = AtomicBool::new(false);
 /// Height of the app window's title bar (Edge draws it itself), cut off by the frame around the embedded window.
 static KOPF: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 /// Where the KIT page wants the view this frame (window pixels: x, y, w, h); None hides it.
@@ -871,9 +878,12 @@ mod ein {
                     if e.rahmen != 0 { sys::setzen(e.kind, (0, -(kopf as i32), soll.2, soll.3 + kopf as i32)); }
                     e.rechteck = soll;
                 }
-                if !e.sichtbar { sys::zeigen(aussen, true); e.sichtbar = true; }
+                if !e.sichtbar { sys::zeigen(aussen, true); e.sichtbar = true; TASTEN.store(false, Relaxed); }
+                // clicks in the view never reach CalcioM's window, so a click seen here was beside it
+                if macroquad::prelude::is_mouse_button_pressed(macroquad::prelude::MouseButton::Left) { TASTEN.store(false, Relaxed); }
+                sys::tastatur(e.kind, TASTEN.load(Relaxed));
             }
-            None => if e.sichtbar { sys::zeigen(aussen, false); e.sichtbar = false; },
+            None => if e.sichtbar { sys::tastatur(e.kind, false); sys::zeigen(aussen, false); e.sichtbar = false; },
         }
     }
 }
@@ -908,6 +918,10 @@ mod win {
         fn ShowWindow(h: Hwnd, c: i32) -> i32;
         fn CreateWindowExW(ex: u32, klasse: *const u16, name: *const u16, stil: u32, x: i32, y: i32, w: i32, h: i32, eltern: Hwnd, menue: isize, inst: isize, p: *const std::ffi::c_void) -> Hwnd;
         fn DestroyWindow(h: Hwnd) -> i32;
+        fn GetAncestor(h: Hwnd, art: u32) -> Hwnd;
+        fn IsChild(p: Hwnd, h: Hwnd) -> i32;
+        fn GetFocus() -> Hwnd;
+        fn SetFocus(h: Hwnd) -> Hwnd;
     }
     pub const KANN: bool = true;
     pub const EXTRA: [&str; 0] = [];
@@ -948,6 +962,16 @@ mod win {
     pub fn weg(h: u64) { unsafe { DestroyWindow(h as Hwnd); } }
     pub fn zeigen(h: u64, an: bool) { unsafe { ShowWindow(h as Hwnd, if an { 8 } else { 0 }); } } // SW_SHOWNA / SW_HIDE
     pub fn setzen(h: u64, r: (i32, i32, i32, i32)) { unsafe { SetWindowPos(h as Hwnd, 0, r.0, r.1, r.2.max(1), r.3.max(1), 0x0004 | 0x0010); } }
+    /// The keyboard for the embedded window (`an`) or back for CalcioM. Every frame: Windows gives it to CalcioM's window
+    /// each time that becomes active again. Nothing happens while another program or a dialog has it. SetParent has joined
+    /// the input of both programs, so GetFocus and SetFocus reach the browser's window.
+    pub fn tastatur(kind: u64, an: bool) {
+        let k = kind as Hwnd;
+        unsafe {
+            let (haupt, f) = (GetAncestor(k, 2), GetFocus()); // GA_ROOT
+            if an && f == haupt { SetFocus(k); } else if !an && (f == k || IsChild(k, f) != 0) { SetFocus(haupt); }
+        }
+    }
     /// The frame: a plain hidden child window of CalcioM (class STATIC) that the browser window sits in.
     pub fn rahmen(eltern: u64) -> u64 {
         const WS_CHILD: u32 = 0x4000_0000; const WS_CLIPCHILDREN: u32 = 0x0200_0000; const WS_CLIPSIBLINGS: u32 = 0x0400_0000;
@@ -1076,6 +1100,8 @@ mod x11 {
     pub fn weg(h: u64) { if let Some(x) = x() { unsafe { (x.destroy)(x.dpy, h as Window); (x.flush)(x.dpy); } } }
     pub fn zeigen(h: u64, an: bool) { if let Some(x) = x() { unsafe { if an { (x.map)(x.dpy, h as Window); } else { (x.unmap)(x.dpy, h as Window); } (x.flush)(x.dpy); } } }
     pub fn setzen(h: u64, r: (i32, i32, i32, i32)) { if let Some(x) = x() { unsafe { (x.move_resize)(x.dpy, h as Window, r.0, r.1, r.2.max(1) as c_uint, r.3.max(1) as c_uint); (x.flush)(x.dpy); } } }
+    /// Nothing to do: on X11 the browser takes the keyboard itself when it is clicked.
+    pub fn tastatur(_: u64, _: bool) {}
     /// The frame: a plain child window of CalcioM's window (not mapped yet) that the browser window sits in.
     pub fn rahmen(eltern: u64) -> u64 { x().map_or(0, |x| unsafe { let w = (x.create)(x.dpy, eltern as Window, 0, 0, 10, 10, 0, 0, 0); (x.flush)(x.dpy); w as u64 }) }
     pub fn einhaengen(kind: u64, eltern: u64) {
@@ -1109,6 +1135,7 @@ mod keins {
     pub fn weg(_: u64) {}
     pub fn zeigen(_: u64, _: bool) {}
     pub fn setzen(_: u64, _: (i32, i32, i32, i32)) {}
+    pub fn tastatur(_: u64, _: bool) {}
     pub fn rahmen(_: u64) -> u64 { 0 }
     pub fn einhaengen(_: u64, _: u64) {}
 }
@@ -1185,6 +1212,26 @@ mod tests {
         assert_eq!(dateien.len(), 4);
         assert!(bericht_finden(&w[0], &o).is_some());
         let _ = std::fs::remove_dir_all(&d);
+    }
+    /// The embedded window gets the keyboard after a click in it, again when CalcioM's window becomes active, and gives it back.
+    #[cfg(windows)]
+    #[test]
+    fn tastatur_fuer_die_ansicht() {
+        #[link(name = "user32")]
+        extern "system" { fn GetFocus() -> isize; fn SetFocus(h: isize) -> isize;
+            fn CreateWindowExW(ex: u32, klasse: *const u16, name: *const u16, stil: u32, x: i32, y: i32, w: i32, h: i32, eltern: isize, menue: isize, inst: isize, p: *const u8) -> isize; }
+        let klasse: Vec<u16> = "STATIC\0".encode_utf16().collect();
+        let haupt = unsafe { CreateWindowExW(0, klasse.as_ptr(), std::ptr::null(), 0x10CF_0000, 0, 0, 300, 200, 0, 0, 0, std::ptr::null()) } as u64; // WS_OVERLAPPEDWINDOW | WS_VISIBLE
+        let kind = win::rahmen(win::rahmen(haupt));
+        for _ in 0..2 {
+            unsafe { SetFocus(haupt as isize); }
+            win::tastatur(kind, false);
+            assert_eq!(unsafe { GetFocus() }, haupt as isize);
+            win::tastatur(kind, true);
+            assert_eq!(unsafe { GetFocus() }, kind as isize);
+        }
+        win::tastatur(kind, false);
+        assert_eq!(unsafe { GetFocus() }, haupt as isize);
     }
     /// A chosen folder: only what lies below it can be read.
     #[test]

@@ -94,8 +94,8 @@ fn taktik(c: &Career) -> Value {
     let slots = crate::world::formation_slots(c.formation);
     let (xi, mut ab) = (c.current_xi(), std::collections::HashMap::new());
     for (x, a) in xi.iter().zip(c.duos(&xi).1) { ab.insert(x.1, a); }
-    let elf: Vec<Value> = c.xi.iter().enumerate().map(|(k, &p)| { let pl = &c.world.players[p]; let x = crate::wertung::jetzt_auf(pl, slots.get(k).copied().unwrap_or(&pl.pos)); json!({"p": p, "platz": pos_de(slots.get(k).copied().unwrap_or("")), "name": pl.name, "pos": pos_de(&pl.pos), "staerke": (x - ab.get(&p).copied().unwrap_or(0.0) * crate::wertung::je_punkt(x)).round(), "fitness": pl.fit.round()}) }).collect();
-    let bank: Vec<Value> = c.squad().into_iter().filter(|p| !c.xi.contains(p)).map(|p| { let pl = &c.world.players[p]; json!({"p": p, "name": pl.name, "pos": pos_de(&pl.pos), "staerke": crate::wertung::jetzt(pl).round(), "fitness": pl.fit.round(), "verletzt": !c.world.verfuegbar(p)}) }).collect();
+    let elf: Vec<Value> = c.xi.iter().enumerate().map(|(k, &p)| { let pl = &c.world.players[p]; let x = crate::wertung::karte(&c.world, p, slots.get(k).copied().unwrap_or(&pl.pos)); json!({"p": p, "platz": pos_de(slots.get(k).copied().unwrap_or("")), "name": pl.name, "pos": pos_de(&pl.pos), "staerke": (x - ab.get(&p).copied().unwrap_or(0.0) * crate::wertung::je_abzug(x)).round(), "fitness": pl.fit.round()}) }).collect();
+    let bank: Vec<Value> = c.squad().into_iter().filter(|p| !c.xi.contains(p)).map(|p| { let pl = &c.world.players[p]; json!({"p": p, "name": pl.name, "pos": pos_de(&pl.pos), "staerke": crate::wertung::karte(&c.world, p, &pl.pos).round(), "fitness": pl.fit.round(), "verletzt": !c.world.verfuegbar(p)}) }).collect();
     json!({"formation": c.formation, "formationen": FORMATIONS, "elf": elf, "bank": bank})
 }
 

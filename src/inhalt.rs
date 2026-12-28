@@ -422,6 +422,32 @@ mod tests {
         v.sort();
         v
     }
+    /// Every text file in every language: the same placeholders as the German text (a repeated one counts once, sentences
+    /// differ); the original's texts as the English one, whose variants are its own. No numbered ones in braces either:
+    /// `tf!` only fills %1 … %9, so "{0}" would be shown as it is.
+    #[test]
+    fn platzhalter_alle_sprachen() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/texte");
+        let lade = |p: String| -> Texte { let mut t = Texte::new(); flach(&lesen(Path::new(&p)).unwrap_or_else(|e| panic!("{e}")), "", &mut t); t };
+        let mut dateien: Vec<(String, [Texte; N])> = ["ui", "mensch", "presse", "spielerprofil", "farm", "handbuch", "handbuch_texte", "geschichten", "storys"].iter()
+            .map(|n| (n.to_string(), std::array::from_fn(|i| lade(if i == 0 && *n != "ui" { format!("{dir}/{n}.json") } else { format!("{dir}/{n}.{}.json", SPRACHEN[i].code()) })))).collect();
+        dateien.extend(alle().iter().map(|(n, t)| (format!("texts/{n}"), t.clone())));
+        let satz = |s: &str| { let mut v = platzhalter(s); v.dedup(); v };
+        let mut fehler = vec![];
+        for (name, t) in &dateien {
+            let quelle = usize::from(name.starts_with("texts/"));
+            for (i, texte) in t.iter().enumerate() {
+                for (k, x) in texte.iter().filter(|(_, x)| !x.trim().is_empty()) {
+                    let p = satz(x);
+                    if p.iter().any(|p| p.starts_with('{') && p[1..p.len() - 1].chars().all(|c| c.is_ascii_digit())) { fehler.push(format!("{name} {} {k}: {p:?} is never filled", SPRACHEN[i].code())); }
+                    if i < quelle { continue; }
+                    if let Some(d) = t[quelle].get(k).filter(|d| satz(d) != p) { fehler.push(format!("{name} {} {k}: {p:?}, source {:?}", SPRACHEN[i].code(), satz(d))); }
+                }
+            }
+        }
+        fehler.sort();
+        assert!(fehler.is_empty(), "{} Befunde:\n{}", fehler.len(), fehler.join("\n"));
+    }
     /// Brazilian Portuguese: chosen by "pt" (also "pt-BR"), its texts load, a missing one shows English (never German or
     /// the key), and every Portuguese text has the placeholders of the English one (else of the German one).
     #[test]

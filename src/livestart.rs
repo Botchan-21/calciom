@@ -717,7 +717,7 @@ fn kuenftige_anwenden(c: &mut Career, st: &Saisonstand, ix: &HashMap<u32, usize>
         let lv = c.world.lohnniveau(nach);
         let (wage, years) = (crate::world::fair_wage(&c.world.players[p], lv), crate::world::contract_years(c.world.players[p].age));
         let ab = if k.winter { crate::game::abs_day(c.world.season, crate::termine::AB_TAG) } else { 0 };
-        c.vorvertraege.push(crate::termine::Vorvertrag { pid: p, von: von as usize, nach, wage, years, tag: c.abs(), ab, ablose: k.ablose });
+        c.vorvertraege.push(crate::termine::Vorvertrag { pid: p, von: von as usize, nach, wage, years, tag: c.abs(), ab, ablose: k.ablose, kl: None });
         aus.push((p, von as usize, nach, k.winter));
     }
     aus

@@ -3,15 +3,73 @@ use super::*;
 /// Their probable eleven for the next match: the formation's name and per player his slot and spot (x 0 left … 1 right,
 /// y 0 own goal … 1 theirs). The coach's formation as FL27 gets it, else the world's own, else the simulation's 4-3-3.
 pub(super) fn gegner_elf(c: &Career, g: usize) -> (String, Vec<(String, usize, (f32, f32))>) {
-    let (slots, lagen) = c.gegner_lage(g);
+    auf_plaetze(c, g, c.gegner_elf(g))
+}
+/// The same for a club's page: the own line-up as set, another club's by what everyone can see (taktik.rs).
+pub(super) fn bekannte_elf(c: &Career, k: usize) -> (String, Vec<(String, usize, (f32, f32))>) {
+    auf_plaetze(c, k, if k == c.own { c.current_xi() } else { c.bekannte_elf(k) })
+}
+fn auf_plaetze(c: &Career, g: usize, xi: Vec<(String, usize, f32)>) -> (String, Vec<(String, usize, (f32, f32))>) {
+    let own = g == c.own;
+    let (slots, lagen) = if own { (c.eigene_slots(), c.eigene_spots()) } else { c.gegner_lage(g) };
     // a thin squad leaves slots empty: every player goes to the next spot of his own slot
     let mut i = 0;
-    let elf = c.world.lineup_slots(g, slots, &[]).0.into_iter().filter_map(|(slot, p, _)| {
+    let elf = xi.into_iter().filter_map(|(slot, p, _)| {
         while i < 11 && slots[i] != slot { i += 1; }
         i += 1;
         lagen.get(i - 1).map(|&l| (slot, p, l))
     }).collect();
+    if own { return (FORMATIONS[c.formation].to_string(), elf); }
     (c.gegner_plaetze(g).map_or_else(|| FORMATIONS[0].to_string(), |f| crate::fl27::formation_name(&f)), elf)
+}
+/// The coaches' formations from the game world: read once, returns at once later.
+pub(super) fn formationen_laden(c: &mut Career) {
+    if !c.fl27_welt.is_empty() && c.world.trainer_an { let p = c.welt().join("common/etc/pesdb"); c.world.trainer_formationen(&p); } // roh
+}
+/// An eleven on the pitch with faces and the shown strength on each place; the key players ringed in gold.
+pub(super) fn elf_feld(ui: &mut Ui, c: &Career, feld: Rect, elf: &[(String, usize, (f32, f32))], schluessel: &[usize]) {
+    rrect(feld.x, feld.y, feld.w, feld.h, 8.0, hex(0x1e5a35));
+    for i in 0..6 { if i % 2 == 0 { draw_rectangle(feld.x, feld.y + i as f32 * feld.h / 6.0, feld.w, feld.h / 6.0, hex(0x226440)); } }
+    let lc = Color::new(1.0, 1.0, 1.0, 0.35);
+    draw_rectangle_lines(feld.x + 6.0, feld.y + 6.0, feld.w - 12.0, feld.h - 12.0, 1.5, lc);
+    draw_line(feld.x + 6.0, feld.y + feld.h / 2.0, feld.x + feld.w - 6.0, feld.y + feld.h / 2.0, 1.5, lc);
+    draw_circle_lines(feld.x + feld.w / 2.0, feld.y + feld.h / 2.0, feld.h * 0.12, 1.5, lc);
+    for (slot, p, (lx, ly)) in elf {
+        let (x, y) = (feld.x + feld.w * (0.1 + 0.8 * lx), feld.y + feld.h * (0.9 - 0.78 * ly));
+        let pl = &c.world.players[*p];
+        let gold = schluessel.contains(p);
+        ui.player_photo(x, y, 17.0, pl.id, &pl.name);
+        draw_circle_lines(x, y, 17.0, if gold { 3.0 } else { 2.0 }, if gold { Theme::gold() } else { Theme::teil(slot) });
+        let wert = c.platz_range(*p, crate::wertung::karte(&c.world, *p, slot));
+        let (text, farbe) = (crate::scouting::spanne_text(wert), Theme::wert_spanne(wert));
+        let b = if text.chars().count() > 3 { 36.0 } else { 22.0 };
+        rrect(x + 8.0, y - 22.0, b, 14.0, 3.0, farbe);
+        ui.text_center(&text, x + 8.0 + b / 2.0, y - 11.0, 11.0, on(farbe));
+        schaetz_tipp(ui, c, *p, Rect::new(x + 8.0, y - 22.0, b, 14.0));
+        let kurz = pl.name.split_whitespace().last().unwrap_or(&pl.name).to_string();
+        ui.text_center(&ui.fit(&kurz, 11.0, feld.w / 5.5), x, y + 30.0, 11.0, hex(0xffffff));
+    }
+}
+/// Up to three key players in `r` as cards: face, position, goals and assists.
+pub(super) fn gefahr_karten(ui: &mut Ui, v: &mut View, c: &Career, schluessel: &[usize], r: Rect) {
+    let dw = (r.w - 16.0) / 3.0;
+    for (k, &p) in schluessel.iter().take(3).enumerate() {
+        let pl = &c.world.players[p];
+        let kr = Rect::new(r.x + k as f32 * (dw + 8.0), r.y, dw, r.h);
+        rrect(kr.x, kr.y, kr.w, kr.h, 8.0, Theme::erhoehung());
+        // the face takes the room above the three lines
+        let fr = ((kr.h - 78.0) / 2.0).clamp(20.0, 70.0).min(kr.w / 2.0 - 10.0);
+        ui.player_photo(kr.x + kr.w / 2.0, kr.y + 8.0 + fr, fr, pl.id, &pl.name);
+        let ky = kr.y + 2.0 * fr - 32.0;
+        let nm = ui.fit(pl.name.split_whitespace().last().unwrap_or(&pl.name), 16.0, kr.w - 8.0);
+        ui.text_center(&nm, kr.x + kr.w / 2.0, ky + 64.0, 16.0, Theme::text());
+        name_link(ui, v, p, &nm, kr.x + kr.w / 2.0 - ui.measure(&nm, 16.0) / 2.0, ky + 64.0, 16.0);
+        ui.pos_tag(kr.x + kr.w / 2.0 - 18.0, ky + 80.0, pos_de(&pl.pos));
+        if kr.h > 100.0 {
+            let z = crate::tf!("ui.duell.tore_vorlagen", pl.goals, pl.assists);
+            ui.text_center(&z, kr.x + kr.w / 2.0, ky + 104.0, 13.0_f32.min(13.0 * (kr.w - 8.0) / ui.measure(&z, 13.0)), Theme::text2()); // French is wider than the card
+        }
+    }
 }
 /// The opponent report (Fabian 24.11.: "stats, stats, stats; how they line up, how they play, what the assistant
 /// would do, and do it at once"): their probable eleven, both sides' season numbers, the report, the suggestions.
@@ -32,54 +90,18 @@ pub(super) fn gegner_seite(ui: &mut Ui, v: &mut View, c: &mut Career) {
     let trainer = crate::inhalt::anzeige(&c.world.clubs[g].manager).to_string();
     if !trainer.is_empty() { ui.text(&ui.fit(&crate::tf!("ui.duell.trainer", trainer), 14.0, lr.w * 0.4), lr.x + 14.0, lr.y + 62.0, 14.0, Theme::text2()); }
     let feld = Rect::new(lr.x + 12.0, lr.y + 74.0, lr.w - 24.0, (lr.h * 0.58).max(300.0));
-    rrect(feld.x, feld.y, feld.w, feld.h, 8.0, hex(0x1e5a35));
-    for i in 0..6 { if i % 2 == 0 { draw_rectangle(feld.x, feld.y + i as f32 * feld.h / 6.0, feld.w, feld.h / 6.0, hex(0x226440)); } }
-    let lc = Color::new(1.0, 1.0, 1.0, 0.35);
-    draw_rectangle_lines(feld.x + 6.0, feld.y + 6.0, feld.w - 12.0, feld.h - 12.0, 1.5, lc);
-    draw_line(feld.x + 6.0, feld.y + feld.h / 2.0, feld.x + feld.w - 6.0, feld.y + feld.h / 2.0, 1.5, lc);
-    draw_circle_lines(feld.x + feld.w / 2.0, feld.y + feld.h / 2.0, feld.h * 0.12, 1.5, lc);
     // their coach's formation for this match as FL27 gets it (Fabian 29.11.: it always showed 4-3-3), the players on
     // its spots; without a coach formation (no game world) the simulation's 4-3-3
-    if !c.fl27_welt.is_empty() && c.world.trainer_an { let p = c.welt().join("common/etc/pesdb"); c.world.trainer_formationen(&p); } // once; returns at once later // roh
+    formationen_laden(c);
     let (name, elf) = gegner_elf(c, g);
     // and the plan he will play against us (his coach's style, adapted to us when the feature is on)
     let plan = match c.gegner_taktik(g) { Some((gk, _)) => format!("{name} · {} · {}", t(&format!("ui.t9.idee.{}", crate::taktik9::IDEEN[(gk.idee as usize).min(crate::taktik9::FREI)])), t(&format!("ui.t9.ment.{}", gk.mentalitaet.clamp(1, 7)))), None => name.clone() };
     ui.text_right(&ui.fit(&plan, 14.0, lr.w * 0.55), lr.x + lr.w - 14.0, lr.y + 62.0, 14.0, Theme::akzent());
-    {
-        for (slot, p, (lx, ly)) in &elf {
-            let (x, y) = (feld.x + feld.w * (0.1 + 0.8 * lx), feld.y + feld.h * (0.9 - 0.78 * ly));
-            let pl = &c.world.players[*p];
-            let gold = schluessel.contains(p);
-            ui.player_photo(x, y, 17.0, pl.id, &pl.name);
-            draw_circle_lines(x, y, 17.0, if gold { 3.0 } else { 2.0 }, if gold { Theme::gold() } else { Theme::teil(slot) });
-            let wert = c.platz_range(*p, crate::wertung::jetzt_auf(pl, slot));
-            let (text, farbe) = (crate::scouting::spanne_text(wert), Theme::stufe((wert.0 + wert.1) / 2.0));
-            let b = if text.chars().count() > 3 { 36.0 } else { 22.0 };
-            rrect(x + 8.0, y - 22.0, b, 14.0, 3.0, farbe);
-            ui.text_center(&text, x + 8.0 + b / 2.0, y - 11.0, 11.0, on(farbe));
-            schaetz_tipp(ui, c, *p, Rect::new(x + 8.0, y - 22.0, b, 14.0));
-            let kurz = pl.name.split_whitespace().last().unwrap_or(&pl.name).to_string();
-            ui.text_center(&ui.fit(&kurz, 11.0, feld.w / 5.5), x, y + 30.0, 11.0, hex(0xffffff));
-        }
-    }
+    elf_feld(ui, c, feld, &elf, &schluessel);
     // the danger men: up to three cards with photo, position, goals and assists
     let dy = feld.y + feld.h + 14.0;
     ui.text_semi(t("ui.gv.gefahr"), lr.x + 14.0, dy + 6.0, 13.0, Theme::gedaempft());
-    let dw = (lr.w - 28.0 - 16.0) / 3.0;
-    for (k, &p) in schluessel.iter().take(3).enumerate() {
-        let pl = &c.world.players[p];
-        let kr = Rect::new(lr.x + 14.0 + k as f32 * (dw + 8.0), dy + 14.0, dw, (lr.y + lr.h - dy - 26.0).max(80.0));
-        rrect(kr.x, kr.y, kr.w, kr.h, 8.0, Theme::erhoehung());
-        // the face takes the room above the three lines
-        let fr = ((kr.h - 78.0) / 2.0).clamp(20.0, 70.0).min(kr.w / 2.0 - 10.0);
-        ui.player_photo(kr.x + kr.w / 2.0, kr.y + 8.0 + fr, fr, pl.id, &pl.name);
-        let ky = kr.y + 2.0 * fr - 32.0;
-        let nm = ui.fit(pl.name.split_whitespace().last().unwrap_or(&pl.name), 16.0, kr.w - 8.0);
-        ui.text_center(&nm, kr.x + kr.w / 2.0, ky + 64.0, 16.0, Theme::text());
-        name_link(ui, v, p, &nm, kr.x + kr.w / 2.0 - ui.measure(&nm, 16.0) / 2.0, ky + 64.0, 16.0);
-        ui.pos_tag(kr.x + kr.w / 2.0 - 18.0, ky + 80.0, pos_de(&pl.pos));
-        if kr.h > 100.0 { ui.text_center(&crate::tf!("ui.duell.tore_vorlagen", pl.goals, pl.assists), kr.x + kr.w / 2.0, ky + 104.0, 13.0, Theme::text2()); }
-    }
+    gefahr_karten(ui, v, c, &schluessel, Rect::new(lr.x + 14.0, dy + 14.0, lr.w - 28.0, (lr.y + lr.h - dy - 26.0).max(80.0)));
     // middle: the numbers them against us, then their last five results
     let mr = Rect::new(r.x + sw + 12.0, r.y, r.w - 2.0 * sw - 24.0, r.h);
     let zr = Rect::new(mr.x, mr.y, mr.w, mr.h * 0.62);

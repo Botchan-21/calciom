@@ -1,0 +1,69 @@
+# Die KI-Trainer lesen Tabelle, Spielstand und Kalender (kidenkt.rs). Alles geschätzt, änderbar.
+# Schalter: ki_saisonziel ([tabelle]), ki_halbzeit ([halbzeit]), ki_rotation ([rotation]).
+
+[tabelle]
+spaet = 0.7                 # Anteil der Saison, ab dem ein Ziel zählt
+abstand_fest = 2.3          # ein Ziel ist realistisch bis zu so vielen Punkten Abstand …
+abstand_je_spiel = 0.7      # … plus so vielen je Spiel, das noch kommt (letzter Spieltag: 3)
+form = 0.03                 # fünf Siege am Stück: so viel mehr eigene und weniger Gegentore, fünf Niederlagen umgekehrt
+# Faktoren auf eigene Tore und Tore des Gegners in Spielen zwischen KI-Vereinen
+remis_reicht = [0.88, 0.90]
+sieg_muss = [1.06, 1.08]
+sieg_hilft = [1.02, 1.01]
+nichts_mehr = [0.98, 1.03]
+# Anteil der Spiele, in denen sich ein Trainer dieses Typs mit dem Remis begnügt, wenn es reicht
+[tabelle.begnuegt]
+starr = 0.6
+reaktiv = 0.75
+experimentierfreudig = 0.4
+dogmatisch = 0.25
+pragmatisch = 0.95
+# Wünsche an den Plan gegen uns: Mentalität, Pressing, Linie, Kompaktheit (Stufen)
+[tabelle.plan]
+remis_reicht = [-1.0, -0.5, -1.0, 1.0]
+sieg_muss = [1.5, 1.0, 1.0, 0.0]
+sieg_hilft = [1.0, 0.5, 0.0, 0.0]
+nichts_mehr = [0.0, -1.0, 0.0, 0.0]
+
+# Punkte je Grund für: höher pressen, dichtmachen, umbauen, weiter so. Der Plan mit den meisten Punkten gilt.
+[halbzeit]
+grund = [0.0, 0.0, -0.2, 0.6]
+rueckstand = [0.75, -0.8, 0.6, -0.5]          # je Tor, höchstens zwei
+debakel = [-2.2, 2.4, -0.5, 0.0]             # drei zurück und schwächer: Schaden begrenzen
+fuehrung = [-0.5, 0.6, -0.4, 0.3]            # je Tor, höchstens zwei
+staerker = [0.6, -0.4, 0.0, 0.1]             # bei staerke_voll Punkten mehr Kaderstärke
+schwaecher = [-0.3, 0.6, 0.1, 0.0]
+heim = [0.3, -0.2, 0.0, 0.0]                 # nur ohne Führung
+auswaerts = [-0.2, 0.2, 0.0, 0.0]            # nur ohne Rückstand
+druck = [0.1, -0.3, -0.5, 0.9]               # die Chancen lagen ganz bei ihm
+gedrueckt = [0.1, 0.3, 0.6, -0.7]            # … ganz beim Gegner
+muede = [-1.3, 0.5, 0.2, 0.1]
+tabelle_sieg = [0.9, -0.6, 0.2, -0.3]        # er muss gewinnen und führt nicht
+tabelle_remis = [-0.6, 0.9, -0.3, 0.1]       # ein Remis reicht und er liegt nicht zurück
+staerke_voll = 6.0
+streuung = 0.3                               # so weit liegen zwei Trainer in derselben Lage auseinander
+muede_unter = 78.0                           # mittlere Kondition der Elf zur Pause in der Simulation, voll nach muede_voll
+muede_unter_fl27 = 65.0                      # dieselbe Grenze für die Kondition, die FL27 anzeigt
+muede_voll = 15.0
+[halbzeit.typ]
+starr = [0.0, 0.1, -0.3, 0.3]
+reaktiv = [0.1, 0.0, 0.2, -0.1]
+experimentierfreudig = [0.1, -0.2, 0.4, -0.2]
+dogmatisch = [0.1, -0.2, -0.5, 0.4]
+pragmatisch = [0.0, 0.2, 0.1, 0.0]
+
+[rotation]
+europa_tage = 4             # Europapokal in höchstens so vielen Tagen: in der Liga wird geschont
+europa = [2, 4]
+europa_verlust = 7.0        # so viel schwächer darf der Ersatz auf dem Platz höchstens sein
+pokal = [2, 7]
+pokal_gleich = 5            # gegen einen gleich starken Gegner, je Punkt Kaderstärke Unterschied 0,5 mehr oder weniger
+pokal_verlust = 12.0
+pokal_paarungen = 8         # Runden mit mehr Paarungen gelten als frühe Runde
+torwart_ab = 3              # ab so vielen Wechseln steht im Pokal der zweite Torwart im Tor
+stur = 1                    # so viele Wechsel weniger bei Trainern, die nicht rotieren (ki_trainer.toml)
+spitze = 0.25               # großer Verein: unter den besten so viel der Liga (mindestens vier)
+kader_min = 16              # so viele Spieler müssen zur Verfügung stehen
+muede = 0.25                # Vorrang der Müden: Punkte je Prozent fehlender Kondition gegen den Verlust an Stärke
+stamm = 5.0                 # so fest sitzen die anderen: nur die Geschonten machen Platz
+eigene_unter = 92.0         # Hinweis für uns: nennt nur Spieler mit weniger Kondition

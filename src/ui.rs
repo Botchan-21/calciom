@@ -64,9 +64,8 @@ fn ohne_tonos(s: &str) -> String {
     let gross = |i: Option<usize>| i.and_then(|i| c.get(i)).is_some_and(|x| x.is_uppercase());
     (0..c.len()).map(|i| TONOS.iter().find(|t| t.0 == c[i] && (gross(i.checked_sub(1)) || gross(Some(i + 1)))).map_or(c[i], |t| t.1)).collect()
 }
-/// A role value and how it comes about: the style (icon), its name and value, a note (style recommended or not fitting
-/// his position), and per ability its name, his value and its weight (share 0–1).
-pub struct Rechnung { pub stil: u8, pub kopf: String, pub wert: f32, pub hinweis: Option<String>, pub zeilen: Vec<(String, f32, f32)> }
+/// The value in a player type and how it comes about: the type's icon, name and what it means, the value, a note, and per ability its name, his value, its weight (share 0–1) and today's change in it.
+pub struct Rechnung { pub symbol: u8, pub kopf: String, pub text: &'static str, pub wert: f32, pub hinweis: Option<String>, pub zeilen: Vec<(String, f32, f32, f32)> }
 /// The characters the text fonts have (the cmap of the body font, format 4; the three Barlow fonts share it), read once.
 pub fn glyphen() -> &'static std::collections::HashSet<u32> {
     static G: std::sync::OnceLock<std::collections::HashSet<u32>> = std::sync::OnceLock::new();
@@ -205,6 +204,9 @@ impl Rolle {
     }
 }
 
+/// 0 normal, 1 from 70, 2 from 80, 3 from 90, by the number on screen (69.6 stands there as 70); unknown (NaN) is normal.
+pub fn wert_stufe(v: f32) -> usize { let v = v.round(); if v >= 90.0 { 3 } else if v >= 80.0 { 2 } else if v >= 70.0 { 1 } else { 0 } }
+
 pub struct Theme;
 impl Theme {
     pub fn set(thema: usize, club: u32, area: u32) { THEMA.with(|t| t.set(thema)); CLUB.with(|c| c.set(club)); AREA.with(|a| a.set(area)); }
@@ -268,14 +270,16 @@ impl Theme {
     pub fn verein_weich() -> Color { with_light(Theme::verein(), 0.94, 0.5) }
     /// Area colour of the current page (guide §4 Bereichsfarben), for card heads.
     pub fn bereich() -> Color { hex(AREA.with(|a| a.get())) }
-    /// Wertzelle on the PES scale 40-99 (DESIGN.md §5): schwach <55, mittel 55-64, gut 65-74, sehr gut 75-84, Elite 85+.
+    /// A mood on the scale 40-99 (press conference), not a player's value (`wert`): schwach <55, mittel 55-64, gut 65-74, sehr gut 75-84, Elite 85+.
     pub fn skala(v: f32) -> Color {
         if v >= 85.0 { hex(0x2EE6C5) } else if v >= 75.0 { hex(0x4CC76A) } else if v >= 65.0 { hex(0xC9D94A) } else if v >= 55.0 { hex(0xF0A040) } else { hex(0xA6A8B3) }
     }
-    /// Pitch card colour (Theme.stufeFarbe): 80+ gut, 70-79 gelb, <70 orange.
-    pub fn stufe(v: f32) -> Color {
-        if v >= 80.0 { Theme::gut() } else if v >= 70.0 { hex(0xF2C230) } else { hex(0xF28C38) }
-    }
+    /// A player's value up to 99 as shown (Fabian 26.12.2026): normal below 70, blue from 70, green from 80, gold from 90.
+    pub fn wert(v: f32) -> Color { Theme::wert_farben()[wert_stufe(v)] }
+    /// The four of them: far enough apart for a red-green weakness too, and none is the red of a warning.
+    fn wert_farben() -> [Color; 4] { [Theme::text(), pick(0x6cb4ff, 0x1a5fd0, 0x6cb4ff), Theme::gut(), pick(0xffd34d, 0x8f4a00, 0xffd34d)] }
+    /// The same for a range: a colour only when both of its ends have it, so it tells no more than the range does.
+    pub fn wert_spanne(w: (f32, f32)) -> Color { if wert_stufe(w.0) == wert_stufe(w.1) { Theme::wert(w.0) } else { Theme::text() } }
     /// Colour of a position's part of the team; takes the code ("CB") or the label shown on screen ("IV").
     pub fn teil(pos: &str) -> Color {
         let code = crate::pesdb::POS.into_iter().find(|p| crate::world::pos_de(p) == pos).unwrap_or(pos);
@@ -325,7 +329,7 @@ pub struct Ui {
     pub tooltip: std::cell::RefCell<Option<String>>,
     /// This frame's cut texts and what they said in full: hovering a cut text shows it whole.
     pub gekuerzt: std::cell::RefCell<std::collections::HashMap<String, String>>,
-    /// How a role value comes about, under the mouse (pages::rechnung_zeichnen): drawn last in the frame, as a block.
+    /// How the value in a player type comes about, under the mouse (pages::rechnung_zeichnen): drawn last in the frame, as a block.
     pub rechnung: std::cell::RefCell<Option<Rechnung>>,
     /// The frames of the cards and tiles drawn in this frame: every text is checked against the innermost one it starts in.
     pub rahmen: std::cell::RefCell<Vec<Rect>>,
@@ -452,7 +456,18 @@ pub fn hoehe_setzen(sw: f32, sh: f32, fuss: f32) {
 }
 
 impl Ui {
+    /// What is drawn from here on lies behind a window: no click, wheel, key, controller button or hover reaches it, until
+    /// `eingabe_freigeben` gives the input back. Can be nested.
+    pub fn eingabe_sperren(&mut self) -> Eingabe {
+        use std::mem::take;
+        Eingabe { maus: std::mem::replace(&mut self.mouse, vec2(-1e4, -1e4)), clicked: take(&mut self.clicked), wheel: take(&mut self.wheel), typed: take(&mut self.typed), key_back: take(&mut self.key_back), key_enter: take(&mut self.key_enter), tasten_klick: take(&mut self.tasten_klick), vorher: sperre_setzen(true) }
+    }
+    pub fn eingabe_freigeben(&mut self, e: Eingabe) {
+        (self.mouse, self.clicked, self.wheel, self.typed, self.key_back, self.key_enter, self.tasten_klick) = (e.maus, e.clicked, e.wheel, e.typed, e.key_back, e.key_enter, e.tasten_klick);
+        sperre_setzen(e.vorher);
+    }
     pub fn begin(&mut self) {
+        sperre_setzen(false);
         crate::controller::neu();
         self.foto_budget.set(6);
         self.ordner_fotos.abholen();
@@ -911,15 +926,21 @@ impl Ui {
     }
     /// Value pill (Notenpille / Wertzelle).
     pub fn pill(&self, cx: f32, cy: f32, v: f32, w: f32) {
-        let c = Theme::skala(v);
+        let c = Theme::wert(v);
         if flach() {
             let s = format!("{:.0}", v.round());
             self.title(&s, cx - self.measure_title(&s, 24.0) / 2.0, cy + 9.0, 24.0, lesbar(c, Theme::grund(), 3.0));
             return;
         }
+        let c = if wert_stufe(v) == 0 { hex(0xa6a8b3) } else { c };
         rrect(cx - w / 2.0, cy - 11.0, w, 22.0, 11.0, c);
         let s = format!("{}", v.round() as i32);
-        self.text_center(&s, cx, cy + 6.0, 17.0, hex(0x10141c));
+        self.text_center(&s, cx, cy + 6.0, 17.0, on(c));
+    }
+    /// A player's value in its colour, ending at `rechts`; from 90 in the heavier font.
+    pub fn wert_rechts(&self, v: f32, rechts: f32, y: f32, size: f32) {
+        let s = format!("{v:.0}");
+        if wert_stufe(v) == 3 { self.text_semi(&s, rechts - self.measure_semi(&s, size), y, size, Theme::wert(v)); } else { self.text_right(&s, rechts, y, size, Theme::wert(v)); }
     }
     pub fn note_pill(&self, cx: f32, cy: f32, r: f32) {
         let c = Theme::note(r);
@@ -1236,7 +1257,7 @@ impl Ui {
     /// A kit's shirt as a small 2D picture in `r` (Fabian 26.11.): sleeves and front cut from the kitserver texture,
     /// flat colours when there is none. The cut-outs follow the game's kit layout (front bottom centre, sleeves top left).
     pub fn trikot(&self, r: Rect, k: &crate::trikots::Trikot) {
-        let tex = k.textur.as_ref().and_then(|p| self.trikots.borrow_mut().entry(std::path::PathBuf::from(format!("{p:?}"))).or_insert_with(|| {
+        let tex = k.textur.as_ref().and_then(|p| self.trikots.borrow_mut().entry(std::path::PathBuf::from(format!("{} {p:?}", crate::trikots::STAND.load(std::sync::atomic::Ordering::Relaxed)))).or_insert_with(|| {
             let (w, h, mut px) = crate::trikots::ftex_rgba(&p.lesen()?, 512)?;
             // transparent parts take the shirt colour, as in the game (dark kits are mostly transparent)
             let [_, r0, g0, b0] = k.farben[0].to_be_bytes();
@@ -1352,6 +1373,7 @@ impl Ui {
     /// This frame's typing into `s`: letters, Backspace and Ctrl+V (paste), at most `max` characters. Every text field
     /// goes through here (23.11.: the country/club search read the keys itself after they were already taken).
     pub fn tippen(&self, s: &mut String, max: usize) -> bool {
+        if gesperrt() { return false; }
         self.tippt.set(true);
         let vorher = s.clone();
         let strg = is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl) || is_key_down(KeyCode::LeftSuper);
@@ -1586,10 +1608,17 @@ pub fn ring(cx: f32, cy: f32, r: f32, d: f32, teil: f32, c: Color) {
 pub fn fokus_blatt(o: &Rect) -> bool { o.w >= 900.0 && o.h >= 90.0 }
 /// Keys and mouse buttons, pressed for real or by the controller (controller.rs). Like draw_circle they take the place of
 /// macroquad's in every page.
-pub fn is_key_pressed(k: KeyCode) -> bool { macroquad::input::is_key_pressed(k) || crate::controller::taste_nehmen(k) }
-pub fn is_mouse_button_pressed(b: MouseButton) -> bool { macroquad::input::is_mouse_button_pressed(b) || crate::controller::knopf_neu(b) }
-pub fn is_mouse_button_down(b: MouseButton) -> bool { macroquad::input::is_mouse_button_down(b) || b == MouseButton::Left && crate::controller::maus().unten }
-pub fn is_mouse_button_released(b: MouseButton) -> bool { macroquad::input::is_mouse_button_released(b) || b == MouseButton::Left && crate::controller::maus().los }
+/// Nothing for what lies behind a window (`Ui::eingabe_sperren`).
+pub fn is_key_pressed(k: KeyCode) -> bool { !gesperrt() && (macroquad::input::is_key_pressed(k) || crate::controller::taste_nehmen(k)) }
+pub fn is_mouse_button_pressed(b: MouseButton) -> bool { !gesperrt() && (macroquad::input::is_mouse_button_pressed(b) || crate::controller::knopf_neu(b)) }
+pub fn is_mouse_button_down(b: MouseButton) -> bool { !gesperrt() && (macroquad::input::is_mouse_button_down(b) || b == MouseButton::Left && crate::controller::maus().unten) }
+pub fn is_mouse_button_released(b: MouseButton) -> bool { !gesperrt() && (macroquad::input::is_mouse_button_released(b) || b == MouseButton::Left && crate::controller::maus().los) }
+thread_local! { static SPERRE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+/// Is what is drawn now behind a window?
+pub fn gesperrt() -> bool { SPERRE.with(|s| s.get()) }
+fn sperre_setzen(an: bool) -> bool { SPERRE.with(|s| s.replace(an)) }
+/// The frame's input, kept for the window while the page behind it is drawn.
+pub struct Eingabe { maus: Vec2, clicked: bool, wheel: f32, typed: Vec<char>, key_back: bool, key_enter: bool, tasten_klick: bool, vorher: bool }
 /// The clickable place next in direction `d` (a unit vector) from `von`: the nearest one, places in line first.
 pub fn fokus_naechster(orte: &[Rect], von: Rect, d: Vec2) -> Option<Rect> {
     let v = von.center();
@@ -1599,7 +1628,9 @@ pub fn fokus_naechster(orte: &[Rect], von: Rect, d: Vec2) -> Option<Rect> {
         let vor = (o.center() - v).dot(d);
         if vor <= 2.0 { return None; }
         let (l, q) = if d.x != 0.0 { (luecke(von.x, von.x + von.w, o.x, o.x + o.w), luecke(von.y, von.y + von.h, o.y, o.y + o.h)) } else { (luecke(von.y, von.y + von.h, o.y, o.y + o.h), luecke(von.x, von.x + von.w, o.x, o.x + o.w)) };
-        Some((l + 0.05 * vor + 3.0 * q, *o))
+        // to the side, the same row wins over the row above or below, even across a wide gap
+        let zeile = if d.x != 0.0 && q > 0.0 { 300.0 } else { 0.0 };
+        Some((l + 0.05 * vor + 3.0 * q + zeile, *o))
     }).min_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1)
 }
 /// Circles with as many corners as their size needs: macroquad's own have 20, which shows from about 30 units on.
@@ -1818,6 +1849,31 @@ mod farb_tests {
         assert_eq!(seitentaste_aus(false, true, false), Some(true));
         for x in [(false, false, false), (true, true, false), (true, false, true), (false, true, true)] { assert_eq!(seitentaste_aus(x.0, x.1, x.2), None); }
     }
+    /// Escape for an open window went to the page behind it, because whoever asks first takes it.
+    #[test]
+    fn hinter_einem_fenster_kommt_nichts_an() {
+        crate::controller::taste_druecken(KeyCode::Escape);
+        let vorher = sperre_setzen(true);
+        assert!(!is_key_pressed(KeyCode::Escape) && !crate::controller::taste_nehmen(KeyCode::Escape));
+        for b in [MouseButton::Left, MouseButton::Right] { assert!(!is_mouse_button_pressed(b) && !is_mouse_button_down(b) && !is_mouse_button_released(b)); }
+        sperre_setzen(vorher);
+        assert!(crate::controller::taste_nehmen(KeyCode::Escape), "the window still gets it");
+    }
+    /// Fabian 26.12.: normal, 70-79, 80-89, 90 and more; a range or an unknown value gives nothing away.
+    #[test]
+    fn farben_der_spielerwerte() {
+        for (v, s) in [(40.0, 0), (69.0, 0), (69.4, 0), (69.6, 1), (70.0, 1), (79.0, 1), (80.0, 2), (89.0, 2), (90.0, 3), (99.0, 3), (f32::NAN, 0)] { assert_eq!(wert_stufe(v), s, "{v}"); }
+        for thema in 0..3 {
+            Theme::set(thema, 0xd4152f, 0x38bdf8);
+            let f = Theme::wert_farben();
+            for (i, x) in f.iter().enumerate() {
+                for g in [Theme::grund(), Theme::flaeche(), Theme::erhoehung()] { assert!(kontrast(*x, g) >= 4.5, "{thema} {i}: {}", kontrast(*x, g)); }
+                assert!(*x != Theme::problem() && f[..i].iter().all(|y| y != x), "{thema} {i}");
+            }
+            assert_eq!((Theme::wert_spanne((81.0, 88.0)), Theme::wert_spanne((78.0, 82.0)), Theme::wert_spanne((85.0, 85.0))), (f[2], f[0], f[2]));
+        }
+        Theme::set(0, 0xd4152f, 0x38bdf8);
+    }
     #[test]
     fn akzent_bleibt_lesbar() {
         let hell = hex(0xf6f3ee);
@@ -1851,5 +1907,8 @@ mod fokus_tests {
         let z = [Rect::new(0.0, 0.0, 1100.0, 42.0), Rect::new(0.0, 42.0, 1100.0, 42.0), Rect::new(0.0, 84.0, 1400.0, 900.0)];
         assert_eq!(super::fokus_naechster(&z, z[0], vec2(0.0, 1.0)), Some(z[1]));
         assert_eq!(super::fokus_naechster(&z, z[1], vec2(0.0, 1.0)), None);
+        // the club page: right from the switch goes to the field far away in its row, not to the tab just below
+        let k = [Rect::new(160.0, 50.0, 80.0, 28.0), Rect::new(420.0, 48.0, 200.0, 32.0), Rect::new(170.0, 84.0, 70.0, 28.0), Rect::new(250.0, 84.0, 70.0, 28.0)];
+        assert_eq!(super::fokus_naechster(&k, k[0], vec2(1.0, 0.0)), Some(k[1]));
     }
 }

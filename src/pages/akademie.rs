@@ -66,12 +66,8 @@ pub(super) fn akademie(ui: &mut Ui, v: &mut View, c: &mut Career) {
         let ka = Rect::new(rt.x, y - 22.0, rt.w, rt.y + rt.h - 4.0 - (y - 22.0));
         let sk = bereich(ui, v, ka);
         y -= sk;
-        let w = crate::wertung::ohne_werte;
         for (i, s) in kader {
-            ui.pos_tag(rt.x + 14.0, y - 6.0, pos_de(&s.pos));
-            ui.text(&ui.fit(&s.name, 14.0, rt.w * 0.4), rt.x + 62.0, y, 14.0, Theme::text());
-            // the potential as a range: an estimate, the scouting of foreign youths is not exact
-            ui.text(&crate::tf!("ui.jugend.fremd.zeile", s.age, format!("{:.0}", w(s.ovr)), format!("{:.0}", w(s.pot - 4.0)), format!("{:.0}", w(s.pot + 4.0)), s.tore), rt.x + rt.w * 0.45, y, 13.0, Theme::text2());
+            jugend_zeile(ui, s, rt.x + 14.0, y, rt.w);
             if ui.button(Rect::new(rt.x + rt.w - 100.0, y - 17.0, 86.0, 24.0), crate::inhalt::t("ui.jugend.fremd.holen"), false) { aktion = Some(i); }
             y += 26.0;
         }
@@ -108,6 +104,26 @@ pub(super) fn hochziehen(v: &mut View, c: &mut Career, p: usize) {
     v.toast(&crate::tf!("ui.game.rueckt_zu_den_profis_auf", c.world.players[p].name), true);
 }
 
+/// A player of a rival academy at the baseline `y`; the potential as a range: an estimate, the scouting of foreign youths is not exact.
+pub(super) fn jugend_zeile(ui: &Ui, s: &crate::game::YSpieler, x: f32, y: f32, b: f32) {
+    let w = crate::wertung::ohne_werte;
+    ui.pos_tag(x, y - 6.0, pos_de(&s.pos));
+    ui.text(&ui.fit(&s.name, 14.0, b * 0.4), x + 48.0, y, 14.0, Theme::text());
+    ui.text(&crate::tf!("ui.jugend.fremd.zeile", s.age, format!("{:.0}", w(s.ovr)), format!("{:.0}", w(s.pot - 4.0)), format!("{:.0}", w(s.pot + 4.0)), s.tore), x + b * 0.45 - 14.0, y, 13.0, Theme::text2());
+}
+/// The four parts of a youth strength as bars from `r`'s top on; returns the y below them.
+pub(super) fn jugend_teile(ui: &Ui, j: &crate::jugend::Jugend, r: Rect) -> f32 {
+    let jugend_farbe = hex(0x2dd4bf);
+    let mut y = r.y;
+    for (key, w, g) in [("ui.jugend.teil.anlagen", j.anlagen, "staerke.anlagen"), ("ui.jugend.teil.stab", j.stab, "staerke.stab"), ("ui.jugend.teil.region", j.region, "staerke.region"), ("ui.jugend.teil.tradition", j.tradition, "staerke.tradition")] {
+        ui.text(crate::inhalt::t(key), r.x, y + 4.0, 15.0, Theme::text());
+        ui.bar(r.x + 144.0, y - 6.0, r.w - 228.0, 10.0, w / 10.0, jugend_farbe);
+        ui.text_right(&format!("{:.1} · {:.0} %", w, crate::regeln::f("jugendakademie", g) * 100.0), r.x + r.w, y + 4.0, 14.0, Theme::text2());
+        y += 34.0;
+    }
+    y
+}
+
 /// Akademie overview: youth strength with its four parts, youth reputation, the training guests and who is ready.
 fn akademie_uebersicht(ui: &mut Ui, v: &mut View, c: &mut Career) {
     let jugend_farbe = hex(0x2dd4bf);
@@ -119,12 +135,7 @@ fn akademie_uebersicht(ui: &mut Ui, v: &mut View, c: &mut Career) {
     for s in 0..5 { draw_poly(l.x + 140.0 + s as f32 * 24.0, l.y + 80.0, 5, 10.0, -90.0, if s < c.jugend_ruf() as usize { Theme::gold() } else { Theme::ueberlagerung() }); }
     ui.text(crate::inhalt::t("ui.jugend.ruf"), l.x + 130.0, l.y + 62.0, 13.0, Theme::gedaempft());
     let mut y = l.y + 130.0;
-    for (key, w, g) in [("ui.jugend.teil.anlagen", j.anlagen, "staerke.anlagen"), ("ui.jugend.teil.stab", j.stab, "staerke.stab"), ("ui.jugend.teil.region", j.region, "staerke.region"), ("ui.jugend.teil.tradition", j.tradition, "staerke.tradition")] {
-        ui.text(crate::inhalt::t(key), l.x + 16.0, y + 4.0, 15.0, Theme::text());
-        ui.bar(l.x + 160.0, y - 6.0, l.w - 260.0, 10.0, w / 10.0, jugend_farbe);
-        ui.text_right(&format!("{:.1} · {:.0} %", w, crate::regeln::f("jugendakademie", g) * 100.0), l.x + l.w - 16.0, y + 4.0, 14.0, Theme::text2());
-        y += 34.0;
-    }
+    y = jugend_teile(ui, &j, Rect::new(l.x + 16.0, y, l.w - 32.0, 0.0));
     if let Some(b) = j.bekannt.filter(|b| *b >= 7.0) { ui.text(&crate::tf!("ui.jugend.bekannt", b), l.x + 16.0, y + 6.0, 13.0, Theme::gedaempft()); }
     // the scouting tournament, once a season
     let schon = c.sichtung_saison == c.world.season + 1;

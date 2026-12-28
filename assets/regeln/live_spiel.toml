@@ -66,8 +66,10 @@ prog_anteil = 0.3
 trend_spiele = 3
 # actions in the last third at least, before the share per side (left, centre, right) says anything
 seiten_ab = 10
-# Player of the match: added to the grade per goal, assist, save, ball won, less per ball lost; winners ahead; minutes at least
+# Player of the match: added to the grade per goal, assist, save, ball won, less per ball lost; winners ahead; minutes at least;
+# how far below the best grade he may be
 [mann]
+note_abstand = 0.5
 tor = 0.5
 vorlage = 0.3
 parade = 0.08

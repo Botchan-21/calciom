@@ -60,8 +60,7 @@ fn kooperationen(ui: &mut Ui, v: &mut View, c: &mut Career) {
         y += r.h + 10.0;
     }
     if eigene.is_empty() && c.koop_oben().is_none() {
-        let h = ui.paragraph(crate::inhalt::t("ui.seiten_farm.noch_kein_partnerverein_ein_farmteam"), l.x + 14.0, y + 8.0, 16.0, l.w - 28.0, Theme::text2());
-        if c.world.leagues[c.league()].stufe > 1 { ui.paragraph(crate::inhalt::t("ui.farm.oben.hinweis"), l.x + 14.0, h + 12.0, 16.0, l.w - 28.0, Theme::text2()); }
+        y = ui.paragraph(crate::inhalt::t("ui.seiten_farm.noch_kein_partnerverein_ein_farmteam"), l.x + 14.0, y + 8.0, 16.0, l.w - 28.0, Theme::text2()) + 4.0;
     }
     for &ki in &eigene {
         let k = c.world.koops[ki].clone();
@@ -88,6 +87,8 @@ fn kooperationen(ui: &mut Ui, v: &mut View, c: &mut Career) {
         if ui.button(Rect::new(r.x + 164.0, r.y + r.h - 40.0, 140.0, 30.0), crate::inhalt::t("ui.seiten_farm.kuendigen"), false) { aktion = Some((ki, 1)); }
         y += r.h + 10.0;
     }
+    // when a bigger club asks us (farm.rs koop_oben_anfrage), also in the top division, where none does (Kai 27.12.)
+    if c.koop_oben().is_none() && c.world.erste_von(c.own).is_none() && y + 120.0 < l.y + l.h { ui.paragraph(crate::inhalt::t("ui.farm.oben.hinweis"), l.x + 14.0, y + 8.0, 16.0, l.w - 28.0, Theme::text2()); }
     if let Some((ki, a)) = aktion { if a == 0 { c.koop_verlaengern(ki); v.toast(crate::inhalt::t("ui.seiten_farm.um_eine_saison_verlaengert"), true); } else { let t = c.koop_kuendigen(ki); v.toast(&t, true); } }
     if let Some(p) = rueck { match c.leihe_zurueckrufen(p) { Ok(t) => v.toast(&t, true), Err(e) => v.toast(&e, false) } }
 
@@ -141,7 +142,7 @@ fn kooperationen(ui: &mut Ui, v: &mut View, c: &mut Career) {
         ui.text(&crate::tf!("ui.seiten_farm.staerke", c.world.leagues[cl.league].anzeige(), format!("{:.0}", crate::wertung::verein(&c.world, a.club))), b.x + 52.0, b.y + 42.0, 13.0, Theme::text2());
         ui.text_right(&crate::tf!("zentrale.bis", date::long(a.frist / date::SEASON_DAYS, a.frist % date::SEASON_DAYS)), b.x + b.w - 12.0, b.y + 22.0, 13.0, Theme::gedaempft());
         ui.text(&crate::tf!("ui.seiten_farm.fordert_im_jahr_mindestens_leihspieler", money(a.betrag), a.min_leihen, if a.bleiben { crate::inhalt::t("ui.wort.ja") } else { crate::inhalt::t("ui.wort.nein") }), b.x + 14.0, b.y + 66.0, 14.0, Theme::text());
-        ui.text(&ui.fit(&format!("„{}“", a.grund), 14.0, b.w - 28.0), b.x + 14.0, b.y + 86.0, 14.0, Theme::text2());
+        ui.text(&ui.fit(&crate::tf!("ui.duell.zitat", a.grund), 14.0, b.w - 28.0), b.x + 14.0, b.y + 86.0, 14.0, Theme::text2());
         if !a.antwort.is_empty() { ui.text(&ui.fit(&a.antwort, 13.0, b.w - 28.0), b.x + 14.0, b.y + 104.0, 13.0, Theme::akzent()); }
         let bw = (b.w - 40.0) / 3.0;
         if ui.button(Rect::new(b.x + 10.0, b.y + b.h - 30.0, bw, 24.0), crate::inhalt::t("lb.aktion.annehmen"), false) { antwort = Some((a.id, crate::id("annehmen"))); }

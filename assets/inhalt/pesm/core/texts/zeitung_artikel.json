@@ -86,7 +86,7 @@
   "zt.art.verletzung.ticker.einstieg": ["{name} ({verein}) fällt {dauer} aus.", "Pause für {name}: {dauer}."],
   "zt.art.verletzung.fakten": ["Der Trainer muss nun umbauen.", "Wer die Lücke füllt, wird sich im Training zeigen.", "Die medizinische Abteilung kümmert sich um die Rückkehr."],
 
-  "zt.art.tabelle.boulevard.titel": ["{erster} grüßt von ganz oben!", "Tabellen-Beben: {erster} ganz vorn", "Wer stoppt {erster}?", "Spitzenreiter {erster} zieht davon"],
+  "zt.art.tabelle.boulevard.titel": ["{erster} grüßt von ganz oben!", "Tabellen-Beben: {erster} ganz vorn", "{liga}: Wer stoppt Tabellenführer {erster}?", "Spitzenreiter {erster} zieht davon"],
   "zt.art.tabelle.qualitaet.titel": ["{liga}: {erster} führt", "Tabellenbild: {erster} vor {spitze_zwei}", "{liga}: Wo {verein} steht", "Die Tabelle im Blick: {erster} vorn"],
   "zt.art.tabelle.regional.titel": ["{verein} auf Platz {platz}: eine Zwischenbilanz", "Wo steht {verein}? Die Tabelle erklärt", "Platz {platz} für {verein}"],
   "zt.art.tabelle.fan.titel": ["Tabellen-Talk: Platz {platz}, zufrieden?", "Wo landen wir am Ende? Platz {platz} aktuell", "Tabellenrechner auspacken: {verein} auf {platz}"],

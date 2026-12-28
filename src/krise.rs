@@ -120,4 +120,80 @@ mod tests {
         assert_eq!(serde_json::to_string(&c).unwrap(), vorher, "the state is exactly the one before");
         assert!(!c.rueckgaengig(), "one step back only");
     }
+    /// A result from FL27 or entered by hand is taken back to right before the match, not to the day before (kuka205
+    /// 26.12.): the league, a cup tie with its next draw, the press; the same FL27 result can be booked again.
+    #[test]
+    fn gebuchtes_spiel_zuruecknehmen() {
+        use crate::{fl27::{doc, Spieler, Stand, BALLTOUCH, GOAL}, game::Wo, pages::KoOffen};
+        let w = crate::world::testwelt(7);
+        // a club with a single knock-out tie ahead, both sides with squads (no amateurs)
+        let voll = |k: usize| w.clubs.get(k).is_some_and(|c| c.squad.len() > 14);
+        let (ci, i, own) = w.cups.iter().enumerate().find_map(|(ci, k)| k.fx.iter().enumerate().find(|(i, x)| k.kind == 0 && x.f.hg < 0 && voll(x.f.h) && voll(x.f.a) && w.ko_offen(ci, *i, 1, 1)).map(|(i, x)| (ci, i, x.f.h))).unwrap();
+        let mut c = Career::new(w, own, "Test");
+        c.save_name = format!("undo-test-{}", std::process::id());
+        let bild = |c: &Career| serde_json::to_string(c).unwrap();
+        let zurueck = |c: &mut Career, vorher: &str, was: &str| {
+            assert!(c.today_match().is_none() && c.press.is_some() && c.undo_vor_spiel(), "{was}: booked, questions open, the button is there");
+            assert!(c.rueckgaengig() && bild(c) == vorher, "{was}: right before the match");
+            assert!(!c.undo_vor_spiel(), "{was}: nothing left to undo");
+        };
+        // as the window does it: Undo holds the day before when the match day comes
+        c.undo_merken();
+        c.end_day().unwrap();
+        let heute = c.world.day;
+        for pokal in [false, true] {
+            if pokal {
+                // ours is the last tie of the round: the next one is drawn with the result
+                let stage = c.world.cups[ci].fx[i].stage;
+                for (k, x) in c.world.cups[ci].fx.iter_mut().enumerate().filter(|(_, x)| x.stage == stage) { if k == i { x.f.day = heute; } else if x.f.hg < 0 { (x.f.hg, x.f.ag) = (1, 0); } }
+            } else {
+                let l = c.league();
+                c.world.leagues[l].fixtures.iter_mut().find(|f| f.hg < 0 && (f.h == own || f.a == own)).unwrap().day = heute;
+            }
+            let (wo, k) = c.today_match().unwrap();
+            assert_eq!(matches!(wo, Wo::Pokal(x) if x == ci), pokal);
+            assert!(!c.undo_vor_spiel());
+            let (f, runden) = (c.fixture((wo, k)), c.world.cups[ci].fx.len());
+            let vorher = bild(&c);
+            // by hand; a level cup tie goes on by the answer who won
+            let res = c.hand_ergebnis((1, 1));
+            assert!(c.eigenes_buchen(KoOffen::Hand(res), pokal.then_some((true, true))).1.is_ok());
+            assert_eq!(c.world.cups[ci].fx.len() > runden, pokal, "the next round is drawn");
+            zurueck(&mut c, &vorher, "by hand");
+            // from FL27, twice the same match
+            let seite = |k: usize| vec![Spieler { platz: 9, pid: c.world.players[c.world.clubs[k].squad[9]].id, w: vec![(BALLTOUCH, [9; 9]), (GOAL, [0, (k == f.h) as u32, 0, 0, 0, 0, 0, 0, 0])] }];
+            let st = Stand { s: [seite(f.h), seite(f.a)] };
+            let d = doc(&st, "undo".into(), c.world.clubs[f.h].id, c.world.clubs[f.a].id, &Default::default(), None);
+            for _ in 0..2 {
+                let (_, r) = c.eigenes_buchen(KoOffen::Doc(Box::new(d.clone())), None);
+                assert!(r.is_ok(), "{r:?}");
+                assert_eq!(c.last_result.as_ref().map(|r| (r.hg, r.ag)), Some((1, 0)));
+                zurueck(&mut c, &vorher, "from FL27");
+            }
+            // played, so the cup tie is next
+            let r = c.prepare_match(None);
+            c.apply_own_match(r);
+            c.press = None;
+        }
+        let _ = std::fs::remove_dir_all(c.karriere_dir());
+        for e in ["json", "info"] { let _ = std::fs::remove_file(c.save_path().with_extension(e)); }
+    }
+    /// FL27's database was written after the match: Undo makes the next look notice the difference, so it is written again.
+    #[test]
+    fn rueckgaengig_schreibt_die_datenbank_neu() {
+        let mut c = Career::new(crate::world::testwelt(7), 0, "Test");
+        c.save_name = format!("undo-db-test-{}", std::process::id());
+        c.fl27_welt = "x".into();
+        let jetzt = std::time::Instant::now();
+        c.db_beobachten(jetzt);
+        c.db_unruhe = None; // written
+        c.undo_merken();
+        c.world.players[0].no = 98;
+        c.db_beobachten(jetzt);
+        assert!(c.db_unruhe.take().is_some(), "written with the new value");
+        assert!(c.rueckgaengig());
+        c.db_beobachten(jetzt);
+        assert!(c.db_unruhe.is_some(), "the old value goes back into the database");
+        for e in ["json", "info"] { let _ = std::fs::remove_file(c.save_path().with_extension(e)); }
+    }
 }

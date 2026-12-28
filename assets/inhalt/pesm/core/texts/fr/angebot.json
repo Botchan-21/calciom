@@ -27,6 +27,8 @@
  "gs.angebot.grund.ehrgeiz.minus": "Son ambition est modeste.",
  "gs.angebot.grund.ruf.plus": "%1 est un plus grand club.",
  "gs.angebot.grund.ruf.minus": "%1 n'est pas un cran au-dessus.",
+ "gs.angebot.grund.aufstieg.plus": "Avec %1, il jouerait dans une équipe plus forte.",
+ "gs.angebot.grund.rivale.minus": "%1 est le grand rival.",
  "gs.angebot.grund.loyalitaet.plus": "Son attachement au club n'est pas fort.",
  "gs.angebot.grund.loyalitaet.minus": "Il est attaché au club.",
  "gs.angebot.grund.wechselbereitschaft.plus": "Il a déjà pensé à partir.",

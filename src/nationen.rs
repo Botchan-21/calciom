@@ -47,6 +47,7 @@ pub fn name_anzeige(w: &World, n: u16) -> String { anzeige(&name(w, n)) }
 pub fn anzeige(de: &str) -> String { anzeige_in(crate::inhalt::sprache(), de) }
 pub fn anzeige_in(s: crate::inhalt::Sprache, de: &str) -> String {
     if s == crate::inhalt::Sprache::De { return de.to_string(); }
+    if de.contains(" / ") { return de.split(" / ").map(|l| anzeige_in(s, l)).collect::<Vec<_>>().join(" / "); } // a coach with two passports
     let fest = || FEST.iter().find(|(_, k)| crate::inhalt::t_in(crate::inhalt::Sprache::De, k) == de).map(|(_, k)| crate::inhalt::t_in(s, k).to_string());
     (s != crate::inhalt::Sprache::En).then(fest).flatten().unwrap_or_else(|| englisch(de))
 }
@@ -122,6 +123,12 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn zwei_paesse_beide_uebersetzt() {
+        assert_eq!(anzeige_in(crate::inhalt::Sprache::En, "Kroatien / Deutschland"), "Croatia / Germany");
+        assert_eq!(anzeige_in(crate::inhalt::Sprache::De, "Kroatien / Deutschland"), "Kroatien / Deutschland");
+    }
 
     /// The table in one pass gives every number `name` gives.
     #[test]

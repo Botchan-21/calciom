@@ -143,10 +143,11 @@ impl X11Display {
             8 => {
                 event_handler.mouse_leave_event();
             }
-            9 => {
+            // CalcioM: detail 5 (NotifyPointer) only says where the mouse is, the window has no focus
+            9 if event.xfocus.detail != 5 => {
                 event_handler.window_restored_event();
             }
-            10 => {
+            10 if event.xfocus.detail != 5 => {
                 event_handler.window_minimized_event();
             }
             22 => {

@@ -4946,13 +4946,13 @@ async function importFiles(files, kind, opts = {}) {
   }
   renderLogos(); renderTint(); return last;
 }
-$('#btnFileSponsor').addEventListener('click', () => $('#fileSponsor').click());
-$('#btnFileCrest').addEventListener('click', () => $('#fileCrest').click());
+$('#btnFileSponsor').addEventListener('click', () => pickFile($('#fileSponsor')));
+$('#btnFileCrest').addEventListener('click', () => pickFile($('#fileCrest')));
 $('#fileSponsor').addEventListener('change', e => { importFiles([...e.target.files], 'sponsor'); e.target.value = ''; });
 $('#fileCrest').addEventListener('change', e => { importFiles([...e.target.files], 'crest'); e.target.value = ''; });
-$('#btnFileOther').addEventListener('click', () => $('#fileOther').click());
+$('#btnFileOther').addEventListener('click', () => pickFile($('#fileOther')));
 $('#fileOther').addEventListener('change', async e => { const lg = await importFiles([...e.target.files], 'other'); e.target.value = ''; if (lg) { const sl = S.slots.filter(x => x.kind === 'other'); if (sl.length && S.loaded) await placeInSlots(sl, lg.id); } });
-$('#btnFileBrand').addEventListener('click', () => $('#fileBrand').click());
+$('#btnFileBrand').addEventListener('click', () => pickFile($('#fileBrand')));
 $('#fileBrand').addEventListener('change', e => { importFiles([...e.target.files], 'brand'); e.target.value = ''; });
 
 /* ---------------------------------------------------------------- modals */
@@ -5067,7 +5067,7 @@ $$('#arCols input').forEach(i => i.addEventListener('input', () => { ARM.mode = 
 ['arDir', 'arFit', 'arCrest'].forEach(id => $('#' + id).addEventListener('change', armLive));
 $('#arApply').addEventListener('click', () => { ARM.mode = 'stripes'; armApply(); });
 $('#arCommons').addEventListener('click', () => commonsDialog('armband', 'captain armband'));
-$('#arFile').addEventListener('click', () => $('#fileArmband').click());
+$('#arFile').addEventListener('click', () => pickFile($('#fileArmband')));
 $('#fileArmband').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { ARM.img = await fileToCanvas(f); ARM.mode = 'image'; armApply(); } catch (_) { toast('Image cannot be loaded: ' + f.name, 'err'); } });
 $('#arRemove').addEventListener('click', () => { const sl = S.slots.find(x => x.kind === 'armband'), lg = armLogo(); if (sl && sl.layerId) assignLogo(sl, null); if (lg) deleteLogo(lg); });
 
@@ -5799,17 +5799,19 @@ async function cmPick(done, inp) {
   const j = await cmWindow('folder', inp); if (!j) { K.autoNext = false; return; }
   toast(`Folder “${j.name}” chosen.`, 'ok'); done(cmDir(j.nr, '', j.name));
 }
-/* “Open kit…”: one kit file. Inside CalcioM through its file window (the browser's own may stay invisible there) */
+/* “Open kit…”: one kit file */
 async function openKitFile(f) {
   if (!/\.(ftex|dds)$/i.test(f.name)) return openKit(f);
   K.sel = mkEntry('', { name: f.name, get: async () => f }); return kLoadSel();                    // game textures go the way of the kits list
 }
-async function openKitPick() {
-  const inp = $('#fileKit'); if (!('__CALCIOM' in window)) { inp.click(); return; }
+/* a file for the file field `inp`: inside CalcioM one file through its file window, handed to the field as if picked there */
+async function pickFile(inp) {
+  if (!('__CALCIOM' in window)) { inp.click(); return; }
   const j = await cmWindow('file', inp); if (!j) return;
   try {
     const r = await fetch(`/api/ordner/datei?nr=${j.nr}`, { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status);
-    await openKitFile(new File([await r.blob()], j.name));
+    const d = new DataTransfer(); d.items.add(new File([await r.blob()], j.name, { type: /\.svg$/i.test(j.name) ? 'image/svg+xml' : '' }));   // an SVG is only drawn with its type
+    inp.files = d.files; inp.dispatchEvent(new Event('change'));
   } catch (e) { toast(`${j.name}: ${(e && e.message) || e}`, 'err'); }
 }
 /* the browser's quick picker (reading only); where it is refused or no window shows up, a button opens CalcioM's */
@@ -5981,7 +5983,7 @@ function renderGenPal() {
 }
 $$('#gCols .gc').forEach(i => i.addEventListener('input', () => { i.previousElementSibling.checked = true; }));
 const genColors = () => $$('#gCols .gcol').filter(l => $('.gon', l).checked).map(l => unhex($('.gc', l).value));
-$('#gCrestFile').addEventListener('click', () => $('#fileCrest').click());
+$('#gCrestFile').addEventListener('click', () => pickFile($('#fileCrest')));
 $('#gCrestCommons').addEventListener('click', () => commonsDialog('crest'));
 
 function genTargets(r, selP, cols) {
@@ -6155,8 +6157,8 @@ $('#kGrid3d').addEventListener('click', () => {
 
 
 /* ---------------------------------------------------------------- toolbar / keyboard */
-$('#btnOpen').addEventListener('click', openKitPick);
-$('#btnOpen2').addEventListener('click', openKitPick);
+$('#btnOpen').addEventListener('click', () => pickFile($('#fileKit')));
+$('#btnOpen2').addEventListener('click', () => pickFile($('#fileKit')));
 $('#fileKit').addEventListener('change', e => { if (e.target.files[0]) openKitFile(e.target.files[0]); e.target.value = ''; });
 $('#btnSave').addEventListener('click', savePNG);
 $('#btnUndo').addEventListener('click', doUndo); $('#btnRedo').addEventListener('click', doRedo);
@@ -6200,6 +6202,9 @@ window.addEventListener('keyup', e => {
   if (e.key === ' ') { S.space = false; setTool(S.tool); }
   if (e.key.toLowerCase() === 'o') holdOrig(false);
 });
+
+/* a click in the view: CalcioM gives the embedded window the keyboard (kitstudio.rs, TASTEN) */
+if ('__CALCIOM' in window) window.addEventListener('pointerdown', () => { fetch('/api/tasten', { method: 'POST' }).catch(() => { }); }, true);
 
 /* drag & drop */
 window.addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('dragover'); });
@@ -6522,6 +6527,7 @@ function openSider() {
         const fz = await (await fetch(`/api/sider_fertig?${qs}${cp ? '&kopie=1' : ''}`, { method: 'POST' })).json();
         if (fz.fehler) throw new Error(`The ${files.length} files are in ${where}, but map.txt / order.ini could not be updated: ${fz.fehler}`);
         toast(`Saved to ${where} (${files.length} files)${fz.kopiert ? ` + ${fz.kopiert} other kits copied` : ''} · ${fz.liste} · map.txt: ${fz.karte}`, 'ok');
+        if (fz.neustart) toast('FL27 is running and has read map.txt already: restart FL27, or it keeps showing the club\'s old kits.', 'warn', ['OK', () => {}]);
         // the preview shows the saved kits at once: CalcioM reads them again, the kits side by side are built anew
         setBusyMsg('Reading the kits again…'); kitMarkSaved();
         for (let i = 0; TV.loading && i < 50; i++) await sleep(100);
@@ -7175,7 +7181,7 @@ async function autoReport(src) {                                                
     else if (!KR.rep) { const info = $('#kRepInfo'); if (info) { info.textContent = 'No KIT_LOGO_REPORT.xml in that folder – brand filters need it (“Detect brands…” or “Load report…”).'; info.classList.add('bad'); } }
   } catch (e) { toast('KIT_LOGO_REPORT.xml in the folder is invalid: ' + e.message, 'warn'); }
 }
-$('#kRepLoad').addEventListener('click', () => $('#kRepFile').click());
+$('#kRepLoad').addEventListener('click', () => pickFile($('#kRepFile')));
 $('#kRepFile').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   try { setReport(parseReport(await f.text()), f.name); toast(`Report loaded: ${KR.rep.clubs} clubs.`, 'ok'); } catch (err) { toast('Cannot use ' + f.name + ': ' + err.message, 'err'); }
@@ -7356,7 +7362,7 @@ function bdRow(name, extra) {
   e.querySelector('.rn').textContent = name; e.querySelector('.rq').value = row.q;
   e.querySelector('.rgo').onclick = () => bdSearch(row, e.querySelector('.rq').value.trim() || row.q);
   e.querySelector('.rq').addEventListener('keydown', ev => { if (ev.key === 'Enter') bdSearch(row, e.querySelector('.rq').value.trim() || row.q); });
-  const fi = e.querySelector('input[type=file]'); e.querySelector('.rfile').onclick = () => fi.click();
+  const fi = e.querySelector('input[type=file]'); e.querySelector('.rfile').onclick = () => pickFile(fi);
   fi.onchange = () => { for (const f of [...fi.files]) row.cards.push({ file: f, title: f.name, thumb: URL.createObjectURL(f), on: true }); fi.value = ''; bdRowDraw(row); };
   host.appendChild(e); bdRowDraw(row); return row;
 }

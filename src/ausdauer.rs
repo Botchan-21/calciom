@@ -51,7 +51,9 @@ impl World {
             let ab = self.ermuedung(p, m as f32, res.et && am_ende(p)) * wetter;
             let pl = &mut self.players[p];
             pl.fit = (pl.fit - ab).max(20.0);
-            if (m as f32) < a("ueberlastung.ab_minuten") || pl.inj > 0 { continue; }
+            // hurt in this very match (booked right after this): no second injury on top. Only FL27 matches, simulated ones stay as they were
+            let schon = res.fl27.is_some() && res.injuries.iter().any(|i| i.0 == p);
+            if (m as f32) < a("ueberlastung.ab_minuten") || pl.inj > 0 || schon { continue; }
             let r = self.ueberlastung_risiko(p, vorher);
             if r <= 0.0 || !self.rng.chance(r) { continue; }
             let w: Vec<f32> = crate::mensch::arr("ausdauer", "ueberlastung.gewichte").iter().map(|x| x.as_f64().unwrap_or(0.0) as f32).collect();

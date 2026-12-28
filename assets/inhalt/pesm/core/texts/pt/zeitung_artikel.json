@@ -86,7 +86,7 @@
   "zt.art.verletzung.ticker.einstieg": ["{name} ({verein}) fica fora por {dauer}.", "Parada forçada para {name} ({verein}): {dauer}."],
   "zt.art.verletzung.fakten": ["O técnico agora vai ter que mexer no time.", "Quem fica com a vaga, os treinos vão dizer.", "O departamento médico trabalha na recuperação."],
 
-  "zt.art.tabelle.boulevard.titel": ["{erster} dá tchauzinho lá do topo!", "Terremoto na classificação: {erster} na frente", "Quem consegue parar {erster}?", "Na liderança, {erster} dispara"],
+  "zt.art.tabelle.boulevard.titel": ["{erster} dá tchauzinho lá do topo!", "Terremoto na classificação: {erster} na frente", "{liga}: quem consegue parar o líder {erster}?", "Na liderança, {erster} dispara"],
   "zt.art.tabelle.qualitaet.titel": ["{liga}: {erster} lidera", "Panorama da classificação: {erster} à frente de {spitze_zwei}", "{liga}: a situação de {verein}", "Classificação em foco: {erster} na frente"],
   "zt.art.tabelle.regional.titel": ["{verein} na posição {platz}: um balanço parcial", "Onde está {verein}? A classificação explicada", "Posição {platz} para {verein}"],
   "zt.art.tabelle.fan.titel": ["Papo de classificação: posição {platz}, tá bom?", "Onde a gente vai parar? Por enquanto, posição {platz}", "Pega a calculadora: {verein} na posição {platz}"],

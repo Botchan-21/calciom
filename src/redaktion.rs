@@ -60,7 +60,7 @@ impl Career {
         if !sachlich.is_empty() { text = format!("{text}\n\n{sachlich}"); }
         let zitat = self.zt("zt.art.zitat.spiel", &[]);
         let wer = self.zt("zt.art.wer.trainer", &[("verein", own)]); // roh
-        if !zitat.is_empty() { text = format!("{text}\n\n„{zitat}“ – {wer}"); }
+        if !zitat.is_empty() { text = format!("{text}\n\n{} – {wer}", crate::tf!("ui.duell.zitat", zitat)); }
         (Self::blatt_name(blatt), text)
     }
     /// A long injury of one of ours (two weeks or more) as an article.
@@ -77,7 +77,7 @@ impl Career {
         let ab = crate::regeln::f("medien", "relevanz.geruecht_ab_mio") as f64 * 1e6;
         if let Some(&(p, von, nach, _)) = self.welt_tag.iter().filter(|x| x.3 >= ab).max_by(|a, b| a.3.partial_cmp(&b.3).unwrap()) {
             let werte = [("name", self.world.players[p].name.clone()), ("von", self.world.clubs[von].name.clone()), ("nach", self.world.clubs[nach].name.clone())]; // roh
-            self.zt_artikel(crate::id("wechsel"), &werte, von == self.own || nach == self.own);
+            if self.zt_artikel(crate::id("wechsel"), &werte, von == self.own || nach == self.own) { self.feed[0].transfer = true; }
         }
         let l = self.club().league;
         let tab = self.world.table(l);

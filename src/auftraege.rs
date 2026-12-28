@@ -67,12 +67,12 @@ impl Career {
         self.umsatz_prognose() * (a(crate::id("gehaltsquote")) as f64).min(self.gehaltsquote()) * self.szenario_gehalt_faktor() + self.gehalt_plus + self.world.zuschuss(self.own)
     }
     /// The club's wage room: the wage limit minus the current wage bill.
-    pub fn gehalt_frei(&self) -> f64 { (self.gehalt_grenze() - self.gehaelter()).max(0.0) }
+    pub fn gehalt_frei(&self) -> f64 { (self.gehalt_grenze() - self.gehaelter() - self.gehalt_zugesagt()).max(0.0) }
     /// Konzept 3.3: can we do it? None if yes, else the reason's text key. `knapp`: up to 15 % over budget counts.
     pub fn machbar(&self, p: usize, knapp: bool) -> Option<&'static str> {
         let pl = &self.world.players[p];
         // the lock of open_neg comes first: before the next window no money and no reputation helps
-        if self.gesperrt_bis(p).is_some() { return Some(if pl.leihe.is_some() { "ui.auftrag.grund.leihe" } else { "ui.auftrag.grund.frisch" }); }
+        if self.gesperrt_bis(p).is_some() { return Some(if pl.leihe.is_some() { "ui.auftrag.grund.leihe" } else if self.fester_wechsel(p).is_some() { "ui.auftrag.grund.vergeben" } else { "ui.auftrag.grund.frisch" }); }
         // no work permit (arbeitserlaubnis.rs): neither the scouts nor the search suggest him
         if self.erlaubnis_verstoss(self.own, p).is_some() { return Some("ui.auftrag.grund.erlaubnis"); }
         let rand = if knapp { 1.0 + a("knapp_drueber") as f64 } else { 1.0 };

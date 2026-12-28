@@ -29,7 +29,8 @@ impl Career {
             let gegner = if heim { f.a } else { f.h };
             let g = &self.world.clubs[gegner];
             // a derby or an opponent of our own strength counts, until the person says otherwise
-            let von_selbst = g.level >= eigen.level - r("gegner_unter") || crate::realdaten::derby(&eigen.name, &g.name).is_some();
+            let von_selbst = g.level >= eigen.level - r("gegner_unter") || crate::realdaten::derby(&eigen.name, &g.name).is_some()
+                || self.feature("ki_rotation") && matches!(wo, Wo::Pokal(ci) if self.world.cups[ci].international()); // roh
             let wichtig = self.belastungsplan.wichtig.iter().find(|x| x.0 == abs).map_or(von_selbst, |x| x.1);
             Spieltag { abs, gegner, heim, wo, wichtig }
         }).collect()

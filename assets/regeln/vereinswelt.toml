@@ -310,3 +310,8 @@ flutlicht = 1_500_000
 tafel = 1_000_000
 gruen = 300_000
 dauer = { rang = 300, dach = 180, block = 60, ecke = 240, neu = 360, laufbahn = 300, flutlicht = 90, tafel = 60, gruen = 30 }
+
+[vereinsseite]                      # Vereinsseite (pages/vereinsseite.rs)
+finanzstufen = [0.7, 1.2, 2.0]      # Einnahmen gegen die Mitte der Liga: darunter bescheiden, dann solide, gut, reich (änderbar)
+elf_einsaetze = 40                  # voraussichtliche Elf: so viele Punkte auf die angezeigte Stärke für den, der am öftesten spielte (anteilig)
+jung_bis = 21                       # Reiter Jugend: bis zu diesem Alter gilt ein Spieler im Kader als jung

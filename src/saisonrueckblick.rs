@@ -203,7 +203,7 @@ impl Career {
         k.karte("ui.rb.karte.sieger", sieger);
         k
     }
-    fn rb_kader(&mut self) -> Kapitel {
+    pub(crate) fn rb_kader(&mut self) -> Kapitel {
         let mut k = Kapitel::neu(crate::id("kader"));
         let n = f("rueckblick.zeilen") as usize;
         let (own, ab) = (self.own as i32, abs_day(self.world.season, 0));
@@ -223,10 +223,10 @@ impl Career {
         // signings and departures without loans and without moves to or from our own second team
         let zweite = self.world.zweite_von(self.own).map_or(-9, |z| z as i32);
         for (titel, zu) in [("ui.rb.karte.zugaenge", true), ("ui.rb.karte.abgaenge", false)] {
-            let mut v: Vec<(usize, f64)> = self.world.wechsel.iter().filter(|w| w.abs >= ab && matches!(w.art, 0 | 3) && if zu { w.nach == own && w.von != zweite } else { w.von == own && w.nach != zweite })
-                .filter(|w| self.world.players[w.p].youth == 0).map(|w| (w.p, w.fee)).collect();
+            let mut v: Vec<(usize, f64, bool)> = self.world.wechsel.iter().filter(|w| w.abs >= ab && matches!(w.art, 0 | 3) && if zu { w.nach == own && w.von != zweite } else { w.von == own && w.nach != zweite })
+                .filter(|w| self.world.players[w.p].youth == 0).map(|w| (w.p, w.fee, self.world.ist_tausch(w))).collect();
             v.sort_by(|a, b| b.1.total_cmp(&a.1).then(self.world.players[b.0].ovr.total_cmp(&self.world.players[a.0].ovr)));
-            k.karte(titel, v.iter().take(n).map(|&(p, fee)| self.rb_zeile(p, if fee > 0.0 { roh(money(fee)) } else { mit("ui.rb.abloesefrei", &[]) })).collect());
+            k.karte(titel, v.iter().take(n).map(|&(p, fee, tausch)| self.rb_zeile(p, if fee > 0.0 { roh(money(fee)) } else { mit(if tausch { "tf.gt.abschnitt" } else { "ui.rb.abloesefrei" }, &[]) })).collect());
         }
         k
     }

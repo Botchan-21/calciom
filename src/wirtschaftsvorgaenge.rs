@@ -185,11 +185,15 @@ impl Career {
             let season = self.world.season;
             let o = &mut self.wi.angebote[i];
             (o.jahr, o.bonus, o.bis, o.versucht) = (neu, runden(neu * b as f64 / 100.0, 1_000.0), season + jahre - 1, true);
-            return Ok((true, crate::tf!("wv.sponsor.ergebnis.verhandelt_ja", s.name, money(neu))));
+            let txt = crate::tf!("wv.sponsor.ergebnis.verhandelt_ja", s.name, money(neu));
+            let stand = self.sponsor_meldung_nachziehen(i, &txt);
+            if let Some(m) = self.sponsor_meldung(&s.name) { m.body = format!("{}\n\n{stand}", m.body); }
+            return Ok((true, txt));
         }
         let runde = s.runde + 1;
         if c < v("sponsor.abbruch_unter") || runde as f64 >= v("sponsor.runden") {
             self.wi.angebote.remove(i);
+            self.sponsor_meldungen_schliessen();
             return Ok((false, crate::tf!("wv.sponsor.ergebnis.verhandelt_nein", s.name)));
         }
         self.wi.angebote[i].runde = runde;
@@ -341,12 +345,40 @@ impl Career {
         let opts = vec![(crate::id("annehmen").to_string(), crate::tf!("ui.sponsor.opt.annehmen", money(o.jahr))), (crate::id("mehr").to_string(), crate::tf!("ui.sponsor.opt.mehr", crate::wirtschaftsvorgaenge::aussicht(self.sponsor_chance(i, 10)))), (crate::id("spaeter").to_string(), t("ui.sponsor.opt.spaeter").to_string())];
         self.msg(3, t("ui.wirtschaft.marketing"), &crate::tf!(&format!("ui.sponsor.anfrage.titel.{art}"), o.name.clone()), &text, Action::Wahl { art: format!("wv:sponsor|{}", o.name), bezug: vec![], optionen: opts }); // roh
         self.meldung_art(crate::pages::Art::Angebot, vec![]);
+        // the offer can be answered as long as it stands, not only the usual five days
+        if let Some(m) = self.sponsor_meldung(&o.name) { m.frist = o.frist; }
+    }
+    /// The newest inbox request of this sponsor.
+    fn sponsor_meldung(&mut self, name: &str) -> Option<&mut crate::game::Msg> {
+        self.inbox.iter_mut().find(|m| matches!(&m.action, Action::Wahl { art, .. } if art.strip_prefix("wv:sponsor|") == Some(name)))
+    }
+    /// After a raise the request follows the new terms: its card shows them, so the button and the text must too (Kai 27.12.:
+    /// 1.3k on the card, 1.1k in the text). Returns the result with the terms.
+    fn sponsor_meldung_nachziehen(&mut self, i: usize, txt: &str) -> String {
+        let o = self.wi.angebote[i].clone();
+        if let Some(Action::Wahl { optionen, .. }) = self.sponsor_meldung(&o.name).map(|m| &mut m.action) {
+            optionen.retain(|x| x.0 != "mehr"); // roh
+            if let Some(x) = optionen.iter_mut().find(|x| x.0 == "annehmen") { x.1 = crate::tf!("ui.sponsor.opt.annehmen", money(o.jahr)); } // roh
+        }
+        format!("{txt}\n{}", crate::tf!("ui.sponsor.zeile", money(o.jahr), crate::date::season_label(o.bis), money(o.bonus)))
+    }
+    /// Requests whose offer is gone (signed or withdrawn on the sponsors page, run out) are no open matter any more.
+    pub fn sponsor_meldungen_schliessen(&mut self) {
+        let da: Vec<String> = self.wi.angebote.iter().map(|o| o.name.clone()).collect();
+        for m in self.inbox.iter_mut().filter(|m| !m.done) {
+            if matches!(&m.action, Action::Wahl { art, .. } if art.strip_prefix("wv:sponsor|").is_some_and(|n| !da.iter().any(|d| d == n))) { m.done = true; }
+        }
     }
     fn wv_sponsor_antwort(&mut self, name: &str, o: &str) -> String {
         let Some(i) = self.wi.angebote.iter().position(|x| x.name == name) else { return t("ui.wirtschaft.das_angebot_gibt_es_nicht").into() };
         match o {
             "annehmen" => match self.sponsor_annehmen(i) { Ok(()) => t("ui.pages.vertrag_unterschrieben").into(), Err(e) => e },
-            "mehr" => match self.sponsor_verhandeln(i, 10) { Ok((_, txt)) => txt, Err(e) => e },
+            // he agrees to more: nothing is signed yet, so the request stays open for the yes (Kai 27.12.: accepted, found nowhere)
+            "mehr" => match self.sponsor_verhandeln(i, 10) {
+                Ok((true, txt)) => { let r = self.sponsor_meldung_nachziehen(i, &txt); if let Some(m) = self.sponsor_meldung(name) { m.done = false; } r }
+                Ok((false, txt)) => txt,
+                Err(e) => e,
+            },
             _ => t("ui.sponsor.bleibt_offen").into(),
         }
     }
@@ -482,6 +514,43 @@ mod tests {
             (true, _) => { assert!(c.wi.angebote[0].jahr > alt); assert!(c.sponsor_verhandeln(0, 10).is_err(), "only one try"); }
             (false, _) => assert_eq!(c.wi.angebote.len(), n - 1),
         }
+    }
+    /// Kai 27.12.: asking for more closed the request without a contract, and after talks its text kept the old sums.
+    #[test]
+    fn sponsoranfrage_bleibt_offen_und_folgt_dem_angebot() {
+        let mut c = karriere();
+        c.wi.vertraege.clear();
+        c.wi.angebot_monat = u32::MAX;
+        c.inbox.clear();
+        c.wirtschaft_monat();
+        let stelle = |c: &Career, name: &str| c.inbox.iter().position(|m| matches!(&m.action, Action::Wahl { art, .. } if art == &format!("wv:sponsor|{name}"))).unwrap();
+        let key = |c: &Career, i: usize, k: &str| { let Action::Wahl { optionen, .. } = &c.inbox[i].action else { unreachable!() }; optionen.iter().position(|o| o.0 == k) };
+        let mut ja = 0;
+        for o in c.wi.angebote.clone() {
+            let i = stelle(&c, &o.name);
+            assert_eq!(c.inbox[i].frist, o.frist, "open as long as the offer");
+            c.media = 100.0;
+            let k = key(&c, i, "mehr").unwrap();
+            c.answer(i, true, k as u8);
+            let i = stelle(&c, &o.name);
+            let Some(neu) = c.wi.angebote.iter().find(|x| x.name == o.name).cloned() else { assert!(c.inbox[i].done, "he left"); continue };
+            ja += 1;
+            assert!(neu.jahr >= o.jahr && !c.inbox[i].done && key(&c, i, "mehr").is_none());
+            assert!(c.inbox[i].body.contains(&money(neu.jahr)) && c.inbox[i].body.contains(&money(neu.bonus)), "{}", c.inbox[i].body);
+            let k = key(&c, i, "annehmen").unwrap();
+            c.answer(i, true, k as u8);
+            assert!(c.wi.vertraege.iter().any(|v| v.name == o.name && v.jahr == neu.jahr), "signed");
+            break;
+        }
+        assert!(ja > 0, "one sponsor goes along");
+        // talks on the sponsors page reach the request too; an offer that is gone closes it
+        let Some(o) = c.wi.angebote.first().cloned() else { panic!("a second offer") };
+        c.wi.angebote[0].wunsch = (0, 3, 0);
+        while !c.wi.angebote[0].versucht { c.wi.angebote[0].frist += 1; if !c.sponsor_vorschlagen(0).unwrap().0 { c.wi.angebote[0].runde = 0; } }
+        let i = stelle(&c, &o.name);
+        assert!(!c.inbox[i].done && c.inbox[i].body.contains(&crate::date::season_label(c.wi.angebote[0].bis)));
+        c.sponsor_annehmen(0).unwrap();
+        assert!(c.inbox[stelle(&c, &o.name)].done);
     }
     /// The talks with sliders: his own terms are signed at once, greed costs rounds and in the end the sponsor.
     #[test]

@@ -18,7 +18,17 @@ pub struct Duell { pub club: usize, pub trainer: String, pub season: u32, pub to
 
 /// The opponent's plan for a match against us: the tactic, the reasons as the report tells them (weightiest first), and
 /// how strongly his coach adapted (1 = as the situation asks).
-pub struct GegnerPlan { pub k: Taktik9, pub t: crate::game::Tactic, pub gruende: Vec<String>, pub faktor: f32 }
+pub struct GegnerPlan { pub k: Taktik9, pub t: crate::game::Tactic, pub gruende: Vec<String>, pub faktor: f32,
+    /// How his side plays (feature gegner_mutig), a section of gegner.toml [stil].
+    pub stil: Option<&'static str> }
+/// The way of playing a coach's idea belongs to (only a clear underdog parks the bus, see `gegner_plan`).
+fn spielweise(idee: usize) -> &'static str {
+    match IDEEN[idee.min(FREI)] {
+        "gegenpressing" | "mittelfeldpressing" => "pressing", // roh
+        "ballbesitz" | "tikitaka" | "kontrolliert" => "ballbesitz", // roh
+        _ => "umschalten", // roh
+    }
+}
 
 /// What the situation asks of his plan, in steps (rounded only at the end, after the coach's type).
 #[derive(Default)]
@@ -31,9 +41,12 @@ impl Wunsch {
 
 /// A reaction of the opponent's bench during the match.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Art { Aufmachen, Verwalten, Rot, Pause }
+pub enum Art { Aufmachen, Verwalten, Rot, Pause, /// The plans of the break (kidenkt.rs halbzeit_plan): press higher, close the shop, change shape.
+    Pressen, Dicht, Umbau }
 impl Art {
-    fn key(self) -> &'static str { match self { Art::Aufmachen => "aufmachen", Art::Verwalten => "verwalten", Art::Rot => "rot", Art::Pause => "pause" } } // roh
+    /// One of the plans a coach picks at the break, still right at this score (his goals minus ours).
+    pub(crate) fn pausenplan(self, diff: i32) -> bool { match self { Art::Pressen | Art::Umbau => diff <= 0, Art::Dicht => diff >= 0, _ => false } }
+    pub(crate) fn key(self) -> &'static str { match self { Art::Aufmachen => "aufmachen", Art::Verwalten => "verwalten", Art::Rot => "rot", Art::Pause => "pause", Art::Pressen => "pressen", Art::Dicht => "dicht", Art::Umbau => "umbau" } } // roh
 }
 
 pub(crate) fn add(k: &mut Taktik9, n: &str, um: i8) { if let Some(i) = REGLER.iter().position(|x| *x == n) { k.regler[i] = (k.regler[i] as i8 + um).clamp(1, 5) as u8; } }
@@ -42,8 +55,9 @@ pub(crate) fn add(k: &mut Taktik9, n: &str, um: i8) { if let Some(i) = REGLER.it
 pub fn plan_nach(k: &Taktik9, art: Art) -> Taktik9 {
     let mut n = k.clone();
     let (m, sl): (i8, &[(&str, i8)]) = match art {
-        Art::Aufmachen | Art::Pause => (1, &[("linie", 1), ("pressing", 1), ("tempo", 1)]), // roh
-        Art::Verwalten => (-1, &[("linie", -1), ("kompakt", 1), ("pressing", -1)]), // roh
+        Art::Aufmachen | Art::Pause | Art::Pressen => (1, &[("linie", 1), ("pressing", 1), ("tempo", 1)]), // roh
+        Art::Umbau => (0, &[("seite", 1), ("passweg", 1), ("kompakt", -1)]), // roh
+        Art::Verwalten | Art::Dicht => (-1, &[("linie", -1), ("kompakt", 1), ("pressing", -1)]), // roh
         Art::Rot => (-1, &[("kompakt", 1), ("linie", -1)]), // roh
     };
     for (s, v) in sl { add(&mut n, s, *v); }
@@ -53,7 +67,7 @@ pub fn plan_nach(k: &Taktik9, art: Art) -> Taktik9 {
 
 impl Career {
     /// A text variant chosen by the match (for texts made without a mutable career; the report keeps its shuffle bag).
-    fn vk(&self, basis: &str, salz: &str) -> String {
+    pub(crate) fn vk(&self, basis: &str, salz: &str) -> String {
         let n = crate::inhalt::varianten(basis);
         crate::inhalt::variante_key(basis, (crate::mensch::zufall(&[basis, salz, &self.abs().to_string()]) * n as f32) as usize % n)
     }
@@ -134,13 +148,27 @@ impl Career {
             k.mentalitaet = (k.mentalitaet as f32 + g("plan.muede_mentalitaet")).round().clamp(1.0, 7.0) as u8;
             k.schalter[0] = false;
         }
+        // his way of playing keeps its shape whatever the wishes add up to: FL27 alone lets nearly everybody sit deep
+        let stil = self.feature("gegner_mutig").then(|| { // roh
+            let daheim = spiel.is_some_and(|(wo, f, i)| f.h == club && !matches!(wo, Wo::Pokal(ci) if self.world.cups[ci].fx[i].neutral));
+            let ab = g(if daheim { "stil.block_heim" } else { "stil.block_auswaerts" }); // roh
+            // a coach of the ball or the press gives his football up much later than the others
+            let mut s = spielweise(idee);
+            if d >= if s == "umschalten" { ab } else { ab * g("stil.block_ueberzeugt") } { s = "block"; } // roh
+            // on the front foot at home, and against a weaker side
+            if s != "block" && (daheim || d < -4.0) { add(&mut k, "linie", 1); } // roh
+            let grenze = |n: &str, v: u8| crate::regeln::wert_oder("gegner", &format!("stil.{s}.{n}")).and_then(|x| x.as_array()).map_or(v, |x| v.clamp(x[0].as_u64().unwrap_or(1) as u8, x[1].as_u64().unwrap_or(7) as u8));
+            for (i, n) in REGLER.iter().enumerate() { k.regler[i] = grenze(n, k.regler[i]); }
+            k.mentalitaet = grenze(crate::id("mentalitaet"), k.mentalitaet);
+            s
+        });
         k.angepasst = true;
         w.gruende.sort_by(|a, b| b.0.total_cmp(&a.0));
         if typ_an { gruende.insert(0, crate::tf!(&self.vk(&format!("gp.typ.{}", crate::ki::TYPEN[typ]), &salz), crate::inhalt::anzeige(&cl.manager))); } // roh
         gruende.extend(w.gruende.into_iter().map(|x| x.1));
         let mut t = crate::game::Tactic::default();
         crate::taktik9::uebersetzen(&k, &mut t, false);
-        Some(GegnerPlan { k, t, gruende, faktor })
+        Some(GegnerPlan { k, t, gruende, faktor, stil })
     }
     /// The situation before the match: home or away, our name, the table, a second leg, a derby, his form, tired legs.
     /// Returns whether his legs are tired.
@@ -159,7 +187,14 @@ impl Career {
                         let gespielt = tab[pos].p as f32;
                         let letzter = gespielt + 1.0 >= gesamt;
                         let x = if letzter { g("plan.letzter_faktor") } else { 1.0 };
-                        if gespielt / gesamt >= g("plan.spaet") {
+                        // what the table still asks, counted out (kidenkt.rs); without the switch by the place alone
+                        if self.feature("ki_saisonziel") { // roh
+                            if let Some((l, w4, b)) = self.tabelle_fuer(club) {
+                                let x = if l.letzter { x } else { 1.0 };
+                                if let Some(v) = w4 { w.ment += v[0] * x; for (n, v) in ["pressing", "linie", "kompakt"].iter().zip(&v[1..]) { w.regler(n, v * x); } } // roh
+                                w.grund(2.0 * x, self.ziel_grund(&l, b, salz));
+                            }
+                        } else if gespielt / gesamt >= g("plan.spaet") {
                             let n = tab.len();
                             if pos + g("plan.abstieg_platz") as usize >= n {
                                 if f.h == club { w.ment += x; } else { w.regler("kompakt", x); w.regler("haerte", x); } // roh
@@ -176,13 +211,20 @@ impl Career {
                         let n = g("plan.form_spiele") as usize;
                         let letzte: Vec<char> = tab[pos].form.iter().rev().take(n).copied().collect();
                         let (s, nl) = (letzte.iter().filter(|&&c| c == 'S' || c == 'W').count(), letzte.iter().filter(|&&c| c == 'N' || c == 'L').count());
-                        if s as f32 >= g("plan.form_ab") { w.ment += 0.5; w.grund(1.0, self.vk("gp.g.form_gut", salz)); }
+                        if s as f32 >= g("plan.form_ab") { w.ment += 0.5; if self.feature("ki_saisonziel") { w.regler("pressing", 0.5); } w.grund(1.0, self.vk("gp.g.form_gut", salz)); } // roh
                         else if nl as f32 >= g("plan.form_ab") { w.ment -= 0.5; w.regler("kompakt", 0.5); w.grund(1.0, self.vk("gp.g.form_schlecht", salz)); } // roh
                     }
                 }
                 Wo::Pokal(ci) => {
                     // a second leg: behind on aggregate he must come, ahead he sits on it
                     let x = &self.world.cups[ci].fx[i];
+                    // the league phase in Europe has a table too
+                    if x.stage < 10 && self.feature("ki_saisonziel") { // roh
+                        if let Some((l, w4, b)) = self.tabelle_fuer(club) {
+                            if let Some(v) = w4 { w.ment += v[0]; for (n, v) in ["pressing", "linie", "kompakt"].iter().zip(&v[1..]) { w.regler(n, *v); } } // roh
+                            w.grund(2.0, self.ziel_grund(&l, b, salz));
+                        }
+                    }
                     if x.leg == 2 {
                         if let Some(y) = self.world.cups[ci].fx.iter().find(|y| y.stage == x.stage && y.leg == 1 && y.f.h == x.f.a && y.f.a == x.f.h && y.f.hg >= 0) {
                             let (er, wir) = if y.f.h == club { (y.f.hg, y.f.ag) } else { (y.f.ag, y.f.hg) };
@@ -195,7 +237,7 @@ impl Career {
                 }
             }
         }
-        if crate::game::is_derby(&self.club().name, &cl.name).is_some() || self.rivale_verein(club).is_some() {
+        if self.world.derby(self.own, club).is_some() || self.rivale_verein(club).is_some() {
             w.regler("haerte", g("plan.derby_haerte")); w.regler("pressing", g("plan.derby_pressing")); // roh
             w.grund(2.0, self.vk("gp.g.derby", salz));
         }
@@ -204,11 +246,17 @@ impl Career {
             w.grund(1.5, crate::tf!(&self.vk("gp.g.respekt", salz), self.club().name.clone()));
         }
         // tired legs: an English week or a squad low on fitness
-        let (xi, _) = self.world.lineup(club, 0, &[]);
+        let xi = self.gegner_elf_heute(club);
         let fit = xi.iter().map(|x| self.world.players[x.1].fit).sum::<f32>() / xi.len().max(1) as f32;
         let muede = !xi.is_empty() && fit < g("plan.muede_unter");
         if muede { w.grund(1.5, self.vk("gp.g.muede", salz)); }
         muede
+    }
+    /// The reason the report gives for what the table asks of him.
+    fn ziel_grund(&self, l: &crate::kidenkt::Lage, begnuegt: bool, salz: &str) -> String {
+        use crate::kidenkt::Stand;
+        let k = match l.stand { _ if l.ziel.is_empty() => return self.vk("gp.g.ausklang", salz), Stand::Remis => if begnuegt { "remis" } else { "remis_stolz" }, Stand::Muss => "muss", _ => "ziel" }; // roh
+        crate::tf!(&self.vk(&format!("kd.er.{k}"), salz), crate::inhalt::t(&format!("kd.ziel.{}", l.ziel))) // roh
     }
     /// What he sees in us: fast wide men, a striker strong in the air, our possession, our top scorer.
     fn scout_wuensche(&self, club: usize, d: f32, salz: &str, w: &mut Wunsch) {
@@ -228,7 +276,7 @@ impl Career {
         }
     }
     /// How well we know his squad, 0 to 1.
-    fn gegner_wissen(&self, club: usize) -> f32 {
+    pub fn gegner_wissen(&self, club: usize) -> f32 {
         let sq = &self.world.clubs[club].squad;
         sq.iter().map(|&q| self.world.players[q].know).sum::<f32>() / sq.len().max(1) as f32
     }
@@ -266,7 +314,7 @@ impl Career {
         let r = typ_wert(typ, "rueckstand_ab") - if pokal { g("plan_b.pokal_frueher") } else { 0.0 };
         let f = typ_wert(typ, "fuehrung_ab");
         if rot { return Some(Art::Rot); }
-        if m == 46 && diff < 0 && crate::regeln::wert("ki_trainer", &format!("typ.{}.pause", crate::ki::TYPEN[typ])).as_bool() == Some(true) { return Some(Art::Pause); }
+        if m == 46 && diff < 0 && !self.feature("ki_halbzeit") && crate::regeln::wert("ki_trainer", &format!("typ.{}.pause", crate::ki::TYPEN[typ])).as_bool() == Some(true) { return Some(Art::Pause); }
         if diff < 0 && m as f32 >= r && m > 46 { return Some(Art::Aufmachen); }
         if diff > 0 && f > 0.0 && m as f32 >= f { return Some(Art::Verwalten); }
         None
@@ -283,7 +331,8 @@ impl Career {
         let regel = self.world.wechsel_regel(if let Some((Wo::Pokal(ci), _)) = self.today_match() { Some(ci) } else { None }, res.h);
         if gemacht >= regel.max as usize { return None; }
         let war: Vec<usize> = res.events.iter().filter(|e| e.side == side && e.kind == 5).flat_map(|e| [Some(e.pid), e.pid2]).flatten().collect();
-        let (_, mut bank) = self.world.lineup(club, 0, &[]);
+        // the bench of the eleven that started, the rested ones on it
+        let (_, mut bank) = if self.feature("ki_rotation") { let xi = if side == 0 { &res.xi_h } else { &res.xi_a }; self.world.lineup_slots(club, self.gegner_lage(club).0, &xi.iter().map(|x| x.1).collect::<Vec<_>>()) } else { self.world.lineup(club, 0, &[]) }; // roh
         bank.truncate(regel.bank as usize); // the bench World::play used
         self.wechsel_waehlen(&bank, elf, &war, art, rot_pos)
     }
@@ -295,8 +344,9 @@ impl Career {
         fn mitte(p: &str) -> bool { matches!(p, "DMF" | "CMF" | "CB") } // roh
         let pos = |p: usize| self.world.players[p].pos.clone();
         let (rein_ok, raus_ok): (fn(&str) -> bool, fn(&str) -> bool) = match art {
-            Art::Aufmachen | Art::Pause => (vorne, mitte),
-            Art::Verwalten => (hinten, vorne),
+            Art::Aufmachen | Art::Pause | Art::Pressen => (vorne, mitte),
+            Art::Umbau => (vorne, vorne),
+            Art::Verwalten | Art::Dicht => (hinten, vorne),
             Art::Rot => { if !rot_pos.is_some_and(|p| matches!(p, "CB" | "LB" | "RB" | "DMF")) { return None; } (hinten, vorne) } // roh
         };
         let rein = bank.iter().copied().filter(|p| !war.contains(p) && !elf.contains(p) && rein_ok(&pos(*p)) && self.world.verfuegbar(*p)).max_by(|a, b| self.world.players[*a].ovr.total_cmp(&self.world.players[*b].ovr))?;
@@ -313,6 +363,8 @@ impl Career {
         let (mut eigen, mut gegner) = (pb.an, self.feature("gegner_plan_b") && self.feature("gegnertaktik")); // roh
         let pokal = matches!(self.today_match(), Some((Wo::Pokal(_), _)));
         let mut faktor = [1.0f32; 2];
+        // his plan of the break and its factors (his goals, ours): a later reaction takes its place
+        let (halbzeit, mut pause): (bool, Option<(Art, f32, f32)>) = (gegner && self.feature("ki_halbzeit"), None); // roh
         let mut saetze = vec![];
         let tore = |res: &MatchResult, s: u8, m: u8| res.events.iter().filter(|e| e.side == s && e.kind <= 1 && e.min <= m).count() as i32;
         let elf_bis = |res: &MatchResult, s: u8, m: u8| -> Vec<usize> {
@@ -338,8 +390,13 @@ impl Career {
             if gegner {
                 let rot = res.events.iter().find(|e| e.side == gs && e.kind == 3 && e.min + g("plan_b.rot_nach") as u8 == m).map(|e| self.world.players[e.pid].pos.clone());
                 let diff = tore(res, gs, m) - tore(res, side, m);
-                let Some(art) = self.gegner_reaktion(geg, m, diff, rot.is_some(), pokal) else { continue };
-                gegner = false;
+                let mut grund = "";
+                let art = if halbzeit && m == 46 && rot.is_none() { let p = self.gegner_pause(geg, &self.pause_aus(res, gs)); grund = p.1; p.0 } else { self.gegner_reaktion(geg, m, diff, rot.is_some(), pokal) };
+                // pressing since the break he does not open up again, nor close twice
+                let art = art.filter(|a| !pause.is_some_and(|p| matches!((p.0, a), (Art::Pressen, Art::Aufmachen) | (Art::Dicht, Art::Verwalten))));
+                let Some(art) = art else { continue };
+                let am_pausenplan = matches!(art, Art::Pressen | Art::Dicht | Art::Umbau);
+                gegner = am_pausenplan;
                 let mut elf = elf_bis(res, gs, m);
                 let wechsel = self.gegner_wechsel(res, gs, &elf, art, m, rot.as_deref());
                 if let Some((raus, rein)) = wechsel {
@@ -348,19 +405,30 @@ impl Career {
                 }
                 let fx = crate::regeln::wert("gegner", &format!("plan_b.{}", art.key()));
                 let (fe, fg) = (fx[0].as_f64().unwrap_or(1.0) as f32, fx[1].as_f64().unwrap_or(1.0) as f32);
+                if let Some((_, a, b)) = pause.take() { faktor[gs as usize] /= a; faktor[side as usize] /= b; }
+                if am_pausenplan { pause = Some((art, fe, fg)); }
                 faktor[gs as usize] *= fe; faktor[side as usize] *= fg;
                 self.world.rest_neu(res, m, gs, &elf, faktor[gs as usize], faktor[side as usize]);
-                saetze.push(self.reaktion_satz(geg, art, m, wechsel));
+                let s = self.reaktion_satz(geg, art, m, wechsel);
+                saetze.push(if grund.is_empty() { s } else { format!("{s} {}", crate::inhalt::t(&self.vk(&format!("kd.grund.{grund}"), "b"))) }); // roh
             }
         }
         saetze
+    }
+    /// The ticker's sentence for his plan of the break, with the reason.
+    pub(crate) fn pause_satz(&self, club: usize, art: Option<Art>, grund: &str) -> String {
+        let cl = &self.world.clubs[club];
+        let form = cl.trainer.as_ref().filter(|t| t.ausweich.len() == 11).map(|t| crate::fl27::formation_name(&t.ausweich));
+        let k = match (art, &form) { (Some(Art::Umbau), Some(_)) => "pause_form", (Some(a), _) => a.key(), (None, _) => "weiter" }; // roh
+        let s = crate::tf!(&self.vk(&format!("gp.b.{k}"), &cl.name), crate::inhalt::anzeige(&cl.manager), cl.name.clone(), 46, form.unwrap_or_default());
+        if grund.is_empty() { s } else { format!("{s} {}", crate::inhalt::t(&self.vk(&format!("kd.grund.{grund}"), "b"))) } // roh
     }
     /// The report's sentence for a reaction of the opponent's bench (coach, club, minute, the sub when there was one).
     pub fn reaktion_satz(&mut self, club: usize, art: Art, m: u8, wechsel: Option<(usize, usize)>) -> String {
         let cl = &self.world.clubs[club];
         let (trainer, name) = (crate::inhalt::anzeige(&cl.manager).to_string(), cl.name.clone());
         let form = cl.trainer.as_ref().filter(|t| t.ausweich.len() == 11).map(|t| crate::fl27::formation_name(&t.ausweich));
-        let basis = match (art, &form) { (Art::Pause, Some(_)) => "gp.b.pause_form".to_string(), (a, _) => format!("gp.b.{}", a.key()) }; // roh
+        let basis = match (art, &form) { (Art::Pause | Art::Umbau, Some(_)) => "gp.b.pause_form".to_string(), (a, _) => format!("gp.b.{}", a.key()) }; // roh
         let key = self.vkey(&basis, &name);
         let mut s = crate::tf!(&key, trainer, name, m, form.unwrap_or_default());
         if let Some((raus, rein)) = wechsel {
@@ -382,7 +450,8 @@ impl Career {
     pub fn gegner_pause_fl27(&self, club: usize, diff: i32, rot: bool) -> Option<String> {
         if !self.halbzeitplan_an() { return None; }
         let pokal = matches!(self.today_match(), Some((Wo::Pokal(_), _)));
-        let art = self.gegner_reaktion(club, 46, diff, rot, pokal)?;
+        // without a look at the chances: the plan is written before the break
+        let art = self.gegner_reaktion(club, 46, diff, rot, pokal).or_else(|| if self.feature("ki_halbzeit") { self.gegner_pause(club, &self.pause_lage(club, diff, 0.0, 0.0)).0 } else { None })?; // roh
         let p = self.gegner_plan(club)?;
         let k = plan_nach(&p.k, art);
         let mut t = crate::game::Tactic::default();
@@ -414,6 +483,7 @@ mod tests {
         let mut c = karriere();
         // a lot to adapt to: we press high, play slowly and over the wings
         c.t9 = Taktik9::aus_idee(0); c.t9.regler[0] = 1; c.t9.regler[2] = 5;
+        c.set_feature("gegner_mutig", false); // roh, his way of playing moves the plan whatever his type
         let (Some(st), Some(pr)) = (verein_vom_typ(&c, 0), verein_vom_typ(&c, 4)) else { panic!("no stubborn or pragmatic coach") };
         // the same club, once with each type's factor: the coach's type alone makes the difference
         let p_pr = c.gegner_plan(pr).unwrap();
@@ -424,6 +494,55 @@ mod tests {
         c.set_feature("gegner_typ", false); // roh
         assert_eq!(c.gegner_plan(st).unwrap().faktor, 1.0);
         assert!(!c.gegner_plan(st).unwrap().gruende.iter().any(|g| g.contains(&c.world.clubs[st].manager)) || c.world.clubs[st].manager.is_empty());
+    }
+    /// A sample over many opponents, for a strong, a middling and a weak club of ours: clearly different ways of playing, a
+    /// deep line only for clear underdogs, and no flood of goals in the simulation. `--nocapture` prints the shares.
+    #[test]
+    fn spielweisen_stichprobe() {
+        let mut c = karriere();
+        while c.today_match().is_none() { c.end_day().unwrap(); }
+        let mut rang: Vec<usize> = (0..c.world.clubs.len()).filter(|&k| c.world.clubs[k].squad.len() > 13).collect();
+        rang.sort_by(|a, b| crate::mensch::kaderstaerke(&c.world, *b).total_cmp(&crate::mensch::kaderstaerke(&c.world, *a)));
+        let wir = c.own;
+        for (was, o) in [("strong", rang[0]), ("middling", rang[rang.len() / 2]), ("weak", rang[rang.len() - 1])] {
+            c.own = o;
+            let (mut stile, mut linien) = (std::collections::BTreeMap::<&str, usize>::new(), [[0usize; 6]; 2]);
+            for &k in rang.iter().filter(|&&k| k != o) {
+                c.set_feature("gegner_mutig", false); // roh
+                linien[0][c.gegner_plan(k).unwrap().k.r("linie") as usize] += 1;
+                c.set_feature("gegner_mutig", true); // roh
+                let p = c.gegner_plan(k).unwrap();
+                let (s, l) = (p.stil.unwrap(), p.k.r("linie"));
+                *stile.entry(s).or_default() += 1;
+                linien[1][l as usize] += 1;
+                let d = crate::mensch::kaderstaerke(&c.world, o) - crate::mensch::kaderstaerke(&c.world, k);
+                assert!(if s == "block" { l <= 2 && d >= g("stil.block_auswaerts") } else { l >= 3 }, "{s} {l} {d}"); // roh
+            }
+            // his own league decides what a season feels like
+            let liga: Vec<&str> = c.world.leagues.iter().find(|l| l.teams.contains(&o)).map_or(vec![], |l| l.teams.iter().filter(|&&k| k != o && c.world.clubs[k].squad.len() > 13).filter_map(|&k| c.gegner_plan(k)?.stil).collect());
+            let mut ab: Vec<i32> = c.world.leagues.iter().find(|l| l.teams.contains(&o)).map_or(vec![], |l| l.teams.iter().filter(|&&k| k != o).map(|&k| (crate::mensch::kaderstaerke(&c.world, o) - crate::mensch::kaderstaerke(&c.world, k)) as i32).collect());
+            ab.sort();
+            println!("{was} gaps {ab:?}");
+            println!("{was} league: {:?}", ["block", "pressing", "ballbesitz", "umschalten"].map(|s| liga.iter().filter(|x| **x == s).count())); // roh
+            println!("{was}: {stile:?}, lines 1-5 before {:?} after {:?}", &linien[0][1..], &linien[1][1..]);
+            assert!(was == "strong" || stile.len() >= 3, "{was}: {stile:?}");
+        }
+        c.own = wir;
+        let (wo, i) = c.today_match().unwrap();
+        let Wo::Liga(l) = wo else { return };
+        let mut tore = [[0u32; 2]; 2];
+        let n = 6;
+        for &k in rang.iter().filter(|&&k| k != wir).step_by((rang.len() / 40).max(1)) {
+            let f = &mut c.world.leagues[l].fixtures[i];
+            if f.h == wir { f.a = k; } else { f.h = k; }
+            for (j, t) in tore.iter_mut().enumerate() {
+                c.set_feature("gegner_mutig", j == 1); // roh
+                for _ in 0..n { let r = c.prepare_match(None); let (u, e) = if r.h == wir { (r.hg, r.ag) } else { (r.ag, r.hg) }; t[0] += u as u32; t[1] += e as u32; }
+            }
+        }
+        println!("goals (ours, his) before {:?} after {:?}", tore[0], tore[1]);
+        let s = tore.map(|t| (t[0] + t[1]) as f32);
+        assert!((s[1] / s[0] - 1.0).abs() < 0.15, "{tore:?}");
     }
     #[test]
     fn halbzeitplan_schalter() {

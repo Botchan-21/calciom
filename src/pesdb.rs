@@ -66,6 +66,9 @@ pub fn ovr(attrs: &[f32], pos: u8) -> f32 {
 }
 /// The first of the five goalkeeping values in ATTRS (they come last).
 const TW: usize = 20;
+/// A goalkeeping ability of a field player: nothing trains it. The weight alone does not tell, it is slightly above 0 for
+/// CB (all five) and CMF (awareness).
+pub fn tw_fremd(i: usize, pos: u8) -> bool { pos != 0 && i >= TW }
 /// What `ovr` took off an outfield player for goalkeeping values above 40 before 23.12. (for older saves).
 pub fn torwart_abzug(attrs: &[f32], pos: u8) -> f32 {
     if pos == 0 { 0.0 } else { attrs.iter().zip(wvec(pos)).skip(TW).map(|(a, w)| (40.0 - a) * w).sum() }

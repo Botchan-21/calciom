@@ -27,6 +27,8 @@
  "gs.angebot.grund.ehrgeiz.minus": "Le sue ambizioni sono modeste.",
  "gs.angebot.grund.ruf.plus": "%1 è un club più grande.",
  "gs.angebot.grund.ruf.minus": "%1 non è un salto di qualità.",
+ "gs.angebot.grund.aufstieg.plus": "Con %1 giocherebbe in una squadra più forte.",
+ "gs.angebot.grund.rivale.minus": "%1 è la squadra rivale.",
  "gs.angebot.grund.loyalitaet.plus": "Il suo legame con il club non è forte.",
  "gs.angebot.grund.loyalitaet.minus": "È molto legato al club.",
  "gs.angebot.grund.wechselbereitschaft.plus": "Ci ha già pensato su a lasciare.",

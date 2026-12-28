@@ -113,6 +113,6 @@
  "handbuch.controller.titel": "Controller",
  "handbuch.controller.kurz": "Play CalcioM without mouse or keyboard.",
  "handbuch.controller.ablauf": "The left stick or the D-pad moves the frame; on sliders left and right change the value.\nA selects. In the line-up A picks up a player and A on another one swaps them.\nB closes windows and cancels, otherwise it goes back one page.\nY shows details. Where there are none, Y shows the nearest info on the page, and Y again the next one.\nX opens the menu, like a right click.\nLB and RB switch tabs, LT and RT the views below them.\nThe right stick scrolls; on maps it zooms.\nThe menu button is the big Continue button, the view button jumps to the menu on the left.",
- "handbuch.controller.mehr": "Press the left stick for a free pointer. Hold A to drag with it, for example players on the pitch.\nText fields bring up a keyboard.\nWhile a match runs in FL27 or CalcioM is in the background, the controller rests.",
+ "handbuch.controller.mehr": "Press the left stick for a free pointer. Hold A to drag with it, for example players on the pitch.\nText fields bring up a keyboard.\nWhile CalcioM is in the background, the controller rests.",
  "handbuch.controller.tipps": "Settings, Display lets you choose Xbox or PlayStation signs or switch the controller off.\nIf it does not react, start CalcioM through Steam and pick the Gamepad template there."
 }

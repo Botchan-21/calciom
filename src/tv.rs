@@ -288,7 +288,7 @@ pub fn takt(ui: &Ui, v: &View, c: &mut Career) {
             Art::Tor(k) => if let Some(t) = tore.iter().rfind(|t| t.0 == k) { b.tor(t) },
             Art::Uebersicht => b.uebersicht(&frueher),
             Art::Herausragend(p) => if let Some(k) = karte_von(p) { karte_quadrat(ui, c, &lk, b.cid, [f.h, f.a][k.seite as usize], k) },
-            Art::Zuschauer => if let Some(z) = zus { b.zuschauer(z, crate::game::is_derby(&c.world.clubs[f.h].name, &c.world.clubs[f.a].name).is_some(), m.minute, &c.comp_name(t)) },
+            Art::Zuschauer => if let Some(z) = zus { b.zuschauer(z, c.world.derby(f.h, f.a).is_some(), m.minute, &c.comp_name(t)) },
             Art::Angriff => if let Some(x) = angriff { b.angriff(x, f.h, f.a, m.minute, &c.comp_name(t)) },
             Art::Momentum => b.momentum(&kurve, f.h, f.a, m.minute),
             Art::Laufweg => b.laufweg(&laeufer, m.minute),
@@ -396,8 +396,8 @@ fn wichtig(c: &Career, heim: usize, gast: usize, vorher: &[crate::world::Row], g
     let gespielt = vorher.iter().find(|z| z.club == c.own).map_or(0, |z| z.p) >= r("tv_tabelle_ab") as u32;
     let nachbar = |k: usize| matches!((platz(k), platz(c.own)), (Some(a), Some(b)) if a.abs_diff(b) <= von);
     let oben = |k: usize| platz(k).is_some_and(|p| p < bis);
-    crate::game::is_derby(&c.world.clubs[heim].name, &c.world.clubs[gast].name).is_some()
-        || [heim, gast].iter().any(|&k| gross.contains(&k) || crate::game::is_derby(&c.world.clubs[k].name, &c.club().name).is_some() || (gespielt && nachbar(k)))
+    c.world.derby(heim, gast).is_some()
+        || [heim, gast].iter().any(|&k| gross.contains(&k) || c.world.derby(k, c.own).is_some() || (gespielt && nachbar(k)))
         || (gespielt && oben(heim) && oben(gast))
 }
 /// The table before the day and the biggest clubs of the competition, for `wichtig`.

@@ -54,7 +54,14 @@ pub(super) fn training(ui: &mut Ui, v: &mut View, c: &mut Career) {
                 let name = crate::entwicklung::fokus_von(&c.world.players[p]);
                 let auto = c.world.players[p].ent.fokus == 0;
                 let txt = crate::tf!(if auto { "ui.ent.fokus_auto" } else { "ui.ent.fokus_gewaehlt" }, crate::inhalt::t(&format!("ui.ent.fokus.{name}")));
-                if ui.button(Rect::new(r.x + 810.0 * z, r.y + 6.0, 122.0 * z, 30.0), &txt, false) { let e = &mut c.world.players[p].ent; e.fokus = (e.fokus + 1) % (fg.len() as u8 + 1); }
+                if ui.button(Rect::new(r.x + 810.0 * z, r.y + 6.0, 122.0 * z, 30.0), &txt, false) {
+                    // the keeper's group is only for keepers
+                    let feld = c.world.players[p].pos != crate::pesdb::POS[0];
+                    let e = &mut c.world.players[p].ent;
+                    let n = fg.len() as u8 + 1;
+                    e.fokus = (e.fokus + 1) % n;
+                    if feld && e.fokus > 0 && fg[e.fokus as usize - 1].0 == crate::id("torwart") { e.fokus = (e.fokus + 1) % n; }
+                }
             } else if prog == 2 { ui.text_passend(crate::inhalt::t("ui.ent.extraschicht"), r.x + 812.0 * z, r.y + 18.0, 13.0, 122.0 * z, 2, Theme::gedaempft()); }
             // load as a traffic light (entwicklung.toml belastung.zonen) and the expected development per season
             let last = c.world.players[p].ps.last;
@@ -209,10 +216,10 @@ pub(super) fn entwicklung(ui: &mut Ui, v: &mut View, c: &mut Career) {
         let pl = &c.world.players[p];
         let r = Rect::new(area.x, area.y + 37.0 + k as f32 * 42.0, area.w - 14.0, 42.0);
         let yy = r.y + 27.0;
-        let (a, b) = c.pot_range(p);
+        let (a, b) = c.anzeige_pot_range(p);
         let phase = ["", crate::inhalt::t("en3.phase.aufschwung"), crate::inhalt::t("en3.betreff.formtief"), crate::inhalt::t("en3.betreff.krise")][pl.ps.phase.min(3) as usize];
         spieler_zeile_kopf(ui, v, c, p, r);
-        ui.text(&crate::tf!("ui.seiten.jahre_potenzial", pl.age, stufe_wort(pl.ovr), stufe_wort((a + b) / 2.0)), r.x + 320.0, yy, 16.0, Theme::text2());
+        ui.text(&crate::tf!("ui.seiten.jahre_potenzial", pl.age, stufe_wort(crate::wertung::anzeige(pl)), stufe_wort((a + b) / 2.0)), r.x + 320.0, yy, 16.0, Theme::text2());
         let extra = [phase.to_string(), pl.ps.umschulung.as_ref().map(|u| crate::tf!("ui.seiten.lernt", pos_de(&u.0))).unwrap_or_default(), if pl.ps.mentor.is_some() { crate::inhalt::t("ui.seiten.hat_einen_mentor").into() } else { String::new() }, if pl.ps.last >= 70.0 { crate::inhalt::t("r.ui.demo.ueberlastet").into() } else { String::new() }].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(", ");
         ui.text_right(&extra, r.x + r.w - 10.0, yy, 15.0, lesbar(Theme::achtung(), Theme::grund(), 3.0));
     }

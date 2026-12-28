@@ -367,7 +367,7 @@ pub fn ordner_kopieren(from: &Path, to: &Path) -> Result<usize, String> {
 }
 fn copy_dir(from: &Path, to: &Path, files: &mut Vec<PathBuf>, rel: &Path) -> Result<(), String> {
     wache(to);
-    std::fs::create_dir_all(to.join(rel)).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(to.join(rel)).map_err(|e| format!("{}: {e}", to.join(rel).display()))?;
     for e in std::fs::read_dir(from.join(rel)).map_err(|e| format!("{}: {e}", from.join(rel).display()))? {
         let e = e.map_err(|e| e.to_string())?;
         let r = rel.join(e.file_name());
@@ -927,6 +927,8 @@ pub fn original_sichern(karriere: &Path, s: &Path, welt: &Path) -> Result<(), St
     let wn = welt_name(welt);
     let dest = karriere.join("original");
     if dest.join("inhalt.json").exists() { return original_pruefen(karriere); }
+    // the built-in test world names no folder (welt() is then the usual one) or the folder is gone: Windows only said "os error 3"
+    if !welt.is_dir() { return Err(crate::tf!("fl.welt_fehlt", welt.display())); }
     let mut files = vec![];
     fort(0, 0);
     let n = dateien_zaehlen(welt);
@@ -935,7 +937,7 @@ pub fn original_sichern(karriere: &Path, s: &Path, welt: &Path) -> Result<(), St
     // slim (option, off by default, Fabian 24.11.): only the database CalcioM writes and restores, not the pictures
     let teil = if sicherung_schlank() { Path::new("common/etc/pesdb") } else { Path::new("") };
     copy_dir(welt, &dest.join(&wn), &mut files, teil)?;
-    std::fs::copy(s.join("sider.ini"), dest.join("sider.ini")).map_err(|e| format!("sider.ini: {e}"))?;
+    std::fs::copy(s.join("sider.ini"), dest.join("sider.ini")).map_err(|e| format!("{}: {e}", s.join("sider.ini").display()))?;
     fort(2, files.len());
     let mut list = serde_json::Map::new();
     for f in &files { let r = Path::new(&wn).join(f); list.insert(r.display().to_string(), sha_file(&dest.join(&r))?.into()); FORT_FERTIG.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
@@ -1391,7 +1393,7 @@ pub fn karriere_abgleichen(karriere: &Path, s: &Path, cpk: &str) -> Result<Vec<S
     let dst = s.join("livecpk").join(cpk).join("common/etc/pesdb");
     wache(&dst);
     let mut out = vec![];
-    for e in std::fs::read_dir(karriere_pesdb(karriere)).map_err(|e| e.to_string())?.flatten() {
+    for e in std::fs::read_dir(karriere_pesdb(karriere)).map_err(|e| format!("{}: {e}", karriere_pesdb(karriere).display()))?.flatten() {
         if !e.path().is_file() { continue; }
         let b = std::fs::read(e.path()).map_err(|x| format!("{}: {x}", e.path().display()))?;
         let ziel = dst.join(e.file_name());
@@ -1408,10 +1410,10 @@ pub fn karriere_laden(karriere: &Path, s: &Path, welt: &Path, cpk: &str) -> Resu
     let result = (|| -> Result<(), String> {
         let src = karriere_pesdb(karriere);
         let dst = root.join("common/etc/pesdb");
-        std::fs::create_dir_all(&dst).map_err(|e| e.to_string())?;
-        for e in std::fs::read_dir(&src).map_err(|e| e.to_string())? {
+        std::fs::create_dir_all(&dst).map_err(|e| format!("{}: {e}", dst.display()))?;
+        for e in std::fs::read_dir(&src).map_err(|e| format!("{}: {e}", src.display()))? {
             let e = e.map_err(|e| e.to_string())?;
-            let b = std::fs::read(e.path()).map_err(|e| e.to_string())?;
+            let b = std::fs::read(e.path()).map_err(|x| format!("{}: {x}", e.path().display()))?;
             atomic_write(&dst.join(e.file_name()), &b)?;
         }
         let ch = root.join("common/character0");
@@ -1432,7 +1434,7 @@ pub fn karriere_laden(karriere: &Path, s: &Path, welt: &Path, cpk: &str) -> Resu
 pub fn sider_ini_anwenden(karriere: &Path, s: &Path, f: impl Fn(&str) -> Result<String, String>) -> Result<bool, String> {
     if fl27_pid().is_some() { return Err(crate::inhalt::t("fl.erst_beenden").into()); }
     let p = s.join("sider.ini");
-    let raw = std::fs::read(&p).map_err(|e| format!("sider.ini: {e}"))?;
+    let raw = std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
     let text = String::from_utf8_lossy(&raw).to_string();
     let neu = f(&text)?;
     if neu == text { return Ok(false); }
@@ -1450,7 +1452,7 @@ pub const MODULE: [(&str, &str); 3] = [("modules/lib/CommonLib.lua", "CommonLib"
 /// CalcioM's own two modules right before a match (Fabian 30.11.: never start with old ones): the file in the game is
 /// the one this CalcioM ships and sider.ini loads it. FL27 loads them once, so while it runs an old one needs a restart.
 pub fn eigene_module_aktuell(s: &Path, assets: &Path, direktstart: bool) -> Result<(), String> {
-    let ini = std::fs::read_to_string(s.join("sider.ini")).map_err(|e| format!("sider.ini: {e}"))?;
+    let ini = std::fs::read_to_string(s.join("sider.ini")).map_err(|e| format!("{}: {e}", s.join("sider.ini").display()))?;
     for (ordner, n) in [("livepatch", "pesm-livepatch.lua"), ("direktmatch", "calciom_direktmatch.lua")] { // roh
         if ordner == "direktmatch" && !direktstart { continue; } // roh
         let soll = std::fs::read(assets.join(ordner).join(n)).map_err(|_| crate::tf!("ui.fl27.modul_vorlage", n))?;
@@ -1693,6 +1695,8 @@ mod win {
         fn CloseHandle(h: isize) -> i32;
         fn OpenProcess(access: u32, erben: i32, pid: u32) -> isize;
         fn GetExitCodeProcess(h: isize, code: *mut u32) -> i32;
+        fn WriteProcessMemory(h: isize, adr: *mut std::ffi::c_void, b: *const std::ffi::c_void, n: usize, got: *mut usize) -> i32;
+        fn GetLastError() -> u32;
         fn GetModuleHandleW(name: *const u16) -> isize;
         fn GetProcAddress(m: isize, name: *const u8) -> *const std::ffi::c_void;
     }
@@ -1723,6 +1727,21 @@ mod win {
             let ok = GetExitCodeProcess(h, &mut code) != 0 && code == 259; // STILL_ACTIVE
             CloseHandle(h);
             ok
+        }
+    }
+    /// A handle that may only write (PROCESS_VM_OPERATION | PROCESS_VM_WRITE), closed when dropped. Errors: GetLastError.
+    pub struct Schreibgriff(isize);
+    impl Drop for Schreibgriff { fn drop(&mut self) { unsafe { CloseHandle(self.0); } } }
+    impl Schreibgriff {
+        pub fn oeffnen(pid: u32) -> Result<Schreibgriff, u32> {
+            let h = unsafe { OpenProcess(0x0008 | 0x0020, 0, pid) };
+            if h == 0 { Err(unsafe { GetLastError() }) } else { Ok(Schreibgriff(h)) }
+        }
+        /// All bytes or an error.
+        pub fn schreiben(&self, adr: u64, b: &[u8]) -> Result<(), u32> {
+            let mut n = 0usize;
+            if unsafe { WriteProcessMemory(self.0, adr as _, b.as_ptr() as _, b.len(), &mut n) } == 0 { return Err(unsafe { GetLastError() }); }
+            if n == b.len() { Ok(()) } else { Err(299) } // ERROR_PARTIAL_COPY
         }
     }
     /// Wine's ntdll exports wine_get_version (CrossOver on the Mac, Proton, Wine).
@@ -1871,40 +1890,120 @@ pub fn fl27_beenden() -> Result<String, String> {
     for w in prefix.map(|p| wineserver(Path::new("/proc"), &p)).unwrap_or_default() { let _ = signal("-INT", &w); }
     fertig("fl.beendet_hart")
 }
-/// Starts FL27 with sider: on Windows the pack's launcher, on Linux through Lutris.
+/// The pack's own launcher (.NET 10 desktop app, asks for admin rights): it starts sider, waits and starts FL27 inside its own
+/// process. Without the .NET runtime Windows only shows a message, and its update window waits for the person.
+#[cfg(any(windows, test))]
+const LAUNCHER: &str = "FL 2027 start.exe"; // roh
+/// After the launcher has closed without FL27: everything it starts comes from its own process, so nothing is pending any
+/// more; the 15 s are for slow computers (virus scan of the 460 MB game).
+#[cfg(any(windows, test))]
+const LAUNCHER_NACHLAUF: f32 = 15.0;
+/// An open launcher may still start the game, so CalcioM never starts it beside one; after this time it gives up
+/// (the same 240 s as the match page).
+#[cfg(any(windows, test))]
+const LAUNCHER_OFFEN_MAX: f32 = 240.0;
+/// What the Windows start sees now. `launcher_moeglich`: there, not skipped and not tried yet; `zu_seit`: seconds since a
+/// launcher was last seen, None: there was none; `seit`: seconds since the start.
+#[cfg(any(windows, test))]
+struct StartLage { fl27: bool, sider: bool, launcher_offen: bool, launcher_moeglich: bool, zu_seit: Option<f32>, seit: f32 }
+/// Direkt: sider (when `sider`) and the game without the launcher.
+#[cfg(any(windows, test))]
+#[derive(Debug, PartialEq)]
+enum StartSchritt { Laeuft, Launcher, Warten, Direkt { sider: bool }, Aufgeben }
+#[cfg(any(windows, test))]
+fn start_schritt(l: &StartLage) -> StartSchritt {
+    if l.fl27 { StartSchritt::Laeuft }
+    else if l.launcher_offen { if l.seit < LAUNCHER_OFFEN_MAX { StartSchritt::Warten } else { StartSchritt::Aufgeben } }
+    else if l.launcher_moeglich { StartSchritt::Launcher }
+    else if l.zu_seit.is_some_and(|z| z < LAUNCHER_NACHLAUF) { StartSchritt::Warten }
+    else { StartSchritt::Direkt { sider: !l.sider } }
+}
+/// News of the start running in the background (Windows): Ok a hint, Err FL27 did not come. Taken by the window's thread.
+static START_MELDUNG: std::sync::Mutex<Option<Result<String, String>>> = std::sync::Mutex::new(None);
+pub fn start_meldung() -> Option<Result<String, String>> { START_MELDUNG.lock().ok()?.take() }
+/// The whole start on Windows, in its own thread: the launcher, and when it closes without FL27, sider and the game directly.
+#[cfg(windows)]
+fn windows_start() -> Result<(), String> {
+    use std::time::{Duration, Instant};
+    let g = spielordner();
+    // beta 23.11.: the pack's launcher asks for admin rights (error 740, CreateProcess cannot elevate); then the
+    // start goes through Windows' own elevation (UAC prompt) with PowerShell Start-Process -Verb RunAs
+    let los = |p: &Path| {
+        let dir = p.parent().unwrap_or(&g).to_path_buf();
+        log(&format!("FL27-Start: starte {}", p.display()));
+        match still(std::process::Command::new(p).current_dir(&dir)).spawn() {
+            Ok(_) => Ok(()),
+            Err(e) if e.raw_os_error() == Some(740) => {
+                log(&format!("{} braucht Administratorrechte, Start mit Erhöhung", p.display()));
+                let q = |x: &Path| x.display().to_string().replace('\'', "''");
+                let st = still(std::process::Command::new("powershell").args(["-NoProfile", "-Command", &format!("Start-Process -FilePath '{}' -WorkingDirectory '{}' -Verb RunAs", q(p), q(&dir))])).status(); // roh
+                if st.map(|s| s.success()).unwrap_or(false) { Ok(()) } else { Err(e.to_string()) }
+            }
+            Err(e) => Err(e.to_string()),
+        }
+    };
+    let da = |p: &[(u32, String)], n: &str| p.iter().any(|x| x.1.eq_ignore_ascii_case(n));
+    let melden = |t: String| if let Ok(mut m) = START_MELDUNG.lock() { *m = Some(Ok(t)); };
+    let launcher = g.join(LAUNCHER);
+    let (mut ab, mut zuletzt, mut hinweis) = (Instant::now(), None::<Instant>, false);
+    let mut moeglich = launcher.is_file() && !launcher_ueberspringen();
+    log(&format!("FL27-Start: Launcher vorhanden {}, überspringen {}", launcher.is_file(), launcher_ueberspringen()));
+    let sider_neu = loop {
+        let p = win::prozesse();
+        // an empty list is a failed look, not "nothing runs"
+        if p.is_empty() && ab.elapsed().as_secs_f32() < LAUNCHER_OFFEN_MAX { std::thread::sleep(Duration::from_millis(500)); continue; }
+        // consent.exe is the UAC prompt: a launcher that asks for the rights itself is gone until the answer
+        let offen = da(&p, LAUNCHER) || zuletzt.is_some() && da(&p, "consent.exe");
+        let l = StartLage { fl27: da(&p, EXE), sider: da(&p, "sider.exe"), launcher_offen: offen, launcher_moeglich: moeglich, zu_seit: zuletzt.map(|z| z.elapsed().as_secs_f32()), seit: ab.elapsed().as_secs_f32() };
+        match start_schritt(&l) {
+            StartSchritt::Laeuft => { log(&format!("FL27-Start: {EXE} läuft nach {:.0} s", l.seit)); return Ok(()); }
+            StartSchritt::Launcher => {
+                moeglich = false;
+                match los(&launcher) { Ok(()) => (ab, zuletzt) = (Instant::now(), Some(Instant::now())), Err(e) => log(&format!("FL27-Start: Launcher: {e}")) }
+            }
+            StartSchritt::Warten => {
+                if offen {
+                    (moeglich, zuletzt) = (false, Some(Instant::now()));
+                    if !hinweis && l.seit > 30.0 { hinweis = true; log("FL27-Start: Launcher ist noch offen, FL27 fehlt"); melden(crate::inhalt::t("fl.launcher_offen").into()); }
+                }
+                std::thread::sleep(Duration::from_millis(500));
+            }
+            StartSchritt::Aufgeben => return Err(crate::inhalt::t("fl.launcher_haengt").into()),
+            StartSchritt::Direkt { sider } => { log(&format!("FL27-Start: ohne Launcher, Sider läuft schon {}", !sider)); break sider; }
+        }
+    };
+    if zuletzt.is_some() { melden(crate::tf!("fl.startet", "sider.exe")); }
+    let finden = |n: &str| [sider().join(n), g.join(n)].into_iter().find(|p| p.is_file()).ok_or_else(|| crate::tf!("fl.nicht_gefunden", n));
+    let exe = [g.join(EXE), sider().join(EXE)].into_iter().find(|p| p.is_file()).ok_or_else(|| crate::tf!("fl.nicht_gefunden", EXE))?;
+    let pause = || std::thread::sleep(Duration::from_millis(1500));
+    // a sider seen running may be on its way out (it closes with the game before)
+    let sider_fehlt = sider_neu || { pause(); !da(&win::prozesse(), "sider.exe") };
+    // sider first, the game shortly after (sider.ini has no start.game, so sider alone would end without the game)
+    if sider_fehlt { los(&finden("sider.exe")?).map_err(|e| crate::tf!("fl.kein_start", "sider.exe", e))?; pause(); }
+    if da(&win::prozesse(), EXE) { log(&format!("FL27-Start: {EXE} läuft inzwischen, kein zweiter Start")); return Ok(()); }
+    los(&exe).map_err(|e| crate::tf!("fl.kein_start", EXE, e))?;
+    for _ in 0..40 { if da(&win::prozesse(), EXE) { log(&format!("FL27-Start: {EXE} läuft, ohne Launcher gestartet")); return Ok(()); } std::thread::sleep(Duration::from_millis(500)); }
+    Err(crate::inhalt::t("fl.kommt_nicht").into())
+}
+/// Starts FL27 with sider: on Windows in the background (`windows_start`, news through `start_meldung`), on Linux through
+/// Steam, Lutris or Heroic.
 pub fn spiel_starten() -> Result<String, String> {
     if testmodus() { return Err("Testmodus: FL27 wird nicht gestartet.".into()); }
     protokolle_sichern();
     #[cfg(windows)]
     {
-        let g = spielordner();
-        // beta 23.11.: the pack's launcher asks for admin rights (error 740, CreateProcess cannot elevate); then the
-        // start goes through Windows' own elevation (UAC prompt) with PowerShell Start-Process -Verb RunAs
-        let los = |p: PathBuf| {
-            let dir = p.parent().unwrap_or(&g).to_path_buf();
-            match still(std::process::Command::new(&p).current_dir(&dir)).spawn() {
-                Ok(_) => Ok(()),
-                Err(e) if e.raw_os_error() == Some(740) => {
-                    log(&format!("{} braucht Administratorrechte, Start mit Erhöhung", p.display()));
-                    let q = |x: &Path| x.display().to_string().replace('\'', "''");
-                    let st = still(std::process::Command::new("powershell").args(["-NoProfile", "-Command", &format!("Start-Process -FilePath '{}' -WorkingDirectory '{}' -Verb RunAs", q(&p), q(&dir))])).status(); // roh
-                    if st.map(|s| s.success()).unwrap_or(false) { Ok(()) } else { Err(format!("{}: {e}", p.display())) }
-                }
-                Err(e) => Err(format!("{}: {e}", p.display())),
-            }
-        };
-        // the launcher brings up sider and the game together; if it fails, sider and the game directly
-        let start = g.join("FL 2027 start.exe");
-        if start.is_file() {
-            match los(start) { Ok(()) => return Ok(crate::tf!("fl.startet", "FL 2027 start.exe")), Err(e) => log(&format!("Startprogramm: {e}, versuche sider.exe")) }
-        }
-        // else sider first, the game shortly after (sider.ini has no start.game, so sider alone would end without the game)
-        let sider_exe = [sider().join("sider.exe"), g.join("sider.exe")].into_iter().find(|p| p.is_file()).ok_or_else(|| crate::tf!("fl.nicht_gefunden", "sider.exe"))?;
-        los(sider_exe)?;
-        let exe = [g.join(EXE), sider().join(EXE)].into_iter().find(|p| p.is_file()).ok_or_else(|| crate::tf!("fl.nicht_gefunden", EXE))?;
-        std::thread::sleep(std::time::Duration::from_millis(1500));
-        los(exe)?;
-        return Ok(crate::tf!("fl.startet", "sider.exe"));
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static STARTET: AtomicBool = AtomicBool::new(false);
+        let weg = if spielordner().join(LAUNCHER).is_file() && !launcher_ueberspringen() { LAUNCHER } else { "sider.exe" };
+        // a second click while the first start still waits: no second launcher, no second game
+        if STARTET.swap(true, Ordering::SeqCst) { log("FL27-Start: läuft schon, kein zweiter Start"); return Ok(crate::tf!("fl.startet", weg)); }
+        let _ = start_meldung(); // nothing old
+        std::thread::spawn(|| {
+            let r = windows_start();
+            STARTET.store(false, Ordering::SeqCst);
+            if let Err(e) = r { log(&format!("FL27-Start: {e}")); if let Ok(mut m) = START_MELDUNG.lock() { *m = Some(Err(e)); } }
+        });
+        return Ok(crate::tf!("fl.startet", weg));
     }
     // Linux (Fabian 28.11.): through the Steam shortcut when there is one (Steam Input, overlay), else Lutris, else Heroic, as
     // chosen in Einstellungen › Football Life 2027; CALCIOM_FL27_START (steam, lutris, heroic, selbst) overrides the choice.
@@ -1929,6 +2028,9 @@ pub fn spiel_starten() -> Result<String, String> {
 pub const STARTWEGE: [&str; 5] = ["", "steam", "lutris", "heroic", "selbst"]; // roh
 pub fn startweg() -> usize { std::fs::read_to_string(datenordner().join("fl27_start.txt")).ok().and_then(|t| STARTWEGE.iter().position(|x| *x == t.trim())).unwrap_or(0) } // roh
 pub fn startweg_setzen(i: usize) { let _ = std::fs::create_dir_all(datenordner()); let _ = std::fs::write(datenordner().join("fl27_start.txt"), STARTWEGE[i.min(4)]); } // roh
+/// Windows: sider and FL27 without the pack's launcher (Einstellungen › Football Life 2027), in the file of the Linux choice.
+pub fn launcher_ueberspringen() -> bool { std::fs::read_to_string(datenordner().join("fl27_start.txt")).is_ok_and(|t| t.trim() == "direkt") } // roh
+pub fn launcher_ueberspringen_setzen(an: bool) { let _ = std::fs::create_dir_all(datenordner()); let _ = std::fs::write(datenordner().join("fl27_start.txt"), if an { "direkt" } else { "" }); } // roh
 /// The Heroic id of FL27 among the games added by hand: the one whose program lies in the game folder.
 fn heroic_spiel() -> Option<String> {
     let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
@@ -2029,7 +2131,7 @@ pub trait Ablauf {
     fn konfiguration(&mut self) -> Result<(), String>;
     fn vorgaben(&mut self) -> Result<(), String>;
     fn start(&mut self) -> Result<(), String>;
-    /// FL27 is open: can it take the career's changes without a restart (LivePatch module on, this career active, no new players)?
+    /// FL27 is open: can it take the career's changes without a restart (LivePatch module on, this career active)?
     fn live_bereit(&mut self) -> Result<(), String>;
     /// FL27 is open: the match teams as patch files, the person presses F7 and starts the match in the game.
     fn live_patch(&mut self) -> Result<(), String>;
@@ -2094,6 +2196,8 @@ pub trait Mem: Send {
     fn bloecke(&mut self) -> Option<Vec<u64>> { None }
     /// Writes bytes into the game; only `wechsel` and fl27taktik.rs use it. False where writing is not possible.
     fn schreiben(&mut self, _adr: u64, _b: &[u8]) -> bool { false }
+    /// Asked once every check has passed, before the first byte: may CalcioM write at all? The error is for the person.
+    fn schreibrecht(&mut self) -> Result<(), String> { Ok(()) }
     /// The helper makes the substitution itself (it holds the right to the game's memory).
     fn wechsel_dienst(&mut self, _side: usize, _rein: u32, _raus: u32) -> Option<Result<(), String>> { None }
     /// The helper writes itself: tactic values (offset in the copy, value now, new value) or a sub (going off, coming on).
@@ -2185,6 +2289,7 @@ pub fn wechsel(m: &mut dyn Mem, side: usize, rein: u32, raus: u32) -> Result<(),
     if q.iter().any(|e| e.status == STATUS_REQUESTED && (e.in_slot == rein || e.out_slot == raus)) { return Err(t("ui.lw.schon_angemeldet").into()); }
     if q.iter().any(|e| e.status == STATUS_DONE && e.out_slot == rein) { return Err(t("ui.lw.schon_raus").into()); }
     let frei = q.iter().position(|e| e.free()).filter(|_| q.iter().filter(|e| !e.free()).count() < lu.limit[side] as usize).ok_or_else(|| t("ui.lw.keine_mehr").to_string())?;
+    m.schreibrecht()?;
     let e = l + QUEUE[side] + frei as u64 * 12;
     let mut b = rein.to_le_bytes().to_vec();
     b.extend(raus.to_le_bytes());
@@ -2211,8 +2316,18 @@ pub fn bloecke(m: &mut dyn Mem) -> Vec<u64> {
     if let Some(b) = m.bloecke() { return b; }
     cz::stats::find_blocks(&CzMem(std::cell::RefCell::new(m)))
 }
+/// The block of the running match through the match object (only FL_2027.exe 1.00, every step checked; no search).
+fn laufender_block(m: &mut dyn Mem) -> Option<u64> { let sp = crate::fl27taktik::spiel(m).ok()?; crate::fl27taktik::statistik(m, sp).ok() }
 /// One reading of the block at `basis` through the Coaching Zone (both sides, 40 places each).
-pub fn schnappschuss(m: &mut dyn Mem, basis: u64) -> Option<cz::stats::Snapshot> { cz::stats::Snapshot::read(&CzMem(std::cell::RefCell::new(m)), basis) }
+/// None also for a block FL27 has given back and is writing over: a "goal count" of millions would be walked one by one
+/// (memory full, CalcioM gone while FL27 runs on).
+pub fn schnappschuss(m: &mut dyn Mem, basis: u64) -> Option<cz::stats::Snapshot> {
+    let s = cz::stats::Snapshot::read(&CzMem(std::cell::RefCell::new(m)), basis)?;
+    use cz::stats::kind::{FREE_KICK_GOAL, PENALTY_GOAL};
+    let gezaehlt = [GOAL, OWNGOAL, ASSIST, SHOOT, SHOOT_INFRAME, SHOOT_PK, OFFSIDE, CARD_Y, CARD_R, FK, CK, GKSAVE].map(usize::from).into_iter().chain([FREE_KICK_GOAL, PENALTY_GOAL]);
+    let gut = gezaehlt.into_iter().all(|k| s.players().all(|(_, _, p)| (0..cz::stats::PERIODS).all(|ab| p.get(k, ab) < 100)));
+    gut.then_some(s)
+}
 /// The reading in CalcioM's form: per place the kinds with any value. The Coaching Zone reads kinds 0..0xAF; kind 0xB0
 /// (the game knows it, `kind < 0xb1`) is used nowhere and stays out (wish in PAKETE.md).
 pub fn stand(s: &cz::stats::Snapshot) -> Stand {
@@ -2280,6 +2395,8 @@ pub struct Extra {
     pub plaetze: Vec<Platz>,
     /// Pressure per match minute [home, away] (DRUCK), collected while following the match; the momentum curve is made of it.
     pub druck: Vec<[f32; 2]>,
+    /// The running minute of the match (10 in minute 10).
+    pub minute: Option<u32>,
 }
 /// A player's values behind the kinds. Every group was checked on its own: None / empty = implausible, not shown.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
@@ -2404,6 +2521,7 @@ pub fn extra_aus(kopf: [Option<&[u8]>; 2], plaetze: [Option<&[u8]>; 2]) -> Extra
         let frisch = da.iter().filter(|x| letzte > 0 && x.ein as u32 == letzte).count();
         if da.len() < 7 || da.len() > 11 + frisch || da.iter().filter(|x| x.position == 0).count() != 1 { return e; }
     }
+    e.minute = (letzte > 0).then_some(letzte);
     let gut = |n: f32| (1.0..=10.0).contains(&n);
     if roh.iter().all(|x| !auf(&x.2) || gut(x.2.note)) { e.noten = roh.iter().filter(|x| gut(x.2.note)).map(|x| (x.0, x.1, x.2.note)).collect(); }
     // everyone on the pitch, for the checks: (side, keeper, values)
@@ -2498,13 +2616,21 @@ pub fn rohdump(m: &mut dyn Mem, wer: &dyn Fn(u32) -> (String, String)) -> serde_
     serde_json::json!({"arten": ARTEN, "rest_ab_byte": ende, "bloecke": bloecke})
 }
 /// (minute, stoppage) from the section (0 = 0-15 … 5 = 75-90, 6 = stoppage); share 0..1 inside the section, else the middle.
+/// FL27 counts stoppage time into the sections 2 and 5: a share from 1 on (`anteil_uhr`) is 45+ or 90+ there.
 pub fn minute(ab: u8, anteil: Option<f64>) -> (u8, u8) {
-    let a = anteil.unwrap_or(0.5).clamp(0.0, 0.99);
+    let a = anteil.unwrap_or(0.5).max(0.0);
+    if a >= 1.0 && matches!(ab, 2 | 5) { return (15 * ab + 15, 1 + (15.0 * (a - 1.0)) as u8); }
+    let a = if ab == 6 { a } else { a.min(0.99) };
     match ab {
         0..=5 => (15 * ab + (15.0 * a) as u8 + 1, 0),
         6 => (90, 1 + (4.0 * a) as u8),
         _ => (90 + 15 * (ab - 7) + (15.0 * a) as u8 + 1, 0),
     }
+}
+/// The share inside a section for FL27's clock (full minutes played), the middle of that minute.
+fn anteil_uhr(ab: u8, min: u32) -> f64 {
+    let (von, dauer) = match ab { 0..=5 => (15.0 * ab as f64, 15.0), 6 => (90.0, 4.0), _ => (15.0 * ab as f64 - 15.0, 15.0) };
+    (min as f64 + 0.5 - von) / dauer
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -2518,6 +2644,10 @@ pub struct SpielDoc { pub spiel_id: String, pub home: u32, pub away: u32, pub hg
     /// The checked values beside the kinds at the last reading, with the pressure per minute.
     pub extra: Extra }
 impl SpielDoc {
+    /// Any ball played at all: a block filled for a match before its kick-off reads as 0:0 too.
+    pub fn gespielt(&self) -> bool { umfang(&self.st) > 0 }
+    /// Followed into the last quarter of an hour. A match that vanishes earlier was left or restarted, its score is no result.
+    pub fn zu_ende(&self) -> bool { self.st.s.iter().flatten().any(|x| [LAUF, PASS, BALLTOUCH].iter().any(|&k| x.art(k)[5..].iter().any(|v| *v > 0))) }
     pub fn team(&self, k: u8) -> [u32; 2] { [summe(&self.st.s[0], k), summe(&self.st.s[1], k)] }
     /// The match file (schema 1 of pesm/fl/beobachter/schema.json, reduced to what the reader knows).
     pub fn json(&self) -> serde_json::Value {
@@ -2611,6 +2741,9 @@ pub struct Mitlauf {
     suche_ab: f64,
     start: Option<f64>,
     gesehen: HashMap<Key, f64>,
+    /// FL27's own clock now (full minutes, from the module's status file) and at the moment an event was seen.
+    pub uhr: Option<u32>,
+    gesehen_uhr: HashMap<Key, u32>,
     ab_start: HashMap<u8, f64>,
     wechsel: Vec<(u8, Option<u32>, u32, u8)>,
     /// The Coaching Zone's live tracker: events, minute, grades and places for the live view.
@@ -2623,15 +2756,19 @@ pub struct Mitlauf {
     alt: Vec<((Vec<u32>, Vec<u32>), u32)>,
     /// Possession, FL27's grades and attack sides of the last beat (checked; empty parts when implausible).
     pub extra: Extra,
+    /// Beats in a row without a reading although FL27 runs.
+    luecke: u32,
 }
+/// So many beats (10 s) may fail before the match counts as gone: one failed reading is no final whistle.
+const LUECKE: u32 = 5;
 pub const SUCHE_S: f64 = 30.0;
 /// Under Wine the search is slower and costs FL27 more: at most one every 90 s.
 pub fn suche_s(wine: bool) -> f64 { if wine { 90.0 } else { SUCHE_S } }
 impl Mitlauf {
     pub fn new(finder: Box<dyn FnMut() -> Result<Option<Box<dyn Mem>>, String> + Send>, team_fn: Box<dyn Fn(&[u32]) -> u32 + Send>) -> Mitlauf {
-        Mitlauf { finder, team_fn, m: None, basis: None, st: None, kenn: None, fehler: None, suche_ab: 0.0, start: None, gesehen: HashMap::new(), ab_start: HashMap::new(), wechsel: vec![], tracker: cz::live::Tracker::new(), abgebrochen: false, war_offen: false, alt: vec![], extra: Extra::default() }
+        Mitlauf { finder, team_fn, m: None, basis: None, st: None, kenn: None, fehler: None, suche_ab: 0.0, start: None, gesehen: HashMap::new(), uhr: None, gesehen_uhr: HashMap::new(), ab_start: HashMap::new(), wechsel: vec![], tracker: cz::live::Tracker::new(), abgebrochen: false, war_offen: false, alt: vec![], extra: Extra::default(), luecke: 0 }
     }
-    fn neu(&mut self) { self.extra = Extra::default(); self.start = None; self.gesehen.clear(); self.ab_start.clear(); self.wechsel.clear(); }
+    fn neu(&mut self) { self.extra = Extra::default(); self.start = None; self.gesehen.clear(); self.gesehen_uhr.clear(); self.ab_start.clear(); self.wechsel.clear(); }
     fn lesen(&mut self, jetzt: f64) -> Option<cz::stats::Snapshot> {
         if self.m.as_mut().is_some_and(|m| !m.alive()) { self.abgebrochen = true; }
         if self.m.as_mut().map(|m| !m.alive()).unwrap_or(true) {
@@ -2639,7 +2776,17 @@ impl Mitlauf {
             match (self.finder)() { Ok(m) => { self.m = m; self.fehler = None; } Err(e) => { self.m = None; self.fehler = Some(e); } }
         }
         let m = self.m.as_mut()?;
-        if let Some(b) = self.basis { if let Some(s) = schnappschuss(m.as_mut(), b) { return Some(s); } }
+        // FL27's own pointer names the block of the running match; the search may meet a leftover one first
+        if !self.war_offen {
+            if let Some(b) = laufender_block(m.as_mut()) {
+                if let Some(s) = schnappschuss(m.as_mut(), b) {
+                    let x = (kennung(&stand(&s)), umfang(&stand(&s)));
+                    if self.basis == Some(b) || !self.alt.contains(&x) { self.basis = Some(b); return Some(s); }
+                }
+            }
+        }
+        // a block without a single ball played may be a leftover while the match runs in another one: keep searching
+        if let Some(b) = self.basis { if let Some(s) = schnappschuss(m.as_mut(), b) { if jetzt < self.suche_ab || umfang(&stand(&s)) > 0 { return Some(s); } } }
         if jetzt < self.suche_ab { return None; }
         self.suche_ab = jetzt + suche_s(unter_wine()); // at most one search (about 4 s of work) every 30 s (Wine: 90 s)
         let mut bl = bloecke(m.as_mut());
@@ -2653,8 +2800,8 @@ impl Mitlauf {
             });
         }
         if bl.is_empty() { self.basis = None; return None; }
-        let mut pick = bl[0];
-        if let (Some(k), Some(alt)) = (&self.kenn, &self.st) {
+        let mut pick = bl.iter().copied().find(|b| lesen(m.as_mut(), *b).is_some_and(|s| umfang(&s) > 0)).or(self.basis.filter(|b| bl.contains(b))).unwrap_or(bl[0]);
+        if let (Some(k), Some(alt)) = (&self.kenn, self.st.as_ref().filter(|s| umfang(s) > 0)) {
             for b in &bl { if let Some(s) = lesen(m.as_mut(), *b) { if &kennung(&s) == k && umfang(&s) >= umfang(alt) { pick = *b; break; } } }
         }
         self.basis = Some(pick);
@@ -2673,16 +2820,18 @@ impl Mitlauf {
     pub fn takt(&mut self, jetzt: f64) -> Option<SpielDoc> {
         let snap = self.lesen(jetzt);
         let Some(st) = snap.as_ref().map(stand) else {
+            if self.st.is_some() && !self.abgebrochen && self.luecke < LUECKE { self.luecke += 1; return None; }
             let fertig = self.st.is_some().then(|| self.abschluss(jetzt));
             self.st = None;
             self.kenn = None;
             self.tracker = cz::live::Tracker::new();
             return fertig;
         };
+        self.luecke = 0;
         if let Some(s) = snap { self.tracker.update(s, std::time::Instant::now()); }
         let mut fertig = None;
         if let Some(alt) = &self.st {
-            if Some(kennung(&st)) != self.kenn || umfang(&st) < umfang(alt) { fertig = Some(self.abschluss(jetzt)); self.st = None; }
+            if Some(kennung(&st)) != self.kenn || umfang(&st) < umfang(alt) { let war = (kennung(alt), umfang(alt)); fertig = Some(self.abschluss(jetzt)); self.alt.push(war); self.st = None; }
         }
         if self.st.is_none() {
             self.neu();
@@ -2698,14 +2847,22 @@ impl Mitlauf {
         fertig
     }
     fn vergleichen(&mut self, alt: Option<&Stand>, neu: &Stand, jetzt: f64) {
+        // what the first reading already holds happened at an unknown moment
+        let uhr = alt.and(self.uhr.or(self.extra.minute.map(|m| m - 1)));
         for side in 0..2u8 {
             for x in &neu.s[side as usize] {
                 let x0 = alt.and_then(|a| a.s[side as usize].iter().find(|y| y.pid == x.pid));
                 for (art, v) in &x.w {
+                    // only what becomes an event (`doc`) needs its moment
+                    let ereignis = [GOAL, OWNGOAL, ASSIST, CARD_Y, CARD_R].contains(art);
                     let v0 = x0.map(|y| y.art(*art)).unwrap_or([0; 9]);
                     for ab in 0..9 {
                         if v[ab] > 0 { self.ab_start.entry(ab as u8).or_insert(jetzt); }
-                        for n in v0[ab]..v[ab] { self.gesehen.entry((side, x.pid, *art, ab as u8, n)).or_insert(jetzt); }
+                        for n in if ereignis { v0[ab]..v[ab] } else { 0..0 } {
+                            let k = (side, x.pid, *art, ab as u8, n);
+                            self.gesehen.entry(k).or_insert(jetzt);
+                            if let Some(m) = uhr { self.gesehen_uhr.entry(k).or_insert(m); }
+                        }
                     }
                 }
                 if let Some(a) = alt { if x.platz >= STARTELF && x.im_spiel() && x0.map(|y| !y.im_spiel()).unwrap_or(true) { self.eingewechselt(side, x, a, neu); } }
@@ -2720,7 +2877,13 @@ impl Mitlauf {
         let ab = x.w.iter().filter_map(|(_, v)| v.iter().position(|y| *y > 0)).min().unwrap_or(0) as u8;
         self.wechsel.push((side, if steht.len() == 1 { Some(steht[0]) } else { None }, x.pid, ab));
     }
+    /// FL27's clock where it was read, else the time since the section began.
     fn anteile(&self) -> HashMap<Key, f64> {
+        let mut a = self.anteile_zeit();
+        a.extend(self.gesehen_uhr.iter().map(|(k, m)| (*k, anteil_uhr(k.3, *m))));
+        a
+    }
+    fn anteile_zeit(&self) -> HashMap<Key, f64> {
         if self.start.is_none() { return HashMap::new(); }
         let mut anf: Vec<(u8, f64)> = self.ab_start.iter().map(|(a, t)| (*a, *t)).collect();
         anf.sort_by(|a, b| a.0.cmp(&b.0));
@@ -2728,7 +2891,7 @@ impl Mitlauf {
         if l.is_empty() { return HashMap::new(); }
         l.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let dauer = l[l.len() / 2];
-        self.gesehen.iter().filter_map(|(k, t)| self.ab_start.get(&k.3).map(|s| (*k, (t - s) / dauer))).collect()
+        self.gesehen.iter().filter_map(|(k, t)| self.ab_start.get(&k.3).map(|s| (*k, ((t - s) / dauer).clamp(0.0, 0.99)))).collect()
     }
     /// The match read so far as finished (no match read yet: nothing).
     pub fn jetzt_fertig(&mut self, jetzt: f64) -> Option<SpielDoc> { self.st.is_some().then(|| self.abschluss(jetzt)) }
@@ -2802,7 +2965,33 @@ impl Mem for DienstMem {
             .and_then(|r| if r["ok"] == true { Ok(()) } else { Err(r["fehler"].as_str().unwrap_or_default().to_string()) }))
     }
 }
-/// Windows reads FL27's memory directly through the Coaching Zone (OpenProcess/ReadProcessMemory).
+/// The FL27 process Windows refused to be written to (0: none). It is not asked again; a newly started FL27 is.
+static VERWEIGERT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// That refusal has not been shown yet.
+static VERWEIGERT_NEU: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn schreiben_verweigert() -> bool { VERWEIGERT.load(std::sync::atomic::Ordering::Relaxed) != 0 }
+/// True once after each refusal, for the hint in the interface.
+pub fn verweigert_melden() -> bool { VERWEIGERT_NEU.swap(false, std::sync::atomic::Ordering::Relaxed) }
+/// Opens process `pid` for writing for one moment; when Windows refuses (error 5: FL27 runs as administrator, or a
+/// security program blocks it) this is noted once and the process left alone from then on.
+#[cfg(windows)]
+fn schreibgriff(pid: u32) -> Result<win::Schreibgriff, String> {
+    use std::sync::atomic::Ordering::Relaxed;
+    let zu = || crate::inhalt::t("ui.fl27.zugriff_windows").to_string();
+    if VERWEIGERT.load(Relaxed) == pid { return Err(zu()); }
+    match win::Schreibgriff::oeffnen(pid) {
+        Ok(g) => { VERWEIGERT.store(0, Relaxed); Ok(g) }
+        Err(5) => {
+            VERWEIGERT.store(pid, Relaxed);
+            VERWEIGERT_NEU.store(true, Relaxed);
+            log("Windows verweigert den Schreibzugriff auf FL27 (Fehler 5)"); // roh
+            Err(zu())
+        }
+        Err(e) => { log(&format!("FL27 lässt sich nicht zum Schreiben öffnen (Windows-Fehler {e})")); Err(crate::inhalt::t("ui.lw.nicht_schreibbar").into()) } // roh
+    }
+}
+/// Windows reads FL27's memory directly through the Coaching Zone (OpenProcess/ReadProcessMemory), with a right to read
+/// only. That handle stays open, so the process number cannot pass to another program while something is written.
 #[cfg(windows)]
 pub struct WinMem(cz::process::GameProcess);
 #[cfg(windows)]
@@ -2810,13 +2999,16 @@ impl Mem for WinMem {
     fn regions(&mut self) -> Vec<(u64, u64)> { cz::process::Memory::regions(&self.0).into_iter().map(|r| (r.start, r.start + r.len)).collect() }
     fn read(&mut self, adr: u64, n: usize) -> Option<Vec<u8>> { cz::process::Memory::read(&self.0, adr, n) }
     fn alive(&mut self) -> bool { cz::process::is_alive(&self.0) }
+    fn schreibrecht(&mut self) -> Result<(), String> { schreibgriff(self.0.pid).map(|_| ()) }
+    fn schreiben(&mut self, adr: u64, b: &[u8]) -> bool { schreibgriff(self.0.pid).is_ok_and(|g| g.schreiben(adr, b).is_ok()) }
 }
 #[cfg(windows)]
 pub fn freischalten_hinweis() -> String { crate::inhalt::t("fl.recht_windows").into() }
 #[cfg(windows)]
 pub fn finder() -> Result<Option<Box<dyn Mem>>, String> {
     if testmodus() { return Ok(None); }
-    match cz::process::GameProcess::find() { Ok(Some(g)) => Ok(Some(Box::new(WinMem(g)))), Ok(None) => Ok(None), Err(e) => Err(e.to_string()) }
+    match cz::process::GameProcess::find() { Ok(Some(g)) => Ok(Some(Box::new(WinMem(g)))), Ok(None) => Ok(None),
+        Err(e) => Err(if fl27_pid().is_some() { crate::inhalt::t("ui.fl27.zugriff_windows").into() } else { e.to_string() }) }
 }
 /// What the person runs once so the helper may read FL27's memory.
 #[cfg(unix)]
@@ -2833,10 +3025,55 @@ pub fn finder() -> Result<Option<Box<dyn Mem>>, String> {
 }
 
 /// Runs a Mitlauf in its own thread (beat 2 s) and reports to the interface.
-/// Abgebrochen: FL27 was closed during the match; the figures so far, for the person to count or discard.
-pub enum Meldung { Status(String), Live(u32, u32), Ansicht(Box<cz::live::MatchView>, Box<Extra>), Fertig(Box<SpielDoc>), Abgebrochen(Box<SpielDoc>), Wechsel(Result<(), String>) }
+/// Abgebrochen: the match was not read to its end (FL27 closed, the match gone, or confirmed early by hand: true); the
+/// figures so far, for the person to count or discard. Modul: the final score as CalcioM's module inside FL27 wrote it, when
+/// the figures could not be read or say something else.
+pub enum Meldung { Status(String), Live(u32, u32), Ansicht(Box<cz::live::MatchView>, Box<Extra>), Fertig(Box<SpielDoc>), Abgebrochen(Box<SpielDoc>, bool), Modul(u32, u32), Wechsel(Result<(), String>) }
+/// What a match that ended for the reader means. An unknown result is never booked as the 0:0 (or 1:0) last read: without
+/// a ball played there is nothing (None), before the last quarter of an hour the person decides. `weg`: FL27 was closed,
+/// `hand`: confirmed by hand, `neu`: the next match is being read already (a restart in FL27: that one is ours),
+/// `modul`: what the module inside FL27 says; when its final score differs or its clock still runs, nothing books itself.
+fn ende_melden(d: SpielDoc, weg: bool, hand: bool, neu: bool, modul: &Modulstand) -> Option<Meldung> {
+    log(&format!("FL27 mitlesen: Ende bei {}:{}, gespielt {}, bis zur letzten Viertelstunde {}, FL27 zu {weg}, von Hand {hand}, neues Spiel {neu}, Modul {:?}, läuft noch {}", d.hg, d.ag, d.gespielt(), d.zu_ende(), modul.ende, modul.laeuft)); // roh
+    if !d.gespielt() { return None; }
+    let anders = modul.ende.is_some_and(|m| m != (d.hg, d.ag));
+    if d.zu_ende() && !weg && !anders && !modul.laeuft { return Some(Meldung::Fertig(Box::new(d))); }
+    if neu && !anders && !weg && !hand { log(&format!("Spiel in FL27 neu begonnen, Stand {}:{} zählt nicht", d.hg, d.ag)); return None; } // roh
+    Some(Meldung::Abgebrochen(Box::new(d), hand))
+}
+/// The final score from flw/pesm_status.txt: the direct-start module writes FL27's own score there every second, so it is
+/// known even when Windows refuses CalcioM the memory (FL27 started as administrator). Only of a match seen before minute
+/// 90 since the start; after extra time or a shoot-out nothing. Over is period 3 with the clock back at 90:00: in added
+/// time the period went 3 at 91:25, 2 at 91:49, 3 at 92:55 while the match ran on (log of 26.12.). Back at the side
+/// selection the module writes nothing, so the final score stays in the file until the next kick-off (27.12., 18 minutes).
+/// `uhr`: the full minutes on its clock while it runs (the file is not older than 10 s); the clock goes back to 90:00 at the
+/// whistle, the last minute stays.
+struct Modulstand { ab: std::time::SystemTime, lief: bool, laeuft: bool, ende: Option<(u32, u32)>, ueber_90: bool, uhr: Option<u32> }
+impl Modulstand {
+    fn neu(ab: std::time::SystemTime) -> Modulstand { Modulstand { ab, lief: false, laeuft: false, ende: None, ueber_90: false, uhr: None } }
+    /// Only while FL27 plays our match: the module turns the line in direktmatch.txt into "# benutzt: <home> <away>" when it
+    /// takes the teams. Until then an open FL27 may still be in the match before (quick start).
+    fn lesen_unser(&mut self, flw: &Path, teams: Option<(u32, u32)>) {
+        let zeile = std::fs::read_to_string(flw.join("direktmatch.txt")).unwrap_or_default(); // roh
+        if teams.is_some_and(|(h, a)| zeile.trim_end() == format!("# benutzt: {h} {a}")) { self.lesen(&flw.join("pesm_status.txt")); } else { self.uhr = None; } // roh
+    }
+    fn lesen(&mut self, p: &Path) {
+        let zeit = std::fs::metadata(p).and_then(|m| m.modified()).ok();
+        if !zeit.and_then(|t| t.elapsed().ok()).is_some_and(|a| a.as_secs() < 10) { self.uhr = None; }
+        if !zeit.is_some_and(|t| t > self.ab) { return; }
+        let t = std::fs::read_to_string(p).unwrap_or_default();
+        let w = |k: &str| t.lines().find_map(|z| z.strip_prefix(k)?.strip_prefix('=')?.trim().parse::<u32>().ok());
+        let (Some(per), Some(min), Some(sek), Some(h), Some(a)) = (w("periode"), w("minute"), w("sekunde"), w("heim_tore"), w("gast_tore")) else { return }; // half written // roh
+        self.lief |= matches!(per, 1 | 2);
+        let aus = (per, min, sek) == (3, 90, 0);
+        self.laeuft = matches!(per, 1..=3) && !aus;
+        if self.laeuft { self.uhr = Some(min); }
+        self.ende = (self.lief && aus).then_some((h, a));
+        self.ueber_90 = self.lief && per > 3;
+    }
+}
 /// `live`: follows the match every 2 s; false (Einstellungen › Features › live_mitlesen off, for Macs with CrossOver):
-/// nothing is read during the match, only once on "Ergebnis aus FL27 holen" (FL27 keeps the figures until the next kick-off).
+/// FL27's memory is not read during the match, only once on "Ergebnis aus FL27 holen". `teams`: FL27's ids, home and away.
 pub struct Beobachter { pub rx: std::sync::mpsc::Receiver<Meldung>, pub live: bool, stop: std::sync::Arc<std::sync::atomic::AtomicBool>, abschluss: std::sync::Arc<std::sync::atomic::AtomicBool>, wunsch: std::sync::Arc<std::sync::Mutex<Option<(usize, u32, u32)>>> }
 impl Beobachter {
     /// A substitution for FL27 (side, slot coming on, slot going off); the answer comes as `Meldung::Wechsel`.
@@ -2845,7 +3082,7 @@ impl Beobachter {
     pub fn jetzt_abschliessen(&self) { self.abschluss.store(true, std::sync::atomic::Ordering::Relaxed); }
 }
 impl Drop for Beobachter { fn drop(&mut self) { self.stop.store(true, std::sync::atomic::Ordering::Relaxed); } }
-pub fn beobachten(team_fn: Box<dyn Fn(&[u32]) -> u32 + Send>, war_offen: bool, live: bool) -> Beobachter {
+pub fn beobachten(team_fn: Box<dyn Fn(&[u32]) -> u32 + Send>, war_offen: bool, live: bool, teams: Option<(u32, u32)>) -> Beobachter {
     let (tx, rx) = std::sync::mpsc::channel();
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let s2 = stop.clone();
@@ -2857,41 +3094,69 @@ pub fn beobachten(team_fn: Box<dyn Fn(&[u32]) -> u32 + Send>, war_offen: bool, l
         let mut ml = Mitlauf::new(Box::new(finder), team_fn);
         ml.war_offen = war_offen;
         let t0 = std::time::Instant::now();
-        if !live { return nach_dem_spiel(ml, &tx, &s2, &a2, t0); }
+        let flw = sider().join("flw"); // roh
+        if !live { return nach_dem_spiel(ml, &tx, &s2, &a2, t0, &flw, teams); }
         let mut last = String::new();
+        let mut modul = Modulstand::neu(std::time::SystemTime::now());
+        let mut gemeldet = None;
         while !s2.load(std::sync::atomic::Ordering::Relaxed) {
+            modul.lesen_unser(&flw, teams);
+            ml.uhr = modul.uhr;
             let mut doc = ml.takt(t0.elapsed().as_secs_f64());
             let weg = std::mem::take(&mut ml.abgebrochen);
             // confirmed by hand: the figures so far are the result (once; the page drops the reader after booking)
             let mut weg = weg;
-            if doc.is_none() && a2.swap(false, std::sync::atomic::Ordering::Relaxed) { doc = ml.jetzt_fertig(t0.elapsed().as_secs_f64()); weg = false; }
+            let (mut hand, mut nichts) = (false, false);
+            if doc.is_none() && a2.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                doc = ml.jetzt_fertig(t0.elapsed().as_secs_f64());
+                (weg, hand) = (false, true);
+                nichts = !doc.as_ref().is_some_and(SpielDoc::gespielt);
+            }
             let status = if let Some(e) = &ml.fehler { e.clone() } else if ml.m.is_none() { crate::inhalt::t("fl.nicht").into() } else if ml.basis.is_none() { crate::inhalt::t("fl.wartet").into() } else { crate::inhalt::t("fl.liest").into() };
-            if status != last { let _ = tx.send(Meldung::Status(status.clone())); last = status; }
+            if status != last { log(&format!("FL27 mitlesen: {status}")); let _ = tx.send(Meldung::Status(status.clone())); last = status; } // roh
+            if nichts { let _ = tx.send(Meldung::Status(crate::inhalt::t("ui.pages.nicht_live_nichts").into())); }
             if let Some((h, a)) = ml.live() { let _ = tx.send(Meldung::Live(h, a)); }
             if let Some(a) = ml.ansicht() { let _ = tx.send(Meldung::Ansicht(Box::new(a), Box::new(ml.extra.clone()))); }
             if let Some((s, i, o)) = w2.lock().ok().and_then(|mut w| w.take()) {
                 let _ = tx.send(Meldung::Wechsel(ml.m.as_mut().map_or(Err(crate::inhalt::t("ui.lw.keine_aufstellung").into()), |m| wechsel(m.as_mut(), s, i, o))));
             }
-            if let Some(d) = doc { if tx.send(if weg { Meldung::Abgebrochen(Box::new(d)) } else { Meldung::Fertig(Box::new(d)) }).is_err() { break; } }
+            modul.lesen_unser(&flw, teams);
+            let m = doc.and_then(|d| ende_melden(d, weg, hand, ml.st.is_some(), &modul));
+            if modul.ende != gemeldet && (matches!(m, Some(Meldung::Abgebrochen(..))) || ml.st.is_none() && m.is_none()) {
+                gemeldet = modul.ende;
+                if let Some((h, a)) = gemeldet { log(&format!("FL27 mitlesen: Endstand vom Modul {h}:{a}")); let _ = tx.send(Meldung::Modul(h, a)); } // roh
+            }
+            if let Some(m) = m { if tx.send(m).is_err() { break; } }
             std::thread::sleep(std::time::Duration::from_secs(2));
         }
     });
     Beobachter { rx, live, stop, abschluss, wunsch }
 }
 /// Reading without following the match: before the kick-off at most one search (FL27 already open: the figures of the
-/// match before are noted, they are not ours), then nothing until the person asks for the result after the match.
-fn nach_dem_spiel(mut ml: Mitlauf, tx: &std::sync::mpsc::Sender<Meldung>, stop: &std::sync::atomic::AtomicBool, abschluss: &std::sync::atomic::AtomicBool, t0: std::time::Instant) {
+/// match before are noted, they are not ours), then only the module's small file until the person asks for the result after
+/// the match. FL27 may have dropped the figures by then (evoweb 27.12.): the module's final score goes into the entry by hand.
+fn nach_dem_spiel(mut ml: Mitlauf, tx: &std::sync::mpsc::Sender<Meldung>, stop: &std::sync::atomic::AtomicBool, abschluss: &std::sync::atomic::AtomicBool, t0: std::time::Instant, flw: &Path, teams: Option<(u32, u32)>) {
     use std::sync::atomic::Ordering::Relaxed;
     let _ = tx.send(Meldung::Status(crate::inhalt::t("ui.pages.nicht_live").into()));
+    let mut modul = Modulstand::neu(std::time::SystemTime::now());
     if ml.war_offen { let _ = ml.takt(0.0); ml.st = None; ml.kenn = None; ml.basis = None; } // only the noted figures stay
-    while !stop.load(Relaxed) {
-        if abschluss.swap(false, Relaxed) {
+    for i in 0u64.. {
+        if stop.load(Relaxed) { return; }
+        let klick = abschluss.swap(false, Relaxed);
+        if klick || i % 8 == 0 { modul.lesen_unser(flw, teams); } // every 2 s
+        if klick {
             let t = t0.elapsed().as_secs_f64();
-            ml.suche_ab = 0.0;
-            match ml.takt(t).or_else(|| ml.jetzt_fertig(t)) {
-                Some(d) => { if tx.send(Meldung::Fertig(Box::new(d))).is_err() { return; } }
-                None => { let _ = tx.send(Meldung::Status(ml.fehler.clone().unwrap_or_else(|| crate::inhalt::t("ui.pages.nicht_live_nichts").into()))); }
+            (ml.suche_ab, ml.basis, ml.st, ml.kenn) = (0.0, None, None, None); // every click reads anew
+            let _ = ml.takt(t);
+            let m = ml.jetzt_fertig(t).and_then(|d| ende_melden(d, false, true, false, &modul));
+            if let (Some((h, a)), None | Some(Meldung::Abgebrochen(..))) = (modul.ende, &m) {
+                log(&format!("FL27 nach dem Spiel: Endstand vom Modul {h}:{a}")); // roh
+                let _ = tx.send(Meldung::Modul(h, a));
+            } else if m.is_none() {
+                let text = if modul.ueber_90 { "ui.pages.nicht_live_ueber_90" } else if ml.m.is_none() { "ui.pages.nicht_live_kein_fl27" } else { "ui.pages.nicht_live_nichts" };
+                let _ = tx.send(Meldung::Status(ml.fehler.clone().unwrap_or_else(|| crate::inhalt::t(text).into())));
             }
+            if let Some(m) = m { if tx.send(m).is_err() { return; } }
         }
         std::thread::sleep(std::time::Duration::from_millis(250));
     }
@@ -2900,6 +3165,64 @@ fn nach_dem_spiel(mut ml: Mitlauf, tx: &std::sync::mpsc::Sender<Meldung>, stop: 
 // ---------------------------------------------------------------- tests without the game (§7.1)
 #[cfg(test)]
 mod t {
+    /// The other process of `windows_schreibt_in_einen_anderen_prozess` (this test program again), alone it does nothing:
+    /// says where its bytes are, then for each line on stdin what they are now. "zu": it lets nobody write to it.
+    #[cfg(windows)]
+    #[test]
+    fn windows_gegenstelle() {
+        use std::io::BufRead;
+        let Ok(art) = std::env::var("CALCIOM_TEST_GEGENSTELLE") else { return };
+        #[link(name = "advapi32")]
+        extern "system" {
+            fn ConvertStringSecurityDescriptorToSecurityDescriptorA(s: *const u8, rev: u32, sd: *mut *mut std::ffi::c_void, n: *mut u32) -> i32;
+            fn SetKernelObjectSecurity(h: isize, was: u32, sd: *mut std::ffi::c_void) -> i32;
+        }
+        if art == "zu" {
+            let mut sd = std::ptr::null_mut();
+            // everybody: writing (0x28) denied, the rest allowed; -1 is this process, 4 the access list
+            unsafe { assert!(ConvertStringSecurityDescriptorToSecurityDescriptorA(b"D:(D;;0x28;;;WD)(A;;0x1fffff;;;WD)\0".as_ptr(), 1, &mut sd, std::ptr::null_mut()) != 0 && SetKernelObjectSecurity(-1, 4, sd) != 0); }
+        }
+        let b: &'static mut [u8; 8] = Box::leak(Box::new([1, 2, 3, 4, 5, 6, 7, 8]));
+        println!("\n@{}", b.as_ptr() as usize);
+        for z in std::io::stdin().lock().lines() { if z.is_err() { return; } println!("\n@{:?}", unsafe { std::ptr::read_volatile(b) }); }
+    }
+    /// Writing under Windows, into a process of our own: exactly these bytes, an address that is not there fails, and one
+    /// that refuses is asked once only and shown once.
+    #[cfg(windows)]
+    #[test]
+    fn windows_schreibt_in_einen_anderen_prozess() {
+        use super::*;
+        struct Gegen(std::process::Child, BufReader<std::process::ChildStdout>);
+        impl Drop for Gegen { fn drop(&mut self) { let _ = self.0.kill(); let _ = self.0.wait(); } }
+        impl Gegen {
+            fn start(art: &str) -> (Gegen, u64) {
+                let mut c = std::process::Command::new(std::env::current_exe().unwrap()).args(["windows_gegenstelle", "--nocapture"]).env("CALCIOM_TEST_GEGENSTELLE", art)
+                    .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+                let o = BufReader::new(c.stdout.take().unwrap());
+                let mut g = Gegen(c, o);
+                let adr = g.zeile().parse().unwrap();
+                (g, adr)
+            }
+            fn zeile(&mut self) -> String {
+                loop { let mut z = String::new(); assert!(self.1.read_line(&mut z).unwrap() > 0, "the other process ended"); if let Some(x) = z.trim().strip_prefix('@') { return x.into(); } }
+            }
+            fn stand(&mut self) -> String { writeln!(self.0.stdin.as_mut().unwrap()).unwrap(); self.zeile() }
+        }
+        let (mut g, adr) = Gegen::start("offen");
+        let pid = g.0.id();
+        schreibgriff(pid).unwrap().schreiben(adr + 2, &[70, 80]).unwrap();
+        assert_eq!(g.stand(), "[1, 2, 70, 80, 5, 6, 7, 8]");
+        assert!(schreibgriff(pid).unwrap().schreiben(0x10, &[1]).is_err(), "not an address of that process");
+        assert!(!schreiben_verweigert() && !verweigert_melden());
+        let (mut zu, adr) = Gegen::start("zu");
+        let pid = zu.0.id();
+        assert_eq!(win::Schreibgriff::oeffnen(pid).err(), Some(5));
+        for _ in 0..2 { assert_eq!(schreibgriff(pid).err().as_deref(), Some(crate::inhalt::t("ui.fl27.zugriff_windows"))); }
+        assert!(schreiben_verweigert() && verweigert_melden() && !verweigert_melden(), "shown once");
+        assert_eq!(zu.stand(), "[1, 2, 3, 4, 5, 6, 7, 8]", "{adr:#x}");
+        // another FL27 is asked again
+        assert!(schreibgriff(g.0.id()).is_ok() && !schreiben_verweigert());
+    }
     /// FL27 logs: a run is kept once, a crash shows as not clean, only the newest 5 runs stay (with their ReShade.log).
     #[test]
     fn protokolle_rotieren() {
@@ -3506,6 +3829,54 @@ mod t {
         assert!(ml.takt(62.0).is_none() && ml.live() == Some((0, 0)));
     }
 
+    /// Discord 27.12.: a goal in 90+5 stood at 83', the middle of its section, when the reader had joined after the kick-off.
+    #[test]
+    fn tor_in_der_nachspielzeit() {
+        let at = 0x2000;
+        let (g, mut ml) = geteilt(mem(&[at]));
+        let w = |f: &dyn Fn(&mut Vec<u8>)| f(&mut g.lock().unwrap().0.data);
+        // joined late: a goal of the fourth section is there already, its moment stays unknown
+        w(&|d| { set(d, at, 0, 2, PASS as usize, 3, 9); set(d, at, 0, 9, GOAL as usize, 3, 1); });
+        let p = std::env::temp_dir().join(format!("calciom-uhr-{}.txt", std::process::id()));
+        let mut modul = Modulstand::neu(std::time::UNIX_EPOCH);
+        let mut takt = |t: f64, per: u32, min: u32, sek: u32| {
+            std::fs::write(&p, format!("periode={per}\r\nminute={min}\r\nsekunde={sek}\r\nheim_tore=0\r\ngast_tore=0\r\n")).unwrap();
+            modul.lesen(&p);
+            ml.uhr = modul.uhr;
+            assert!(ml.takt(t).is_none());
+        };
+        takt(0.0, 2, 58, 0);
+        w(&|d| set(d, at, 1, 9, GOAL as usize, 4, 1));
+        takt(2.0, 2, 66, 17);
+        w(&|d| set(d, at, 0, 9, GOAL as usize, 5, 1));
+        takt(4.0, 2, 94, 20);
+        // the last kick, read when the whistle has put the clock back to 90:00
+        w(&|d| set(d, at, 1, 9, GOAL as usize, 5, 1));
+        takt(6.0, 3, 90, 0);
+        let _ = std::fs::remove_file(&p);
+        let d = ml.jetzt_fertig(8.0).unwrap();
+        let tore: Vec<_> = d.ev.iter().map(|e| (e.min, e.plus, e.seite, e.unsicher)).collect();
+        assert_eq!(tore, [(53, 0, 0, true), (67, 0, 1, false), (90, 5, 0, false), (90, 5, 1, false)]);
+        assert_eq!([minute(5, None), minute(5, Some(anteil_uhr(5, 82))), minute(2, Some(anteil_uhr(2, 46))), minute(6, Some(anteil_uhr(6, 94)))], [(83, 0), (83, 0), (45, 2), (90, 5)]);
+        assert_eq!(minute(7, Some(anteil_uhr(7, 125))).1, 0, "a shoot-out carries no stoppage (elfer_abziehen)");
+    }
+    /// Without the module's clock the minute FL27 keeps with the players places a goal.
+    #[test]
+    fn torminute_aus_dem_speicher() {
+        let at = 0x2000;
+        let (g, mut ml) = geteilt(mem(&[at]));
+        let w = |f: &dyn Fn(&mut Vec<u8>)| f(&mut g.lock().unwrap().0.data);
+        let uhr = |m: u8| w(&|d| for side in 0..2 { for pl in 0..14 { let o = at + side * SEITE + pl * REC; (d[o + R_EIN], d[o + R_AUS], d[o + R_POS]) = if pl < 11 { (0, m, pl as u8) } else { (0xFF, 0xFF, BANK) }; } });
+        w(&|d| set(d, at, 0, 2, PASS as usize, 5, 9));
+        uhr(88);
+        assert!(ml.takt(0.0).is_none() && ml.extra.minute == Some(88));
+        w(&|d| set(d, at, 0, 9, GOAL as usize, 5, 1));
+        uhr(90);
+        assert!(ml.takt(2.0).is_none());
+        let d = ml.jetzt_fertig(4.0).unwrap();
+        assert_eq!((d.ev[0].min, d.ev[0].plus), (90, 0));
+    }
+
     #[test]
     fn kopf_mit_anderen_oberen_bytes_und_live_ansicht() {
         // FL27 writes the head as 0x0707FFFD in some matches (Coaching Zone, stats.rs): the block is still found and read
@@ -3536,6 +3907,224 @@ mod t {
         assert!(a.players.iter().any(|p| p.id == 1009 && p.goals == 1 && p.rating.unwrap_or(0.0) > 6.0));
     }
 
+    fn ohne() -> Modulstand { Modulstand::neu(std::time::SystemTime::now()) }
+    /// A Fake shared with the reader, with a switch that lets every read fail while the game runs on.
+    struct Geteilt(std::sync::Arc<std::sync::Mutex<(Fake, bool)>>);
+    impl Mem for Geteilt {
+        fn regions(&mut self) -> Vec<(u64, u64)> { self.0.lock().unwrap().0.regions() }
+        fn read(&mut self, a: u64, n: usize) -> Option<Vec<u8>> { let mut g = self.0.lock().unwrap(); if g.1 { return None; } g.0.read(a, n) }
+        fn alive(&mut self) -> bool { self.0.lock().unwrap().0.alive }
+    }
+    fn geteilt(f: Fake) -> (std::sync::Arc<std::sync::Mutex<(Fake, bool)>>, Mitlauf) {
+        let g = std::sync::Arc::new(std::sync::Mutex::new((f, false)));
+        let g2 = g.clone();
+        (g, Mitlauf::new(Box::new(move || Ok(Some(Box::new(Geteilt(g2.clone())) as Box<dyn Mem>))), Box::new(|_| 7)))
+    }
+    fn leeren(d: &mut [u8], at: usize) { for side in 0..2 { for pl in 0..14 { for k in 0..ARTEN { for ab in 0..9 { set(d, at, side, pl, k, ab, 0); } } } } }
+
+    /// Discord 26.12. (kuka205): CalcioM crashed in the first try, the second was booked as 0:0 and ended 3:2. Only a match
+    /// read to its last quarter of an hour books itself; one that was left, restarted or never kicked off does not.
+    #[test]
+    fn unbekanntes_ergebnis_ist_kein_null_null() {
+        let at = 0x2000;
+        let (g, mut ml) = geteilt(mem(&[at]));
+        let w = |f: &dyn Fn(&mut Vec<u8>)| f(&mut g.lock().unwrap().0.data);
+        let neu = |ml: &Mitlauf| ml.st.is_some();
+        // CalcioM starts again while FL27 is in the first try (0:0, minute 20): its figures are noted, then they move on
+        w(&|d| { set(d, at, 0, 2, PASS as usize, 0, 9); set(d, at, 0, 2, PASS as usize, 1, 3); });
+        ml.war_offen = true;
+        assert!(ml.takt(0.0).is_none() && ml.live().is_none());
+        w(&|d| set(d, at, 0, 2, PASS as usize, 1, 4));
+        assert!(ml.takt(200.0).is_none() && ml.live() == Some((0, 0)));
+        // the person leaves it and kicks off again: the first try's 0:0 is no result, the reader goes on
+        w(&|d| leeren(d, at));
+        let d = ml.takt(202.0).expect("the first try is closed");
+        assert!((d.hg, d.ag) == (0, 0) && ende_melden(d, false, false, neu(&ml), &ohne()).is_none());
+        // another eleven before the kick-off: the filled block without a ball played is nothing
+        w(&|d| put(d, at + 3 * REC + 4, 1099));
+        let d = ml.takt(204.0).expect("closed");
+        assert!(!d.gespielt() && ende_melden(d.clone(), false, false, true, &ohne()).is_none() && ende_melden(d.clone(), true, false, false, &ohne()).is_none() && ende_melden(d, false, true, false, &ohne()).is_none());
+        // the second try to the end
+        w(&|d| { for ab in 0..6 { set(d, at, 0, 2, PASS as usize, ab, 5); } });
+        assert!(ml.takt(206.0).is_none());
+        // confirmed by hand it counts at once; a real 0:0 too
+        assert!(matches!(ml.jetzt_fertig(207.0).and_then(|d| ende_melden(d, false, true, false, &ohne())), Some(Meldung::Fertig(d)) if (d.hg, d.ag) == (0, 0)));
+        w(&|d| { set(d, at, 0, 9, GOAL as usize, 5, 3); set(d, at, 1, 9, GOAL as usize, 5, 2); });
+        assert!(ml.takt(208.0).is_none());
+        w(&|d| leeren(d, at));
+        let d = ml.takt(210.0).expect("over");
+        assert!(matches!(ende_melden(d, false, false, neu(&ml), &ohne()), Some(Meldung::Fertig(d)) if (d.hg, d.ag) == (3, 2)));
+    }
+    /// One failed reading is no final whistle; when the match stays away early, the person is asked.
+    #[test]
+    fn lesefehler_beendet_kein_spiel() {
+        let at = 0x2000;
+        let (g, mut ml) = geteilt(mem(&[at]));
+        set(&mut g.lock().unwrap().0.data, at, 0, 2, PASS as usize, 0, 9);
+        assert!(ml.takt(0.0).is_none() && ml.live() == Some((0, 0)));
+        g.lock().unwrap().1 = true;
+        assert!(ml.takt(2.0).is_none() && ml.live().is_some());
+        g.lock().unwrap().1 = false;
+        assert!(ml.takt(4.0).is_none() && ml.live().is_some());
+        g.lock().unwrap().1 = true;
+        let d = (0..=LUECKE).find_map(|i| ml.takt(6.0 + 2.0 * i as f64)).expect("gone for good");
+        assert!(matches!(ende_melden(d, false, false, ml.st.is_some(), &ohne()), Some(Meldung::Abgebrochen(_, false))));
+    }
+    /// A leftover block with the line-ups but no ball played lies before the one the match runs in.
+    #[test]
+    fn leerer_block_verdeckt_das_spiel_nicht() {
+        let (a, b) = (0x2000, 0x2000 + 2 * SEITE + 0x4000);
+        let (g, mut ml) = geteilt(mem(&[a, b]));
+        assert!(ml.takt(0.0).is_none() && ml.live() == Some((0, 0)));
+        set(&mut g.lock().unwrap().0.data, b, 0, 9, GOAL as usize, 0, 1);
+        set(&mut g.lock().unwrap().0.data, b, 0, 2, PASS as usize, 0, 9);
+        let _ = ml.takt(2.0 + suche_s(true));
+        assert_eq!(ml.live(), Some((1, 0)));
+    }
+    /// FL27 gives the block back and writes over it: millions of "goals" were walked one by one until the memory was full.
+    #[test]
+    fn ueberschriebener_block_wird_nicht_gelesen() {
+        let at = 0x2000;
+        let (g, mut ml) = geteilt(mem(&[at]));
+        set(&mut g.lock().unwrap().0.data, at, 0, 2, PASS as usize, 0, 9);
+        assert!(ml.takt(0.0).is_none() && ml.live().is_some());
+        set(&mut g.lock().unwrap().0.data, at, 0, 9, GOAL as usize, 0, 300_000);
+        assert!(ml.takt(2.0).is_none());
+        assert_eq!(ml.live(), Some((0, 0)), "the last good reading stays");
+        assert!(schnappschuss(&mut Geteilt(g), 0x10000 + at as u64).is_none());
+    }
+
+    /// The made-up memory with FL27's own pointer to the statistics block at `at`.
+    struct MitZeiger(std::sync::Arc<std::sync::Mutex<(Fake, Vec<(u64, Vec<u8>)>)>>);
+    impl Mem for MitZeiger {
+        fn regions(&mut self) -> Vec<(u64, u64)> { self.0.lock().unwrap().0.regions() }
+        fn read(&mut self, a: u64, n: usize) -> Option<Vec<u8>> { let mut g = self.0.lock().unwrap(); g.1.iter().find_map(|(b, d)| { let o = a.checked_sub(*b)? as usize; d.get(o..o + n).map(<[u8]>::to_vec) }).or_else(|| g.0.read(a, n)) }
+        fn alive(&mut self) -> bool { true }
+    }
+    fn zeiger_auf(f: &Fake, at: usize) -> Vec<u8> { let mut r = vec![0u8; 0x18]; r[0x10..].copy_from_slice(&(f.base + at as u64 - 8 - 0x750d0 - 0x64d8).to_le_bytes()); r }
+    fn mit_zeiger(f: Fake, at: usize) -> Mitlauf { mit_zeiger_geteilt(f, at).1 }
+    #[allow(clippy::type_complexity)]
+    fn mit_zeiger_geteilt(f: Fake, at: usize) -> (std::sync::Arc<std::sync::Mutex<(Fake, Vec<(u64, Vec<u8>)>)>>, Mitlauf) {
+        use crate::fl27taktik::{EINTRAG_STATISTIK, MATCH_ZEIGER, PRUEF_CODE};
+        let (sp, r) = (0x2000_0000u64, 0x2300_0000u64);
+        let mut spiel = vec![0u8; EINTRAG_STATISTIK as usize + 0x28];
+        spiel[EINTRAG_STATISTIK as usize + 8] = 1;
+        spiel[EINTRAG_STATISTIK as usize + 0x10..][..8].copy_from_slice(&r.to_le_bytes());
+        let res = zeiger_auf(&f, at);
+        let v = vec![(PRUEF_CODE.0, PRUEF_CODE.1.to_vec()), (MATCH_ZEIGER, sp.to_le_bytes().to_vec()), (sp, spiel), (r, res)];
+        let g = std::sync::Arc::new(std::sync::Mutex::new((f, v)));
+        let g2 = g.clone();
+        (g, Mitlauf::new(Box::new(move || Ok(Some(Box::new(MitZeiger(g2.clone())) as Box<dyn Mem>))), Box::new(|_| 7)))
+    }
+    /// A leftover match (same elevens, played to the end, 0:0) lies before ours in memory: it was followed to the end and
+    /// booked. With FL27's pointer the running match is read, from the first beat on.
+    #[test]
+    fn alter_spielstand_wird_nicht_verfolgt() {
+        let (a, b) = (0x2000, 0x2000 + 2 * SEITE + 0x4000);
+        for fremd in [false, true] {
+            let mut f = mem(&[a, b]);
+            for ab in 0..6 { for at in [a, b] { set(&mut f.data, at, 0, 2, PASS as usize, ab, 9); } }
+            if fremd { put(&mut f.data, a + 3 * REC + 4, 1099); }
+            set(&mut f.data, b, 0, 9, GOAL as usize, 5, 3);
+            set(&mut f.data, b, 1, 9, GOAL as usize, 5, 2);
+            let mut ml = mit_zeiger(f, b);
+            assert!(ml.takt(0.0).is_none());
+            let d = ml.jetzt_fertig(2.0).unwrap();
+            assert!(matches!(ende_melden(d, false, true, false, &ohne()), Some(Meldung::Fertig(d)) if (d.hg, d.ag) == (3, 2)));
+        }
+        // an empty block to the end is no 0:0
+        let mut ml = mit_zeiger(mem(&[b]), b);
+        for i in 0..5 { assert!(ml.takt(i as f64 * 2.0).is_none()); }
+        assert!(ml.jetzt_fertig(10.0).and_then(|d| ende_melden(d, false, true, false, &ohne())).is_none());
+    }
+    /// The match before stays in FL27's object until the next one is set up: its figures are not ours.
+    #[test]
+    fn zeiger_auf_das_spiel_davor() {
+        let b = 0x2000 + 2 * SEITE + 0x4000;
+        let mut f = mem(&[b]);
+        for ab in 0..6 { set(&mut f.data, b, 0, 2, PASS as usize, ab, 9); }
+        let mut ml = mit_zeiger(f, b);
+        ml.war_offen = true;
+        for i in 0..40 { assert!(ml.takt(i as f64 * 2.0).is_none() && ml.live().is_none()); }
+    }
+    /// A result taken back while FL27 still shows that match: a new reader leaves a finished one alone, but follows one
+    /// that runs on to its real end.
+    #[test]
+    fn nach_dem_zuruecknehmen_wird_nichts_doppelt_gebucht() {
+        let a = 0x2000 + 2 * SEITE + 0x4000;
+        let mut f = mem(&[a]);
+        for ab in 0..3 { set(&mut f.data, a, 0, 2, PASS as usize, ab, 9); }
+        let (m, mut ml) = mit_zeiger_geteilt(f, a);
+        ml.war_offen = true;
+        for i in 0..40 { assert!(ml.takt(i as f64 * 2.0).is_none() && ml.live().is_none()); }
+        { let d = &mut m.lock().unwrap().0.data; for ab in 3..6 { set(d, a, 0, 2, PASS as usize, ab, 9); } set(d, a, 0, 9, GOAL as usize, 5, 1); }
+        assert!(ml.takt(82.0).is_none() && ml.live() == Some((1, 0)), "it runs on: ours again");
+    }
+    /// FL27 as administrator: no memory, but the module's file names the final score. An old file or a match not seen
+    /// running says nothing; a different score than the one read is asked, not booked.
+    #[test]
+    fn endstand_vom_modul() {
+        let p = std::env::temp_dir().join(format!("calciom-status-{}.txt", std::process::id()));
+        let uhr = |per: u32, min: u32, sek: u32, h: u32, a: u32| std::fs::write(&p, format!("periode={per}\r\nminute={min}\r\nsekunde={sek}\r\nheim_tore={h}\r\ngast_tore={a}\r\n")).unwrap();
+        let schreiben = |per: u32, min: u32, h: u32, a: u32| uhr(per, min, 0, h, a);
+        let neu = |s: i64| { let t = std::time::SystemTime::now(); Modulstand::neu(if s < 0 { t - std::time::Duration::from_secs(60) } else { t + std::time::Duration::from_secs(60) }) };
+        let mut m = neu(-1);
+        schreiben(3, 90, 1, 0);
+        m.lesen(&p);
+        assert_eq!(m.ende, None, "the match before, still on the screen");
+        schreiben(1, 20, 0, 0);
+        m.lesen(&p);
+        assert_eq!(m.ende, None);
+        // added time as FL27 showed it on 26.12.: period 3 comes and goes while the match runs, a late goal still falls
+        for (per, min, sek) in [(3, 91, 25), (2, 91, 49), (3, 92, 55), (2, 93, 21)] { uhr(per, min, sek, 2, 2); m.lesen(&p); assert!(m.ende.is_none() && m.laeuft); }
+        schreiben(3, 90, 3, 2);
+        m.lesen(&p);
+        assert_eq!(m.ende, Some((3, 2)));
+        let mut alt = neu(1);
+        alt.lief = true;
+        alt.lesen(&p);
+        assert_eq!(alt.ende, None, "written before the start");
+        std::fs::remove_file(&p).ok();
+        let at = 0x2000;
+        let mut f = mem(&[at]);
+        for ab in 0..6 { set(&mut f.data, at, 0, 2, PASS as usize, ab, 9); }
+        let (_g, mut ml) = geteilt(f);
+        assert!(ml.takt(0.0).is_none());
+        let d = ml.jetzt_fertig(2.0).unwrap();
+        assert!(matches!(ende_melden(d.clone(), false, false, true, &m), Some(Meldung::Abgebrochen(..))));
+        m.ende = Some((0, 0));
+        assert!(matches!(ende_melden(d.clone(), false, false, false, &m), Some(Meldung::Fertig(_))), "a real 0:0");
+        // read into the last quarter of an hour, but FL27's clock still runs: lost, not over; left and started again: ours goes on
+        (m.ende, m.laeuft) = (None, true);
+        assert!(matches!(ende_melden(d.clone(), false, false, false, &m), Some(Meldung::Abgebrochen(..))));
+        assert!(ende_melden(d, false, false, true, &m).is_none());
+    }
+    /// kuka205 26.12.: was the match taken as over before the goals fell? Half-time, the pause menu, replays or FL27 in the
+    /// background only make the figures stand still, and that never ends it; nor does a new block after the break.
+    #[test]
+    fn stillstand_ist_kein_abpfiff() {
+        let (a, b) = (0x2000 + 2 * SEITE + 0x4000, 0x2000 + 4 * SEITE + 0x8000);
+        let mut f = mem(&[a]);
+        f.data.resize(0x280000, 0);
+        for ab in 0..3 { set(&mut f.data, a, 0, 2, PASS as usize, ab, 9); }
+        let (g, mut ml) = mit_zeiger_geteilt(f, a);
+        for i in 0..600 { assert!(ml.takt(i as f64 * 2.0).is_none() && ml.live() == Some((0, 0))); }
+        // FL27 lays the block out anew for the second half and the figures go on there
+        {
+            let mut g = g.lock().unwrap();
+            let halb = 2 * SEITE + 0x4000;
+            g.0.data.copy_within(a..a + SEITE + 40 * REC, a + halb);
+            assert_eq!(a + halb, b);
+            leeren(&mut g.0.data, a);
+            let r = zeiger_auf(&g.0, b);
+            g.1.last_mut().unwrap().1 = r;
+        }
+        assert!(ml.takt(1202.0).is_none() && ml.live() == Some((0, 0)));
+        { let d = &mut g.lock().unwrap().0.data; for ab in 3..6 { set(d, b, 0, 2, PASS as usize, ab, 9); } set(d, b, 0, 9, GOAL as usize, 5, 3); set(d, b, 1, 9, GOAL as usize, 5, 2); }
+        assert!(ml.takt(1204.0).is_none());
+        assert!(matches!(ml.jetzt_fertig(1204.0).and_then(|d| ende_melden(d, false, true, false, &ohne())), Some(Meldung::Fertig(d)) if (d.hg, d.ag) == (3, 2)));
+    }
+
     /// Mac/CrossOver (live reading off): one reading after the final whistle books the match; subs from the sections.
     #[test]
     fn nur_nach_dem_spiel_gelesen() {
@@ -3551,6 +4140,52 @@ mod t {
         assert_eq!((d.hg, d.ag), (1, 0));
         let sub = d.ev.iter().find(|e| matches!(e.art, EvArt::Wechsel { .. })).expect("the sub from the sections");
         assert_eq!((sub.pid, sub.art.clone(), sub.min), (1012, EvArt::Wechsel { raus: None }, 53));
+    }
+
+    /// evoweb 27.12.: live reading off, FL27 is back at the side selection and has dropped the figures. The module's file
+    /// still has the final score; it goes into the entry by hand, and only when it is surely our match and over.
+    #[test]
+    fn ohne_live_endstand_vom_modul() {
+        use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+        // the module's file step by step ("line of direktmatch.txt", period, minute, home, away), then the click
+        let lauf = |name: &str, fl27: bool, alt: Option<Fake>, schritte: &[(&str, u32, u32, u32, u32)]| -> Vec<Meldung> {
+            let flw = std::env::temp_dir().join(format!("calciom-nachspiel-{name}-{}", std::process::id()));
+            std::fs::create_dir_all(&flw).unwrap();
+            let (stop, klick) = (AtomicBool::new(false), AtomicBool::new(false));
+            let (tx, rx) = std::sync::mpsc::channel();
+            let ml = Mitlauf::new(Box::new(move || Ok(fl27.then(|| Box::new(alt.as_ref().map_or(Fake { base: 0x10000, data: vec![0; 0x1000], alive: true }, |f| Fake { base: f.base, data: f.data.clone(), alive: true })) as Box<dyn Mem>))), Box::new(|_| 7));
+            std::thread::scope(|s| {
+                let (st, k, f) = (&stop, &klick, &flw);
+                s.spawn(move || nach_dem_spiel(ml, &tx, st, k, std::time::Instant::now(), f, Some((377, 396))));
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                for &(zeile, per, min, h, a) in schritte {
+                    std::fs::write(flw.join("direktmatch.txt"), format!("{zeile}\r\n")).unwrap();
+                    std::fs::write(flw.join("pesm_status.txt"), format!("periode={per}\r\nminute={min}\r\nsekunde=0\r\nheim_tore={h}\r\ngast_tore={a}\r\n")).unwrap();
+                    std::thread::sleep(std::time::Duration::from_millis(2300));
+                }
+                klick.store(true, Relaxed);
+                std::thread::sleep(std::time::Duration::from_millis(1500));
+                stop.store(true, Relaxed);
+            });
+            let _ = std::fs::remove_dir_all(&flw);
+            rx.try_iter().skip(1).collect() // the first one: "not reading live"
+        };
+        let status = |m: &[Meldung], k: &str| matches!(m, [Meldung::Status(t)] if t == crate::inhalt::t(k));
+        const UNSER: &str = "# benutzt: 377 396";
+        std::thread::scope(|s| {
+            s.spawn(|| { let m = lauf("ende", true, None, &[(UNSER, 1, 20, 0, 0), (UNSER, 3, 90, 3, 4)]); assert!(matches!(m[..], [Meldung::Modul(3, 4)]), "figures gone, final score from the module"); });
+            s.spawn(|| { let m = lauf("zu", false, None, &[(UNSER, 2, 80, 3, 3), (UNSER, 3, 90, 3, 4)]); assert!(matches!(m[..], [Meldung::Modul(3, 4)]), "FL27 closed since"); });
+            s.spawn(|| assert!(status(&lauf("mitten", true, None, &[(UNSER, 2, 60, 1, 0)]), "ui.pages.nicht_live_nichts"), "a score in between"));
+            s.spawn(|| assert!(status(&lauf("davor", true, None, &[(UNSER, 3, 90, 2, 0)]), "ui.pages.nicht_live_nichts"), "never seen running: the match before"));
+            s.spawn(|| assert!(status(&lauf("fremd", true, None, &[("377 396 0 1 10 menue", 2, 70, 2, 0), ("377 396 0 1 10 menue", 3, 90, 2, 0), (UNSER, 3, 90, 2, 0)]), "ui.pages.nicht_live_nichts"), "quick start: FL27 was still in the match before"));
+            s.spawn(|| assert!(status(&lauf("andere", true, None, &[("# benutzt: 1 2", 2, 70, 2, 0), ("# benutzt: 1 2", 3, 90, 2, 0)]), "ui.pages.nicht_live_nichts"), "other teams"));
+            s.spawn(|| assert!(status(&lauf("verl", true, None, &[(UNSER, 2, 89, 1, 1), (UNSER, 3, 90, 1, 1), (UNSER, 4, 100, 1, 1)]), "ui.pages.nicht_live_ueber_90"), "extra time: not the 1:1 after 90 minutes"));
+            s.spawn(|| assert!(status(&lauf("weg", false, None, &[]), "ui.pages.nicht_live_kein_fl27"), "no FL27: a text of its own"));
+            // figures still there: they book themselves as before, unless the module says something else
+            let voll = || { let mut f = mem(&[0x2000]); for ab in 0..6 { set(&mut f.data, 0x2000, 0, 2, PASS as usize, ab, 9); } set(&mut f.data, 0x2000, 0, 9, GOAL as usize, 4, 1); f };
+            s.spawn(move || { let m = lauf("gleich", true, Some(voll()), &[(UNSER, 1, 20, 0, 0), (UNSER, 3, 90, 1, 0)]); assert!(matches!(&m[..], [Meldung::Fertig(d)] if (d.hg, d.ag) == (1, 0))); });
+            s.spawn(move || { let m = lauf("anders", true, Some(voll()), &[(UNSER, 1, 20, 0, 0), (UNSER, 3, 90, 2, 0)]); assert!(matches!(m[..], [Meldung::Modul(2, 0), Meldung::Abgebrochen(_, true)])); });
+        });
     }
 
     /// Under Wine the search reads at most WINE_STUECK at once, the bytes are the same.
@@ -3628,6 +4263,12 @@ mod t {
         assert!(aktiv[0].contains("CalcioM_DirectMatch") && aktiv[1].contains("PESMSunderlandAFC01") && aktiv[2].contains("_FL26Megapack"), "{neu}");
         assert!(!aktiv.iter().any(|l| l.contains("PESMBayernMunchen01")), "andere Karriere aus: {neu}");
         assert_eq!(sider_ini_einrichten(&neu, "PESMSunderlandAFC01", "_FL26Megapack", &[], true).unwrap(), neu, "bleibt gleich");
+    }
+    /// The LivePatch module outside the game (match rules, first leg, competition, weather).
+    #[test]
+    fn livepatch_modul_selbsttest() {
+        let Ok(o) = std::process::Command::new("luajit").arg("tools/livepatch_pruefen.lua").current_dir(env!("CARGO_MANIFEST_DIR")).output() else { return };
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     }
     /// Form arrows on Normal: the bytes the direct start writes for both teams.
     #[test]
@@ -3922,6 +4563,23 @@ for _, o in ipairs({ 0x130a7, 0x130a8 }) do assert(code:find("\xc6\x80" .. u32(o
         assert!(zeit().len() == 15);
     }
 
+    /// Windows start: the launcher once, sider and the game directly only when no launcher can start them any more.
+    #[test]
+    fn windows_start_schritte() {
+        use StartSchritt::*;
+        let l = || StartLage { fl27: false, sider: false, launcher_offen: false, launcher_moeglich: false, zu_seit: None, seit: 0.0 };
+        assert_eq!(start_schritt(&StartLage { launcher_moeglich: true, ..l() }), Launcher);
+        assert_eq!(start_schritt(&StartLage { launcher_moeglich: true, launcher_offen: true, ..l() }), Warten, "one is open already: no second");
+        assert_eq!(start_schritt(&StartLage { sider: true, launcher_offen: true, seit: 100.0, ..l() }), Warten, "an open launcher may still start the game");
+        assert_eq!(start_schritt(&StartLage { launcher_offen: true, seit: LAUNCHER_OFFEN_MAX, zu_seit: Some(0.0), ..l() }), Aufgeben, "never beside an open launcher");
+        assert_eq!(start_schritt(&StartLage { zu_seit: Some(LAUNCHER_NACHLAUF - 1.0), seit: 20.0, ..l() }), Warten);
+        assert_eq!(start_schritt(&StartLage { zu_seit: Some(LAUNCHER_NACHLAUF), seit: 20.0, ..l() }), Direkt { sider: true }, "closed without FL27");
+        assert_eq!(start_schritt(&StartLage { zu_seit: Some(LAUNCHER_NACHLAUF), sider: true, seit: 300.0, ..l() }), Direkt { sider: false }, "sider is there: only the game");
+        assert_eq!(start_schritt(&l()), Direkt { sider: true }, "skipped, missing or not startable: at once");
+        for launcher_offen in [false, true] { for launcher_moeglich in [false, true] { for seit in [0.0, 999.0] {
+            assert_eq!(start_schritt(&StartLage { fl27: true, sider: true, launcher_offen, launcher_moeglich, zu_seit: Some(seit), seit }), Laeuft);
+        } } }
+    }
     #[test]
     fn start_order() {
         struct F { log: Vec<&'static str>, ok: bool, laeuft: bool, neustart: bool }

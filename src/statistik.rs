@@ -425,6 +425,11 @@ fn hochrechnen_saison(w: &World, p: usize, spiele_vorgabe: Option<f32>) -> Stat 
     if spiele_vorgabe.is_some() {
         s[TORE] = (xg * (1.0 + 0.04 * (wert[F_SCHUSS] - 70.0) / 10.0) * rausch(&mut rng)).round() as u32;
         s[VORLAGEN] = (xa * rausch(&mut rng)).round() as u32;
+    } else if let Some(x) = pl.profil.ligen.iter().find(|x| x.l as usize == l && x.apps > 0) {
+        // the goals and assists are known from the match reports (world.rs bericht_zaehlen), only the rest is projected
+        (s[TORE], s[VORLAGEN]) = (x.goals as u32, x.assists as u32);
+        s[SCHUESSE] = s[SCHUESSE].max(s[TORE]);
+        s[AUFS_TOR] = s[AUFS_TOR].clamp(s[TORE], s[SCHUESSE]);
     }
     if pl.pos == "GK" {
         let gegen = 1.35 * min / 90.0;

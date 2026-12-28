@@ -16,6 +16,7 @@ staerke = 8.0                # Gegner ohne feste Liste: höchstens so viel stär
 absage_vorstand = -1.0       # ab „gross“ ärgert sich der Vorstand über eine Absage
 zusage_vorstand = 1.0
 gross = 1200000
+groesse_mindestens = 0.1     # Beträge kleiner Vereine: mindestens wie bei dieser Vereinsgröße
 sieg_fans = 1.5              # Turniersieg
 sieg_medien = 1.5
 sieg_teamgeist = 2.0

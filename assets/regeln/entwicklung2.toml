@@ -52,7 +52,7 @@ kopf_wachstum = 0.25
 
 [hauptfaehigkeiten]
 tor = ["fangen", "klaeren", "reflexe", "reichweite", "torwartgefuehl"]
-abwehr = ["aggressivitaet", "koerperkontakt", "balleroberung", "defensivgeist", "sprungkraft", "kopfball", "klaeren"]
+abwehr = ["aggressivitaet", "koerperkontakt", "balleroberung", "defensivgeist", "sprungkraft", "kopfball"]
 mitte = ["flachpass", "steilpass", "ballkontrolle", "ausdauer", "enge_ballfuehrung", "offensivgeist", "balleroberung"]
 angriff = ["schusskraft", "abschluss", "dribbling", "schnelligkeit", "antritt", "offensivgeist", "enge_ballfuehrung", "effet"]
 

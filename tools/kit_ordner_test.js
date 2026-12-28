@@ -1,4 +1,4 @@
-// Which kits Kit Studio finds in a folder, what it says when there are none, and what “Save for Sider” adds: node tools/kit_ordner_test.js
+// Which kits Kit Studio finds in a folder, what it says when there are none, what “Save for Sider” adds, and how files and keys reach the page inside CalcioM: node tools/kit_ordner_test.js
 const fs = require('fs'), path = require('path'), assert = require('assert');
 const s = fs.readFileSync(path.join(__dirname, '../web/kit_studio.html'), 'utf8');
 const part = (a, b) => { const i = s.indexOf(a), j = s.indexOf(b, i); assert(i > 0 && j > i, a); return s.slice(i, j); };
@@ -38,5 +38,19 @@ const text = (names, hidden = 0, pf = '') => { K.seen = { files: 0, tex: 0, name
   assert.match(text(['readme.txt', 'x.zip']), /2 files found, but no \.ftex/);
   assert.match(text([]), /no files/);
   assert.match(text(['a.png'], 1, 'milan'), /filter “milan” hides it/);
+  // a file field inside CalcioM: the file from CalcioM's window arrives as if picked there; no file, nothing happens
+  const pickIn = async (answer, win = { __CALCIOM: {} }) => {
+    const did = [], inp = { click: () => did.push('browser'), dispatchEvent: e => did.push(e.type, inp.files[0].name, inp.files[0].type) };
+    const web = async (url, o) => { did.push(((o && o.method) || 'GET') + ' ' + url); return { ok: true, json: async () => answer, blob: async () => new Blob(['x']) }; };
+    const DT = class { constructor() { this.files = []; this.items = { add: f => this.files.push(f) }; } };
+    await new Function('window', 'fetch', 'toast', 'DataTransfer', part('async function cmWindow', '/* CalcioM\'s folder window') + part('async function pickFile', '/* the browser\'s quick picker') + 'return pickFile;')(win, web, () => { }, DT)(inp);
+    return did.join(' ');
+  };
+  assert.equal(await pickIn({ nr: 3, name: 'crest.svg' }), 'POST /api/ordner?datei=1 GET /api/ordner/datei?nr=3 change crest.svg image/svg+xml');
+  assert.equal(await pickIn({}), 'POST /api/ordner?datei=1');
+  assert.equal(await pickIn({}, {}), 'browser');
+  // every “+ Image…” button goes that way, and every click in the page asks CalcioM for the keyboard
+  assert.doesNotMatch(s, /\$\('#file\w+'\)\.click\(\)|fi\.click\(\)/);
+  assert.match(s, /addEventListener\('pointerdown', \(\) => \{ fetch\('\/api\/tasten', \{ method: 'POST' \}\)/);
   console.log('ok');
 })().catch(e => { console.error(e.message); process.exit(1); });

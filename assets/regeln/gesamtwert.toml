@@ -3,3 +3,12 @@
 [untere_ligen]
 ab = 60.0
 faktor = 1.6
+
+# CalcioM-Formel: Rohwert (wertung.toml, wegen FL27 immer 40 bis 99) auf den angezeigten Wert. Zwischen den Punkten linear,
+# streng steigend, nie unter 1 oder über 99. Gemessen am 26.12.2026 an 130.119 Spielern: Weltspitze 84 bis 86, FL27-Wert 80
+# etwa 78, 60 etwa 66, 40 etwa 53.
+[calciom]
+kurve = [[40, 1], [49, 9], [54, 23], [59.2, 40], [65.4, 55.5], [71.4, 69.5], [77.6, 81], [81, 85], [83.9, 90], [99, 99]]
+# Welcher Rohwert zu einem FL27-Gesamtwert typisch ist (Median derselben Spieler): für Potenzial, Schätzungen der Scouts und
+# Spieler ohne Einzelwerte, die es nur als FL27-Wert gibt.
+typisch = [[30, 46.7], [40, 53.2], [50, 59.3], [60, 65.6], [70, 71.6], [80, 77.8], [88, 82.2], [99, 91]]

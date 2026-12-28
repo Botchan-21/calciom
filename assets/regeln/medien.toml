@@ -157,6 +157,7 @@ fach_schlagworte = { transfers = ["transfers", "breaking", "gerüchte", "geld"],
 [geruecht]
 falsch_wahrscheinlichkeit = 0.04     # je Tag ein erfundenes Gerücht über einen Leistungsträger
 falsch_sperre_tage = 21
+staerke_abstand = 5             # nur Vereine, deren Mannschaft höchstens so viele Punkte stärker ist als der Spieler (auch „umwirbt“)
 dementi_frist_tage = 45
 ruhe_tage = 30                  # kein neues Gerücht zum selben Spieler innerhalb dieser Tage nach dem letzten
 widerlegt = { medienbild = -6, vorstandsvertrauen = -2, fanstimmung = -1 }

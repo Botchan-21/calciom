@@ -79,7 +79,7 @@ pub(super) fn zentrale(ui: &mut Ui, v: &mut View, c: &mut Career) {
 
 /// The next match: crests, form, competition and kick-off, the way to the line-up or the match.
 fn naechstes_spiel(ui: &mut Ui, v: &mut View, c: &mut Career, r: Rect) {
-    let Some((wo, f)) = c.own_fixtures().into_iter().find(|x| x.1.hg < 0) else {
+    let Some((wo, f)) = c.own_fixtures().into_iter().find(|x| x.1.hg < 0 && x.1.day >= c.world.day) else {
         buehne(r, club_color(c, c.own).0);
         let cl = &c.world.clubs[c.own];
         buehnen_wappen(ui, r.x + r.w / 2.0, r.y + r.h * 0.38, r.h * 0.24, cl, club_color(c, c.own).0);
@@ -117,7 +117,7 @@ fn naechstes_spiel(ui: &mut Ui, v: &mut View, c: &mut Career, r: Rect) {
     let zeit = crate::ligaregeln::zeit_text(f.zeit).to_string();
     let g = (88.0 * k * 250.0 * k / ui.measure_kursiv(&zeit, 88.0 * k).max(1.0)).min(88.0 * k);
     ui.kursiv(&zeit, cx - ui.measure_kursiv(&zeit, g) / 2.0, cy + 14.0 * k, g, WHITE);
-    let when = if f.day == c.world.day { crate::inhalt::t("ui.wort.heute").to_string() } else { crate::tf!("zentrale.in_tagen.viele", f.day - c.world.day) };
+    let when = if f.day == c.world.day { crate::inhalt::t("ui.wort.heute").to_string() } else { crate::tf!("zentrale.in_tagen.viele", f.day.saturating_sub(c.world.day)) };
     mitte(ui, &format!("{} · {when}", date::long(c.world.season, f.day)), cy + 40.0 * k, 16.0, 280.0); // roh
     let heute = c.today_match().is_some();
     let label = crate::inhalt::t(if heute { "pm.zum_spiel" } else { "ui.pages.elf_vorbereiten" });

@@ -316,6 +316,18 @@ impl crate::game::Career {
         if self.world.zuschuss(self.own) > 0.0 { text = format!("{text} {}", crate::inhalt::t("ui.geld.neu.zuschuss")); }
         self.msg(5, crate::inhalt::t("vw.figur.finanz"), crate::inhalt::t("ui.geld.neu.titel"), &text, crate::game::Action::None);
     }
+    /// Saves from before 26.12.: the letter was kept with an open "{0}" instead of the revenue. The revenue only changes at a
+    /// season's end, so in the letter's season today's figure is the one it meant; later the letter names no amount.
+    pub(crate) fn geldbrief_reparieren(&mut self) {
+        let (saison, u) = (self.world.season, money(round_money(self.world.revenue(self.own))));
+        for m in self.inbox.iter_mut().filter(|m| m.body.contains("{0}")) { // roh
+            for s in crate::inhalt::SPRACHEN {
+                let alt = crate::inhalt::t_in(s, "ui.geld.neu.text").replace("%1", "{0}"); // roh
+                let neu = if m.season == saison { crate::inhalt::tf_in(s, "ui.geld.neu.text", &[u.clone()]) } else { crate::inhalt::t_in(s, "ui.geld.neu.text_ohne").to_string() };
+                m.body = m.body.replace(&alt, &neu);
+            }
+        }
+    }
     /// What someone on the staff earns above today's salary at our club while his contract from before the change-over runs.
     pub(crate) fn stab_alt_von(&self, name: &str, bis: u32) -> f64 { self.stab_alt.iter().find(|a| a.0 == name && a.1 == bis).map_or(0.0, |a| a.2) }
     /// The month's grant of the board for contracts from before the change-over: at most what the month lacks.
@@ -470,5 +482,37 @@ mod tests {
         }
         let t = c.inbox.iter().filter(|m| m.title == crate::inhalt::t("ui.geld.neu.titel")).count();
         assert_eq!(t, 1);
+        let brief = c.inbox.iter().find(|m| m.title == crate::inhalt::t("ui.geld.neu.titel")).unwrap();
+        assert!(brief.body.contains(&money(round_money(c.world.revenue(0)))) && !brief.body.contains(['{', '%']), "{}", brief.body);
+    }
+    /// The letter in every language, and letters kept with an open "{0}": the amount in their season, none later, once.
+    #[test]
+    fn geldbrief_mit_betrag() {
+        use crate::inhalt::{t_in, tf_in, SPRACHEN};
+        let mut c = Career::new(crate::world::testwelt(7), 0, "T");
+        c.inbox.clear();
+        c.world.season = 1;
+        let (saison, u) = (c.world.season, money(round_money(c.world.revenue(0))));
+        let mut soll = vec![];
+        for s in SPRACHEN {
+            let (mit, ohne, zu) = (tf_in(s, "ui.geld.neu.text", &[u.clone()]), t_in(s, "ui.geld.neu.text_ohne"), t_in(s, "ui.geld.neu.zuschuss"));
+            assert!(mit.contains(&u) && !mit.contains(['{', '%']) && !ohne.is_empty() && !ohne.contains(['{', '%']), "{s:?}: {mit} / {ohne}");
+            for (jahr, text) in [(saison - 1, ohne), (saison, mit.as_str())] {
+                let alt = t_in(s, "ui.geld.neu.text").replace("%1", "{0}");
+                c.msg(5, "F", t_in(s, "ui.geld.neu.titel"), &format!("{alt} {zu}"), Action::None);
+                c.inbox[0].season = jahr;
+                soll.insert(0, format!("{text} {zu}"));
+            }
+        }
+        c.msg(5, "F", "x", "{0} of another text", Action::None);
+        soll.insert(0, "{0} of another text".into());
+        let datei = std::env::temp_dir().join(format!("calciom-geldbrief-{}.json", std::process::id()));
+        for _ in 0..2 {
+            std::fs::write(&datei, serde_json::to_vec(&c).unwrap()).unwrap();
+            c = crate::game::load(&datei).unwrap();
+            let ist: Vec<String> = c.inbox.iter().filter(|m| m.from == "F").map(|m| m.body.clone()).collect();
+            assert_eq!(ist, soll);
+        }
+        let _ = std::fs::remove_file(&datei);
     }
 }

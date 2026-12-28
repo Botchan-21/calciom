@@ -95,7 +95,7 @@ impl Career {
             if !neustart.is_empty() { crate::livepatch::neustart_merken(&live, &neustart)?; }
             self.db_zeiten += &format!(", livepatch {:.0} ms", ms(t_live)); // roh
             if crate::fl27::laeuft_gemerkt() {
-                // new or moved players: PESMLivePatch takes them in while FL27 runs (Fabian 24.11.: no restart hint)
+                // new or moved players too: the LivePatch takes them in while FL27 runs (Fabian 24.11.: no restart hint)
                 if gepatcht && !self.db_hinweis { self.db_hinweis = true; return Ok(crate::inhalt::t("ui.live.livepatch_bereit").into()); }
             }
         }
@@ -183,6 +183,8 @@ mod tests {
         let (_, a) = fl27::asg_laden(&pesdb).unwrap();
         let id = c.world.players[q].id;
         assert_eq!(a.iter().filter(|x| x.pid == id).map(|x| x.team).collect::<Vec<_>>(), vec![c.world.clubs[z].id]);
+        // a transfer goes into the running game, no restart for the two clubs (Fabian 26.12.)
+        for t in [c.world.clubs[c.own].id, c.world.clubs[z].id] { assert!(c.live_aenderung.1.contains(&t) && !c.live_aenderung.2.contains(&t), "{t}"); }
         assert!(c.db_zuletzt.contains("Spieler geändert"));
         // nothing changed: nothing written
         c.db_beobachten(t0 + Duration::from_secs(40));

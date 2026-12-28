@@ -16,7 +16,7 @@ pub struct Rivale { pub verein: usize, pub hitze: f32, pub grund: String, pub sa
 impl Career {
     /// The rivalry with `g`, if it is hot enough to count (never for a real derby: that one counts anyway).
     pub fn rivale_verein(&self, g: usize) -> Option<&Rivale> {
-        if !self.feature("rivalitaet") || crate::game::is_derby(&self.club().name, &self.world.clubs[g].name).is_some() { return None; } // roh
+        if !self.feature("rivalitaet") || self.world.derby(self.own, g).is_some() { return None; } // roh
         self.rivalen.iter().find(|x| x.verein == g && x.hitze >= r(crate::id("ab")))
     }
     /// The sentence before a match against a rival: what happened and when.
@@ -39,7 +39,7 @@ impl Career {
     }
     /// After an own competitive match: red cards, a heavy result, a final. `finale`: Some(won) when it decided a cup.
     pub fn rivalitaet_nach_spiel(&mut self, res: &MatchResult, opp: usize, gf: u8, ga: u8, finale: Option<bool>) {
-        if !self.feature("rivalitaet") || crate::game::is_derby(&self.club().name, &self.world.clubs[opp].name).is_some() { return; } // roh
+        if !self.feature("rivalitaet") || self.world.derby(self.own, opp).is_some() { return; } // roh
         if let Some(sieg) = finale { self.rivalitaet_dazu(opp, if sieg { r("finale_sieg") } else { r("finale") }, if sieg { "finale_sieg" } else { "finale" }); } // roh
         if gf.abs_diff(ga) as f32 >= r("hoch_ab") { self.rivalitaet_dazu(opp, r("hoch"), if gf > ga { "hoch_sieg" } else { "hoch" }); } // roh
         let rot = res.events.iter().filter(|e| e.kind == 3).count();
@@ -51,7 +51,7 @@ impl Career {
         if !self.feature("rivalitaet") { return; } // roh
         if table.len() >= 2 && (table[0].club == self.own || table[1].club == self.own) && (table[0].pts - table[1].pts) as f32 <= r("titel_abstand") {
             let g = if table[0].club == self.own { table[1].club } else { table[0].club };
-            if crate::game::is_derby(&self.club().name, &self.world.clubs[g].name).is_none() { self.rivalitaet_dazu(g, r(crate::id("titelrennen")), crate::id("titelrennen")); }
+            if self.world.derby(self.own, g).is_none() { self.rivalitaet_dazu(g, r(crate::id("titelrennen")), crate::id("titelrennen")); }
         }
         for x in self.rivalen.iter_mut() { x.hitze *= r(crate::id("abkuehlen")); }
         self.rivalen.retain(|x| x.hitze >= r(crate::id("vergessen")));
@@ -62,7 +62,7 @@ impl Career {
 mod tests {
     use crate::game::Career;
     use crate::world::{MatchEvent, MatchResult, Row};
-    fn gegner(c: &Career) -> usize { (0..c.world.clubs.len()).find(|&g| g != c.own && crate::game::is_derby(&c.club().name, &c.world.clubs[g].name).is_none()).unwrap() }
+    fn gegner(c: &Career) -> usize { (0..c.world.clubs.len()).find(|&g| g != c.own && c.world.derby(c.own, g).is_none()).unwrap() }
     #[test]
     fn finale_und_rote_karte_machen_rivalen() {
         let mut c = Career::new(crate::world::testwelt(7), 3, "Test"); // roh

@@ -30,6 +30,8 @@ pub struct Offen {
     plan_b: bool,
     /// The opponent's mentality now, −1, 0, 1.
     pub gegner_ment: i8,
+    /// The plan he picked at the break (kidenkt.rs); None: not there yet, Some(None): he carries on.
+    pub pause: Option<Option<crate::gegnerplan::Art>>,
     /// What works at the moment: text, good for us or not.
     pub gruende: Vec<(String, bool)>,
     /// News for the ticker (minute, text).
@@ -133,7 +135,7 @@ impl Career {
         let geg = if res.h == self.own { res.a } else { res.h };
         let g = self.gegner_taktik(geg).map(|x| x.0).unwrap_or_else(|| Taktik9::aus_idee(self.trainer_stil(geg)));
         let (fe, fg, saetze) = self.taktik_wirkung(geg);
-        Offen { bis: 0, start: self.plan_jetzt(), taktik_start: self.tactic.clone(), gegner_start: g.clone(), gegner: g, tw0: (fe, fg), saetze, halbzeit: 0.0, zuruf: None, geaendert: None, plan_b: false, gegner_ment: 0, gruende: vec![], meldungen: vec![] }
+        Offen { bis: 0, start: self.plan_jetzt(), taktik_start: self.tactic.clone(), gegner_start: g.clone(), gegner: g, tw0: (fe, fg), saetze, halbzeit: 0.0, zuruf: None, geaendert: None, plan_b: false, gegner_ment: 0, pause: None, gruende: vec![], meldungen: vec![] }
     }
     /// Our plan as it stands (from the game's switches when the CalcioM tactic was never used).
     pub fn plan_jetzt(&self) -> Taktik9 { if self.t9.aktiv { self.t9.clone() } else { Taktik9::aus_tactic(&self.tactic) } }
@@ -194,6 +196,17 @@ impl Career {
         // when his bench reacts depends on his coach (gegnerplan.rs; 60 and 75 with the feature off)
         let (auf, zu) = if self.feature("gegner_plan_b") { self.gegner_minuten(geg) } else { (60.0, 75.0) }; // roh
         let neu = if d < 0 && m >= auf { 1 } else if d > 0 && m >= zu { -1 } else { 0 };
+        let mut gesagt = false;
+        if m >= 45.0 && o.pause.is_none() && self.feature("gegner_plan_b") && self.feature("gegnertaktik") && self.feature("ki_halbzeit") { // roh
+            let (art, grund) = self.gegner_pause(geg, &self.pause_aus(res, 1 - s));
+            o.pause = Some(art);
+            if let Some(a) = art { o.gegner = crate::gegnerplan::plan_nach(&o.gegner, a); }
+            o.meldungen.push((m as u8, self.pause_satz(geg, art, grund)));
+            gesagt = true;
+        }
+        // his plan of the break holds as long as it fits the score
+        let neu = match o.pause.flatten() { Some(crate::gegnerplan::Art::Pressen) if neu == 0 && d <= 0 => 1, Some(crate::gegnerplan::Art::Dicht) if neu == 0 && d >= 0 => -1, _ => neu };
+        if neu != o.gegner_ment && gesagt { o.gegner_ment = neu; }
         if neu != o.gegner_ment {
             o.gegner_ment = neu;
             o.meldungen.push((m as u8, crate::tf!(match neu { 1 => "ui.offen.m_auf", -1 => "ui.offen.m_zu", _ => "ui.offen.m_normal" }, self.world.clubs[geg].name.clone())));

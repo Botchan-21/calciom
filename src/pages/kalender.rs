@@ -33,7 +33,10 @@ pub(super) fn kalender(ui: &mut Ui, v: &mut View, c: &mut Career) {
         ui.text_semi(wdn, x0() + 4.0 + i as f32 * (cw + 8.0), seite_oben() + 12.0, 16.0, Theme::text2());
     }
     let off = date::weekday(f0);
-    let fx = c.own_fixtures();
+    // with the cup ties against amateur clubs, which are no match days
+    let mut fx = c.own_fixtures();
+    fx.extend(c.simulierte_spiele().into_iter().map(|(ci, x)| (Wo::Pokal(ci), x.f)));
+    let vereinbart = c.vereinbarte();
     for d in f0..date::SEASON_DAYS {
         let (_, mm, dd) = date::ymd(c.world.season, d);
         if mm != m { break; }
@@ -59,8 +62,10 @@ pub(super) fn kalender(ui: &mut Ui, v: &mut View, c: &mut Career) {
         let gala = [("ballon_gala", "ui.kal.ballon"), ("best_gala", "ui.kal.best")].iter().find(|(k, _)| crate::regeln::f("ligapreise", &format!("termine.{k}")) as u32 == d).map(|x| x.1);
         if let Some(g) = gala { ui.text(&ui.fit(crate::inhalt::t(g), 12.0, r.w - 20.0), r.x + 10.0, r.y + r.h - 26.0, 12.0, Theme::gold_text()); }
         if intl && c.world.pausen().iter().any(|(a, _)| *a == d) { ui.text(&ui.fit(crate::inhalt::t("ui.pages.laenderspielpause"), 12.0, r.w - 20.0), r.x + 10.0, r.y + r.h - 26.0, 12.0, hex(0xB48CFF)); }
-        // planned talks
         let abs = date::SEASON_DAYS * c.world.season + d;
+        // agreed moves
+        if let Some(x) = c.kalender_wechsel(&vereinbart, abs) { ui.text(&ui.fit(&x, 12.0, r.w - 20.0), r.x + 10.0, r.y + r.h - 40.0, 12.0, Theme::gut()); }
+        // planned talks
         if let Some((_, p, art)) = c.gespraech_termine.iter().find(|x| x.0 == abs) { ui.text(&ui.fit(&crate::tf!(if *art == 1 { "ui.kal.zelle_vertrag" } else { "ui.kal.zelle_gespraech" }, c.world.players[*p].name.clone()), 12.0, r.w - 20.0), r.x + 10.0, r.y + 40.0, 12.0, Theme::akzent()); }
         // a future day can get a talk: click it
         if d > c.world.day && ui.hit(r) { TAG.with(|x| x.set(Some((d, 0)))); }
@@ -79,7 +84,8 @@ pub(super) fn kalender(ui: &mut Ui, v: &mut View, c: &mut Career) {
             let what = match fx.iter().find(|x| x.1.day == d).map(|x| x.0) { Some(Wo::Pokal(ci)) => c.world.cups[ci].name.clone(), _ => if home { crate::inhalt::t("zentrale.k.heim").into() } else { crate::inhalt::t("zentrale.k.auswaerts").into() } };
             let what = ui.fit(&what, 14.0, r.w - 56.0);
             ui.text(&what, r.x + 48.0, r.y + 63.0, 14.0, if matches!(fx.iter().find(|x| x.1.day == d).map(|x| x.0), Some(Wo::Pokal(_))) { Theme::gold_text() } else { Theme::gedaempft() });
-            if f.hg < 0 { ui.text_right(&crate::ligaregeln::zeit_text(f.zeit), r.x + r.w - 10.0, r.y + ch - 8.0, 14.0, Theme::text2()); }
+            if f.hg < 0 && c.world.ist_amateur(opp) { ui.text_passend(crate::inhalt::t("ui.kal.simuliert"), r.x + 10.0, r.y + 80.0, 12.0, r.w - 20.0, 2, Theme::text2()); }
+            else if f.hg < 0 { ui.text_right(&crate::ligaregeln::zeit_text(f.zeit), r.x + r.w - 10.0, r.y + ch - 8.0, 14.0, Theme::text2()); }
             if f.hg >= 0 {
                 let (gf, ga) = if home { (f.hg, f.ag) } else { (f.ag, f.hg) };
                 let col = if gf > ga { Theme::gut() } else if gf < ga { Theme::problem() } else { Theme::achtung() };

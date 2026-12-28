@@ -50,12 +50,19 @@ impl Career {
         gruende.push(if anspruch { crate::id("ziel_verfehlt") } else { crate::id("ziel_erreicht") });
         let n = self.world.leagues[self.league()].teams.len() as i32;
         let schwach = gleiche_liga && gespielt >= 5 && pg >= n - 2;
-        let derby = is_derby(&self.club().name, &self.world.clubs[geg].name).is_some() || self.rivale_verein(geg).is_some();
+        let derby = self.world.derby(self.own, geg).is_some() || self.rivale_verein(geg).is_some();
         let e = if derby { 4 } else if punkte >= 8 || (schwach && heim && (anspruch || abstand >= 6)) { 0 } else if punkte >= 3 { 1 } else if punkte <= -5 { 3 } else { 2 };
         let (mut ziel, ton, fokus) = [(0, 2, 1), (0, 1, 1), (1, 1, 1), (1, 0, 0), (2, 2, 1)][e];
         if e == 2 && anspruch && heim { ziel = 0; }
+        // nothing to share in a knock-out match: win it, or give everything as the underdog and over two legs
+        if ziel == 1 && !self.punkt_zaehlt() { ziel = if e == 3 || self.zwei_spiele() { 2 } else { 0 }; }
         Some(Erwartung { einordnung: e, ziel, ton, fokus, gruende })
     }
+    /// Today's match gives points: a league match, a group or league phase, not a knock-out match (Kai 26.12.).
+    fn punkt_zaehlt(&self) -> bool { !matches!(self.today_match(), Some((Wo::Pokal(ci), i)) if self.world.cups[ci].fx[i].stage >= crate::cups::Q_STUFE) }
+    fn zwei_spiele(&self) -> bool { matches!(self.today_match(), Some((Wo::Pokal(ci), i)) if self.world.cups[ci].fx[i].leg > 0) }
+    /// The goals of the talk to choose from today (places in ZIELE).
+    pub fn ziele_heute(&self) -> Vec<usize> { (0..ZIELE.len()).filter(|&z| z != 1 || self.punkt_zaehlt()).collect() }
     /// Strength for the talk's context: 0 favourite, 1 open, 2 underdog.
     fn staerke_von(e: usize) -> u8 { match e { 0 | 1 => 0, 3 => 2, _ => 1 } }
     /// The team talk before the match: every starter reacts by character, the tone's fit to the goal, focus and run.
@@ -120,6 +127,34 @@ mod tests {
         let _ = m0;
         c.teamgespraech_auswertung(2, 0);
         assert!(c.ansprache_vor.is_none());
+    }
+    /// Kai 26.12.: before a cup match the talk asked for "a point". Knock-out matches offer and recommend it never, over two
+    /// legs neither; league matches and the league phase keep it.
+    #[test]
+    fn kein_punkt_im_pokal() {
+        let mut c = Career::new(crate::world::testwelt(7), 0, "Test");
+        let ci = c.world.cups.iter().position(|x| x.kind == 0 && x.teams.contains(&c.own)).unwrap();
+        let g = *c.world.leagues[c.league()].teams.iter().find(|&&t| t != c.own).unwrap();
+        for l in &mut c.world.leagues { l.fixtures.retain(|f| f.day != 40); }
+        for x in &mut c.world.cups { x.fx.retain(|x| x.f.day != 40); }
+        c.world.day = 40;
+        let mut f = c.world.leagues[c.league()].fixtures[0];
+        (f.h, f.a, f.day, f.hg, f.ag) = (c.own, g, 40, -1, -1);
+        let stark = c.world.clubs[c.own].level;
+        // (stage, leg, their level against ours) -> goal; None: a league match
+        for (spiel, d, soll) in [(None, 1.5, 1), (None, 12.0, 1), (Some((3, 0)), 12.0, 1), (Some((20, 0)), 12.0, 2), (Some((20, 0)), 1.5, 0), (Some((33, 1)), 1.5, 2), (Some((20, 0)), -12.0, 0)] {
+            let l = c.league();
+            c.world.leagues[l].fixtures.retain(|f| f.day != 40);
+            c.world.cups[ci].fx.retain(|x| x.f.day != 40);
+            match spiel {
+                None => c.world.leagues[l].fixtures.push(f),
+                Some((stage, leg)) => c.world.cups[ci].fx.push(crate::cups::CupFx { f, stage, leg, neutral: false, pens: None, et: false, remis: 0 }),
+            }
+            c.world.clubs[g].level = stark + d;
+            let e = c.spiel_erwartung().unwrap();
+            if e.einordnung == 4 { continue; }
+            assert_eq!((e.ziel, c.ziele_heute().contains(&1)), (soll, spiel.is_none_or(|s| s.0 < 10)), "{spiel:?} {d} {}", EINORDNUNG[e.einordnung]);
+        }
     }
     /// Community report 26.12.: "<opponent> are in position 7 and have shown courage lately" before the first league match.
     /// Places only between clubs of one table with matches in it: not before the first one, not after friendlies, not

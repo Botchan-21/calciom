@@ -47,7 +47,7 @@ impl Career {
         let heim = (self.world.leagues[self.league()].teams.len().max(2) - 1) as f64;
         let s = self.spiel_neutral();
         let praemien: f64 = self.book.iter().filter(|b| b.1 > 0.0 && (b.0.contains(t("vw.art.praemie_wettbewerb")) || b.0.contains(t("ui.game.siegpraemien")) || b.0.contains(t("ui.game.praemien_europapokal")))).map(|b| b.1).sum();
-        vec![(t("vw.art.tv"), self.tv_monat() * 12.0), (t("vw.art.sponsoren"), self.sponsoren_jahr()), (t("vb.spieltag"), heim * (s.ein[0] + s.ein[1] + s.ein[2] + s.ein[3])),
+        vec![(t("vw.art.tv"), self.tv_jahr()), (t("vw.art.sponsoren"), self.sponsoren_jahr()), (t("vb.spieltag"), heim * (s.ein[0] + s.ein[1] + s.ein[2] + s.ein[3])),
             (t("vw.art.werbung"), heim * s.ein[4]), (t("vw.art.merchandising"), self.merch_posten().0 * 12.0), (t("mv.beitraege"), self.beitraege_monat() * 12.0), (t("ui.geld.sonstiges"), self.wi.sonstiges), (t("vb.praemien"), praemien)]
     }
     /// At the start of a job: the budget by the club's size, and the mood of board and fans by its expectations.

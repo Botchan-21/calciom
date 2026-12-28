@@ -133,8 +133,9 @@ impl Career {
             let mut teams = vec![self.own];
             teams.extend(self.tour_gegner(d, &format!("{id}:{season}")));
             if teams.len() != (z(d, crate::id("teams")) as usize).clamp(2, 4) || self.tour_index(&format!("{id}:{season}")).is_some() { continue; }
-            let (p, sk) = (self.prestige(), self.skala());
-            let rund = |x: f64| (x / 1000.0).round() * 1000.0;
+            // a small club has size 0, and whole thousands were too coarse for it: everything read 0 (Kai 27.12.)
+            let (p, sk) = (self.prestige().max(r(crate::id("groesse_mindestens")) as f64), self.skala());
+            let rund = |x: f64| if x > 0.0 { crate::world::round_money(x).max(100.0) } else { 0.0 };
             let tour = Tour { id: id.clone(), season, verein: self.own, stand: 0, antritt: rund(z(d, crate::id("antritt")) * p * sk), praemie: rund(z(d, crate::id("praemie")) * p * sk), kosten: rund(z(d, crate::id("kosten")) * p * sk), tage, teams, ergebnisse: vec![] };
             let frist = if heute { (r(crate::id("zusagetage")) as u32).min(tour.tage[0] - 1 - self.world.day) } else { r(crate::id("zusagetage")) as u32 };
             let gegner: Vec<String> = tour.teams[1..].iter().map(|&c| self.world.clubs[c].name.clone()).collect();
@@ -419,6 +420,15 @@ mod tests {
         for d in [1, r("winter_tag") as u32, r("sommer_tag") as u32] { k.world.day = d; k.touren_tag(); }
         assert!(k.touren.is_empty());
         for id in ["icc", "usa", "asien"] { assert!(!k.tour_passt(def(id).unwrap()), "{id}"); }
+        // Kai 27.12.: invited, a club of the lower leagues read 0 for the fee and the journey
+        k.aus.clear();
+        k.wi.massstab = 0.05;
+        for p in k.squad() { k.world.players[p].ovr = 45.0; k.world.players[p].value = 10_000.0; }
+        assert_eq!(k.prestige(), 0.0);
+        k.world.day = r("sommer_tag") as u32;
+        for s in 0..8 { k.world.season = s; k.tour_einladungen("sommer", s + 1); }
+        assert!(!k.touren.is_empty());
+        for x in &k.touren { assert!(x.antritt > x.kosten && x.kosten >= 100.0 && (x.praemie > 0.0) == (z(def(&x.id).unwrap(), "praemie") > 0.0), "{}: {} {} {}", x.id, x.antritt, x.kosten, x.praemie); }
         assert!(k.tour_passt(def("nordsee").unwrap()));
     }
 }

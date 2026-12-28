@@ -71,7 +71,7 @@ impl Career {
     }
     /// Can we promise him playing time here? Not for a move that is months away, and not twice.
     pub fn spielzeit_moeglich(&self, n: &Neg) -> bool {
-        n.stage == 1 && !n.verkauf && !n.vorvertrag && n.leihe.is_none() && !self.mensch.versprechen.iter().any(|v| v.pid == n.pid && v.stand == 0 && v.art == crate::id("spielzeit"))
+        n.stage == 1 && !n.verkauf && !n.vorvertrag && n.leihe.is_none() && n.kl.leihe_bis == 0 && !self.mensch.versprechen.iter().any(|v| v.pid == n.pid && v.stand == 0 && v.art == crate::id("spielzeit"))
     }
     /// "a release clause of €12m": what the trade is about, with its figure.
     pub fn handel_was(&self, n: &Neg, k: &Paket) -> String {
@@ -236,7 +236,7 @@ impl Career {
             if let Some(g) = self.szenario_sperre(false) { return Some(g); }
             let k = n.kaeufer;
             let name = || self.world.clubs[k].name.clone();
-            if let Some(g) = self.kaderregel_verstoss(k, p).or_else(|| self.liste_voll(k, p).then(|| t("ui.tauschspieler.liste_voll").to_string())) { return Some(crate::tf!("ui.handel.regel.kaeufer", name(), g)); }
+            if let Some(g) = self.kein_platz(k, p) { return Some(crate::tf!("ui.handel.regel.kaeufer", name(), g)); }
             // his own bid he can pay, more only as far as his money goes
             let sofort = crate::klauseln::sofort(n.fee, &n.kl);
             return (sofort > n.ask && sofort > self.ki_budget(k)).then(|| crate::tf!("ui.handel.regel.kaeufer_geld", name()));

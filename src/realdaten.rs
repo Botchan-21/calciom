@@ -100,12 +100,25 @@ pub fn verein(name: &str) -> Option<&'static Verein> {
 /// The real career of a player (database id) or None.
 pub fn spieler(id: u32) -> Option<&'static Spieler> { daten().spieler.get(&id) }
 
-/// The name of the duel between two clubs from the real data (both directions), or None.
+/// A club's town in the chosen language (the pack writes it in German).
+pub fn ort(v: &Verein) -> &str { ort_name(&v.ort) }
+pub fn ort_name(ort: &str) -> &str {
+    let k = format!("ui.ort.{ort}"); // roh
+    if crate::inhalt::schluessel_tabelle().contains_key(&k) { crate::inhalt::t(&k) } else { ort }
+}
+/// What a club won in Europe before the records start, in the chosen language (the pack writes it in German).
+pub fn europa_text(s: &str) -> String {
+    use crate::inhalt::{anzeige, t};
+    ["Europapokal der Landesmeister", "Pokal der Pokalsieger", "UEFA-Pokal", "UEFA-Supercup", "Weltpokal"].iter() // roh
+        .fold(s.to_string(), |x, n| x.replace(n, anzeige(n))).replace(" und ", &format!(" {} ", t("ui.real.und"))) // roh
+}
+
+/// The name of the duel between two clubs from the real data (both directions) in the chosen language, or None.
 pub fn derby(a: &str, b: &str) -> Option<&'static str> {
     let passt = |x: &str, y: &str| x == y || crate::trainerbank::norm(x) == crate::trainerbank::norm(y);
     for (eins, zwei) in [(a, b), (b, a)] {
         if let Some(v) = verein(eins) {
-            if let Some((_, label)) = v.rivalen.iter().find(|(c, _)| passt(c, zwei)) { return Some(label.as_str()); }
+            if let Some((_, label)) = v.rivalen.iter().find(|(c, _)| passt(c, zwei)) { return Some(crate::inhalt::anzeige(label)); }
         }
     }
     None
@@ -115,6 +128,21 @@ pub fn derby(a: &str, b: &str) -> Option<&'static str> {
 mod tests {
     use super::*;
 
+    /// "Madrider Derby" and "Europapokal der Landesmeister" stood in the English program.
+    #[test]
+    fn deutsche_namen_sind_uebersetzt() {
+        let da = |k: &str| crate::inhalt::schluessel_tabelle().contains_key(k);
+        let _g = crate::game::HOME_LOCK.lock().unwrap_or_else(|e| e.into_inner()); // other tests move the data folder
+        let mut namen: Vec<String> = crate::game::DERBIES.iter().map(|d| d.2.to_string()).collect();
+        for v in daten().vereine.values() { // none without the pack
+            namen.extend(v.rivalen.iter().map(|x| x.1.clone()));
+            let rest = ["Europapokal der Landesmeister", "Pokal der Pokalsieger", "UEFA-Pokal", "UEFA-Supercup", "Weltpokal", "Champions League", " und "].iter().fold(v.europa_frueher.clone(), |x, n| x.replace(n, ""));
+            assert!(!rest.contains(|c: char| c.is_alphabetic()), "{rest}");
+        }
+        for n in ["Europapokal der Landesmeister", "Pokal der Pokalsieger", "UEFA-Pokal", "UEFA-Supercup", "Weltpokal"] { assert!(da(&format!("ui.anzeige.{n}")), "{n}"); }
+        // the names of the country itself stay ("Derby della Madonnina", "Old Firm")
+        for n in namen.iter().filter(|n| n.ends_with("erby") || n.contains("-Derby") || ["Klassiker", "Rosenkrieg"].contains(&n.as_str())) { assert!(da(&format!("ui.anzeige.{n}")), "{n}"); }
+    }
     #[test]
     fn vereine_und_spieler_aus_den_echtdaten() {
         let _g = crate::game::HOME_LOCK.lock().unwrap_or_else(|e| e.into_inner()); // other tests move the data folder

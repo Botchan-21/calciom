@@ -130,7 +130,7 @@ impl Career {
         if pl.attrs.len() != 25 { return; }
         let pos = crate::pesdb::pos_index(&pl.pos);
         let gewicht = crate::pesdb::wvec(pos);
-        let mut kand: Vec<usize> = (0..25).filter(|&i| gewicht[i] > 0.0).collect();
+        let mut kand: Vec<usize> = (0..25).filter(|&i| gewicht[i] > 0.0 && !crate::pesdb::tw_fremd(i, pos)).collect();
         kand.sort_by(|a, b| gewicht[*b].total_cmp(&gewicht[*a]));
         kand.truncate(6);
         for n in 0..k("kurve.schub_punkte") as usize {
@@ -291,7 +291,7 @@ impl Career {
         self.meldung_karte(crate::pages::Art::Talent, crate::id("entwicklung"), karte.into_iter().take(6).collect());
     }
     /// A recall: in a transfer window, or any time when the borrower breaks the playing-time clause.
-    fn rueckruf_moeglich(&self, p: usize) -> bool { self.in_window().is_some() || self.klausel_gebrochen(p) }
+    fn rueckruf_moeglich(&self, p: usize) -> bool { self.in_window().is_some() && !self.rueckleihe(p) || self.klausel_gebrochen(p) }
     /// His appearances and the borrower's league matches since the loan began, and the share the clause asks for.
     fn klausel_stand(&self, p: usize) -> (u32, u32, f32) {
         let pl = &self.world.players[p];
@@ -322,6 +322,7 @@ impl Career {
         let n = self.world.players[p].name.clone();
         if key != "holen" { return crate::tf!("ui.nw.antwort.warten", n); } // roh
         let Some(l) = self.world.players[p].leihe.clone().filter(|l| l.von == self.own) else { return crate::inhalt::t("ui.farm.er_ist_nicht_verliehen").into() };
+        if self.rueckleihe(p) && !self.klausel_gebrochen(p) { return crate::tf!("ui.tt.fest", self.world.clubs[self.world.players[p].team.max(0) as usize].name.clone(), crate::wechseltermin::tag(l.bis_tag)); }
         if !self.rueckruf_moeglich(p) { return crate::inhalt::t("ui.farm.das_transferfenster_ist_geschlossen").into(); }
         let t = self.world.players[p].team;
         if t < 0 { return String::new(); }
@@ -359,6 +360,8 @@ impl Career {
     pub fn leihe_heim(&mut self, p: usize) {
         let (heim, season) = (self.own as i32, self.world.season);
         let pl = &mut self.world.players[p];
+        // a pre-contract signed during the loan named the borrower; from now on it takes him from here
+        for v in self.vorvertraege.iter_mut().filter(|v| v.pid == p && pl.team >= 0) { v.von = pl.team as usize; }
         let jugend = std::mem::take(&mut pl.ent.nw.jugend);
         pl.ent.nw.leih_start = None;
         pl.ent.nw.faktor = 0.0;

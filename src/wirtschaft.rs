@@ -159,7 +159,7 @@ impl Career {
         self.wi.sonstiges = 0.0;
         // sponsors from richer days end one day: they don't replace the other income
         let zuviel = (self.sponsoren_jahr() - ziel * f("vereinsgeld", "eigen.sponsoren") as f64 * 1.15).max(0.0); // roh
-        self.wi.sonstiges = (ziel - (self.umsatz_prognose() - zuviel - self.tv_monat() * 12.0) - self.beitraege_monat() * 12.0).max(0.0);
+        self.wi.sonstiges = (ziel - (self.umsatz_prognose() - zuviel - self.tv_jahr()) - self.beitraege_monat() * 12.0).max(0.0);
         self.wi.sonstiges_anteil = self.wi.sonstiges / ziel.max(1.0);
     }
     pub(crate) fn werbung(&self) -> f64 { if self.wi.werbung > 0.0 { self.wi.werbung } else { 1.0 } }
@@ -252,12 +252,14 @@ impl Career {
     /// Projected yearly income (for the wage limit and the debt limit).
     pub fn umsatz_prognose(&self) -> f64 {
         let heim = (self.world.leagues[self.league()].teams.len().max(2) - 1) as f64;
-        self.tv_monat() * 12.0 + self.merch_posten().0 * 12.0 + self.sponsoren_jahr() + self.wi.sonstiges + heim * self.spiel_neutral().ein.iter().sum::<f64>()
+        self.tv_jahr() + self.merch_posten().0 * 12.0 + self.sponsoren_jahr() + self.wi.sonstiges + heim * self.spiel_neutral().ein.iter().sum::<f64>()
     }
     /// Can the club take on a new yearly wage? Wages at most `gehalt_grenze` (62 % of the projected income plus the moved money); debts beyond 15 % block (vereinswelt.toml [budget]).
     pub fn rahmen_pruefen(&self, neues_gehalt: f64, altes: f64) -> Result<(), String> {
         let u = self.umsatz_prognose();
         if self.club().balance < -v("budget.schuldengrenze_anteil") * u { return Err(crate::inhalt::t("ui.wirtschaft.die_schulden_sind_zu_hoch").into()); }
+        // those who have signed and are still to come count from their signature
+        let neues_gehalt = neues_gehalt + self.gehalt_zugesagt();
         let summe = self.gehaelter() - altes + neues_gehalt;
         let grenze = self.gehalt_grenze();
         if summe > grenze { return Err(crate::tf!("ui.wirtschaft.das_gehalt_sprengt_den_rahmen", money(grenze))); }
@@ -306,6 +308,7 @@ impl Career {
         let monat = self.abs() / 30;
         let abs = self.abs();
         self.wi.angebote.retain(|o| abs < o.frist);
+        self.sponsor_meldungen_schliessen();
         if self.wi.angebot_monat != monat {
             self.wi.angebot_monat = monat;
             // free places of the pyramid get offers, a place whose contract ends this season from January on; several
@@ -374,6 +377,7 @@ impl Career {
             if let Some(m) = self.inbox.first_mut() { m.karte = crate::id("kit_sponsor").into(); }
         }
         self.wi.vertraege.push(o);
+        self.sponsor_meldungen_schliessen();
         Ok(())
     }
     /// Cost of the next level of a facility: base · level² (stadium +10 % per level built on).

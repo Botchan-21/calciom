@@ -138,6 +138,12 @@ impl Cup {
     }
 }
 
+/// Cuts the clubs named for a round to `soll` and returns those left out: the title holders stay first, then the national
+/// champions, then the strongest.
+fn kuerzen(v: &mut Vec<Teil>, soll: usize, titel: &HashSet<usize>, meister: &HashSet<usize>) -> Vec<Teil> {
+    v.sort_by_key(|t| (!titel.contains(&t.club), !meister.contains(&t.club), t.rang));
+    v.split_off(soll.min(v.len()))
+}
 /// `spiele` rounds in which everybody meets somebody new of another country, home and away in turn as evenly as can be.
 fn liga_losen(rng: &mut Rng, clubs: &[usize], spiele: usize, sperre: &dyn Fn(usize, usize) -> bool) -> Vec<(usize, usize, usize)> {
     let n = clubs.len();
@@ -233,13 +239,14 @@ impl World {
                 if let Some(&c) = sieger.get(wer) { if taken.insert(c) { titel.insert(c); start[phase(p)].push(self.teil(c, w)); } }
             }
             let mut mit_platz: HashSet<&str> = HashSet::new();
+            let mut meister: HashSet<usize> = HashSet::new();
             for (i, &(l, land)) in ligen.iter().enumerate().filter(|x| x.1.1.verband == name.3) {
                 let a = self.archiv.iter().filter(|a| a.liga == l).max_by_key(|a| a.season);
                 let pokal = pokalsieger.get(&self.leagues[l].land).copied().filter(|c| self.erste_von(*c).is_none());
                 for p in land.kontinental.iter().flat_map(|k| &k.plaetze).filter(|p| p.wettbewerb == name.2) {
                     mit_platz.insert(&land.code);
                     for o in &p.plaetze {
-                        let c = match o {
+                        let wunsch = match o {
                             Ort::Platz(n) => rang[i].get(n.wrapping_sub(1)).copied(),
                             // winner or runner-up of the season's first or second tournament
                             Ort::Pokal(s) => match s.split_at(s.len().saturating_sub(1)) {
@@ -247,7 +254,9 @@ impl World {
                                 _ => pokal,
                             },
                         };
-                        let c = c.filter(|c| !taken.contains(c)).or_else(|| rang[i].iter().copied().find(|c| !taken.contains(c)));
+                        let c = wunsch.filter(|c| !taken.contains(c)).or_else(|| rang[i].iter().copied().find(|c| !taken.contains(c)));
+                        let titelplatz = match o { Ort::Platz(n) => *n == 1, Ort::Pokal(s) => s.starts_with(crate::id("meister")) };
+                        if let Some(c) = c.filter(|_| titelplatz && c == wunsch) { meister.insert(c); }
                         if let Some(c) = c { taken.insert(c); start[phase(&p.phase)].push(self.teil(c, w)); }
                     }
                 }
@@ -264,8 +273,7 @@ impl World {
                     let soll = w.regionen.keys().nth(g).and_then(|n| r.je_region.get(n)).copied().unwrap_or(r.direkt);
                     let dabei = |t: &Teil| !r.region || t.region as usize == g;
                     let mut v: Vec<Teil> = s.iter().copied().filter(dabei).collect();
-                    v.sort_by_key(|t| (!titel.contains(&t.club), t.rang));
-                    for t in v.drain(soll.min(v.len())..) { taken.remove(&t.club); }
+                    for t in kuerzen(&mut v, soll, &titel, &meister) { taken.remove(&t.club); }
                     for x in &rest { if v.len() < soll && !taken.contains(&x.3) { let t = self.teil(x.3, w); if dabei(&t) && (!r.region || self.in_region(w, x.3)) { taken.insert(x.3); v.push(t); } } }
                     voll &= v.len() == soll;
                     neu.extend(v);
@@ -570,6 +578,31 @@ mod tests {
             w.finish_cup_match(0, 1, &mut r);
             if let Some(s) = weiter { assert_eq!((w.winner_of(0, 21, 0, 1), r.et, r.pens), (s, false, None)); assert_eq!(w.winner_of(0, 21, 1, 0), s); } else { assert_eq!(r.et, !elfer); if elfer { assert!(r.pens.is_some()); } }
         }
+    }
+    /// Too many clubs: the weakest champion and the holder stay, the weakest of the others goes; a field that fits stays whole.
+    #[test]
+    fn schwacher_meister_bleibt() {
+        let t = |club, rang| Teil { club, rang, ..Default::default() };
+        let (titel, meister): (HashSet<usize>, HashSet<usize>) = ([5].into(), [1, 4].into());
+        let feld = vec![t(1, 10), t(2, 20), t(3, 30), t(4, 90), t(5, 95)];
+        for (soll, raus) in [(5, vec![]), (4, vec![3]), (3, vec![2, 3]), (2, vec![4, 2, 3])] {
+            let mut v = feld.clone();
+            assert_eq!(kuerzen(&mut v, soll, &titel, &meister).iter().map(|t| t.club).collect::<Vec<_>>(), raus);
+            assert_eq!(v.len(), soll);
+        }
+    }
+    /// The Megapack's first season: Turkmenistan's and the Philippines' champions are in the AFC Champions League Two.
+    #[test]
+    fn meister_bleiben_beim_kuerzen() {
+        if std::env::var("CALCIOM_OHNE_ECHTE_DATEN").is_ok() { return; }
+        let p = std::env::var("CALCIOM_WELT").map(std::path::PathBuf::from).unwrap_or_else(|_| crate::fl27::sider().join("livecpk/_FL26Megapack/common/etc/pesdb"));
+        if !crate::fl27::echte_welt(&p) { return; }
+        let w = World::from_pesdb(&p, 5).unwrap();
+        let staerkster = |code: &str| { let l = (0..w.leagues.len()).find(|&l| w.stufe_von(l) == 1 && w.regel_land(l).is_some_and(|x| x.code == code)).unwrap(); *w.leagues[l].teams.iter().max_by(|a, b| w.clubs[**a].level.total_cmp(&w.clubs[**b].level)).unwrap() };
+        let c = cup(&w, "afc_champions_league_two").unwrap();
+        for land in ["TKM", "PHI"] { let m = staerkster(land); assert!(c.teams.contains(&m), "{land}: {} is missing", w.clubs[m].name); } // roh
+        let c = cup(&w, "concacaf_champions_cup").unwrap();
+        assert_eq!(c.teams.iter().filter(|&&t| w.land_kuerzel(t) == "CAN").count(), 3);
     }
     /// Two seasons of every competition in the big world: the clubs each round has, who meets whom, two legs, a winner.
     #[test]

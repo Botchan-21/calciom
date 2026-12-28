@@ -283,6 +283,7 @@ impl Career {
         let pl = &self.world.players[p];
         if pl.team != self.own as i32 && Some(pl.team as usize) != self.zweite_mannschaft() { return Err(crate::inhalt::t("ui.farm.das_geht_nur_mit_eigenen").into()); }
         if pl.leihe.is_some() { return Err(crate::inhalt::t("ui.farm.er_ist_schon_verliehen").into()); }
+        if let Some(g) = self.schon_vergeben(p) { return Err(g); }
         if self.leihen_bei(partner).len() >= self.world.koops[ki].plaetze as usize { return Err(crate::tf!("ui.farm.alle_leihplaetze_bei_sind_belegt", self.world.koops[ki].plaetze, self.world.clubs[partner].name)); }
         let id = pl.id.to_string();
         if zufall(&["2026", crate::id("partnerleihe"), &id, &self.abs().to_string()]) >= fz("koop.annahme") { return Err(crate::tf!("ui.farm.hat_fuer_ihn_gerade_keinen", self.world.clubs[partner].name)); }
@@ -302,6 +303,7 @@ impl Career {
         let l = self.world.players[p].leihe.clone().ok_or(crate::inhalt::t("ui.farm.er_ist_nicht_verliehen"))?;
         let t = self.world.players[p].team;
         if l.von != self.own || t < 0 { return Err(crate::inhalt::t("ui.farm.das_geht_nur_mit_eigenen_2").into()); }
+        if self.rueckleihe(p) { return Err(crate::tf!("ui.tt.fest", self.world.clubs[t as usize].name.clone(), crate::wechseltermin::tag(l.bis_tag))); }
         let partner = t as usize;
         let ki = self.world.koop_index(self.own, partner).ok_or(crate::inhalt::t("ui.farm.zurueckrufen_geht_nur_beim_partnerverein"))?;
         self.leihe_endet(p);

@@ -379,7 +379,7 @@ pub fn wochenpunkte(l: &Lage, ph: &Neu, werte: &[f32], abzug: &mut [f32], peak: 
         let g = GRUPPE[i];
         // own decision E-E1: an ability the FL27 overall model weighs negatively for the position (a field player's goalkeeping,
         // a goalkeeper's play abilities) only stands for a constant there; it does not develop, or the overall would move the wrong way
-        if gewicht[i] < 0.0 { continue; }
+        if gewicht[i] < 0.0 || crate::pesdb::tw_fremd(i, l.pos as u8) { continue; }
         let rate = bevoelkerungsrate(i, l.alter) * k3("woche.grundrate_anteil") / 52.0 * if bevoelkerungsrate(i, l.alter) > 0.0 { l.rate } else { l.abbau };
         let mut pt = 0.0;
         if rate > 0.0 {
@@ -429,7 +429,7 @@ pub fn mentor_vorbild(l: &Lage, werte: &[f32]) -> Vec<(usize, f32)> {
     st *= klemme((l.pot - l.gw) / m("potenzial_voll"), 0.0, 1.0);
     if st <= 0.0 { return vec![]; }
     let gewicht = crate::pesdb::wvec(l.pos as u8);
-    let mut kand: Vec<(f32, usize)> = (0..25).filter(|&i| gewicht[i] >= 0.0 && vb[i] - werte[i] >= m(crate::id("abstand")) && werte[i] < obergrenze(i) && positionsfaktor(i, l.pos) >= m("position_ab")).map(|i| (vb[i] - werte[i], i)).collect();
+    let mut kand: Vec<(f32, usize)> = (0..25).filter(|&i| gewicht[i] >= 0.0 && !crate::pesdb::tw_fremd(i, l.pos as u8) && vb[i] - werte[i] >= m(crate::id("abstand")) && werte[i] < obergrenze(i) && positionsfaktor(i, l.pos) >= m("position_ab")).map(|i| (vb[i] - werte[i], i)).collect();
     kand.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap().then(a.1.cmp(&b.1)));
     kand.into_iter().take(m(crate::id("hoechstens")) as usize).map(|(_, i)| (i, m("je_woche") * st)).collect()
 }
@@ -449,7 +449,7 @@ pub fn sprung_pruefen(l: &Lage, e: &Ent, werte: &[f32]) -> Vec<(usize, i32)> {
     let p = s(crate::id("chance")) * effekt(&l.merkmale, crate::id("sprung")) * klemme(0.7 + 0.6 * (m - s("note_ab")), 0.7, 1.4);
     if zufall(&[&l.seed, crate::id("sprung"), &woche]) >= p { return vec![]; }
     let gewicht = crate::pesdb::wvec(l.pos as u8);
-    let mut kand: Vec<usize> = (0..25).filter(|&i| gewicht[i] >= 0.0 && werte[i] < obergrenze(i)).collect();
+    let mut kand: Vec<usize> = (0..25).filter(|&i| gewicht[i] >= 0.0 && !crate::pesdb::tw_fremd(i, l.pos as u8) && werte[i] < obergrenze(i)).collect();
     kand.sort_by(|a, b| positionsfaktor(*b, l.pos).partial_cmp(&positionsfaktor(*a, l.pos)).unwrap().then(NAMEN[*a].cmp(NAMEN[*b])));
     kand.truncate(6);
     if kand.is_empty() { return vec![]; }
@@ -561,7 +561,9 @@ pub fn fokus_standard(pos: usize) -> &'static str { [crate::id("torwart"), crate
 pub fn fokus_von(p: &Player) -> String {
     if p.program != 1 { return String::new(); }
     let pos = crate::pesdb::pos_index(&p.pos) as usize;
-    if p.ent.fokus == 0 { fokus_standard(pos).into() } else { fokusgruppen().get(p.ent.fokus as usize - 1).map(|x| x.0.clone()).unwrap_or_default() }
+    let gewaehlt = (p.ent.fokus as usize).checked_sub(1).map(|i| fokusgruppen().get(i).map(|x| x.0.clone()).unwrap_or_default());
+    // the keeper's group does nothing for a field player (older saves may have it chosen)
+    gewaehlt.filter(|g| pos == 0 || g != crate::id("torwart")).unwrap_or_else(|| fokus_standard(pos).into())
 }
 
 /// Factor on the weekly growth: the chosen speed, and more for young players who play a lot; 1 once the potential is reached.
@@ -876,18 +878,18 @@ impl Career {
     /// The start of this season as SHOWN (settings: FL27 or the CalcioM formula).
     pub fn anzeige_saisonstart(&self, p: usize) -> Option<f32> {
         let pl = &self.world.players[p];
-        if !crate::wertung::an() { return self.staerke_saisonstart(p).map(|x| crate::wertung::frueher(pl, x)); }
+        if !crate::wertung::an() { return self.staerke_saisonstart(p).map(|x| crate::wertung::auf_skala(pl, x)); }
         let s = self.world.season;
-        if let Some(x) = pl.profil.staerke.iter().rev().find(|x| x.0 + 1 == s && x.2 > 0) { return Some(x.2 as f32); }
+        if let Some(x) = pl.profil.staerke.iter().rev().find(|x| x.0 + 1 == s && x.2 > 0) { return Some(crate::wertung::frueher(pl, x.1 as f32, x.2 as f32)); }
         let von = crate::game::abs_day(s, 0);
         // the first week of the season, moved back by its own change (kept in FL27 points)
-        pl.ent.verlauf.iter().find(|w| w.tag >= von && w.ovr_cm > 0.0).map(|w| w.ovr_cm - w.anteile.iter().map(|a| a.1).sum::<f32>())
+        pl.ent.verlauf.iter().find(|w| w.tag >= von && w.ovr_cm > 0.0).map(|w| crate::wertung::frueher(pl, w.ovr, w.ovr_cm) - crate::wertung::schritt(pl, w.anteile.iter().map(|a| a.1).sum::<f32>()))
     }
     /// The squad list's trend: the shown strength of the last eight weeks and the change since the season's start.
     pub fn trend(&self, p: usize) -> (Vec<f32>, Option<f32>) {
         let pl = &self.world.players[p];
         let cm = crate::wertung::an();
-        let mut v: Vec<f32> = pl.ent.verlauf.iter().rev().filter(|w| w.ovr > 0.0 && (!cm || w.ovr_cm > 0.0)).take(8).map(|w| if cm { w.ovr_cm } else { crate::wertung::frueher(pl, w.ovr) }).collect();
+        let mut v: Vec<f32> = pl.ent.verlauf.iter().rev().filter(|w| w.ovr > 0.0 && (!cm || w.ovr_cm > 0.0)).take(8).map(|w| crate::wertung::frueher(pl, w.ovr, w.ovr_cm)).collect();
         v.reverse();
         (v, self.anzeige_saisonstart(p).map(|s| crate::wertung::anzeige(pl).round() - s.round()))
     }
@@ -1069,6 +1071,46 @@ mod tests {
         crate::pesdb::shift(&mut v, pos as u8, d);
         for x in v.iter_mut() { *x = x.round(); }
         v
+    }
+    /// Kai and peterbparker 26./27.12.: a centre-back's defensive programme raised his goalkeeping (its weights are slightly
+    /// above 0 for CB and CMF). A field player's five goalkeeping values stand still on every way up, a keeper's grow.
+    #[test]
+    fn torwartwerte_wachsen_nur_beim_torwart() {
+        let jahr = |pos: usize, fokus: &str| {
+            let mut a = werte(pos, 60.0);
+            if pos != 0 { for x in &mut a[20..] { *x = 45.0; } }
+            let (vorher, mut e, mut spruenge, mut vorbild) = (a.clone(), Ent::default(), 0, 0);
+            for w in 0..52u32 {
+                let mut l = Lage::neutral(18, pos, 85.0, crate::pesdb::ovr(&a, pos as u8));
+                (l.quote, l.noten, l.moral, l.moral_vorher, l.heute) = (Some(1.0), vec![8.0; 5], 80.0, 80.0, w * 7);
+                l.fokus = fokusgruppen().into_iter().find(|x| x.0 == fokus).unwrap().1;
+                (l.mentor, l.mentor_werte, l.einheiten) = (1.0, Some(vec![95.0; 25]), vec![1.3; 25]);
+                let b = schritt(&l, &mut e, &mut a);
+                spruenge += b.sprung.len();
+                vorbild += b.mentor.len();
+            }
+            (vorher, a, spruenge, vorbild)
+        };
+        let (mut spruenge, mut vorbild) = (0, 0);
+        for pos in 1..13 {
+            for (fokus, _) in fokusgruppen() {
+                let (vorher, a, s, v) = jahr(pos, &fokus);
+                assert_eq!(a[20..], vorher[20..], "{} with focus {fokus}", PY_POS[pos]);
+                assert!(a[..20].iter().sum::<f32>() > vorher[..20].iter().sum::<f32>());
+                (spruenge, vorbild) = (spruenge + s, vorbild + v);
+            }
+        }
+        assert!(spruenge > 0 && vorbild > 0, "leaps {spruenge} and mentor {vorbild} took part");
+        // the group chosen in an older save falls back to the position's own
+        let nr = fokusgruppen().iter().position(|x| x.0 == crate::id("torwart")).unwrap() as u8 + 1;
+        let mut w = crate::world::testwelt(3);
+        for (pos, soll) in [("CB", crate::id("defensiv")), ("GK", crate::id("torwart"))] {
+            let p = &mut w.players[0];
+            (p.pos, p.program, p.ent.fokus) = (pos.into(), 1, nr);
+            assert_eq!(fokus_von(p), soll);
+        }
+        let (vorher, a, ..) = jahr(0, crate::id("torwart"));
+        for i in 20..25 { assert!(a[i] > vorher[i], "keeper: {} {} -> {}", NAMEN[i], vorher[i], a[i]); }
     }
     const MERKMALE: [&str; 13] = ["arbeitstier", "fruehreif", "ehrgeizig", "launisch", "sensibel", "hitzkopf", "ruhig", "gelassen", "diszipliniert", "nervenstark", "perfektionist", "kaempfer", "selbstbewusst"];
     /// One season (52 weeks) like tools/entwicklung_kalibrierlauf.py lauf_spieler: results 45 / 25 / 30 % with their series,

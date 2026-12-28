@@ -154,6 +154,7 @@ impl Career {
         };
         zeilen.extend(self.fl27_gegnerzeile(g));
         zeilen.extend(self.gegner_erwartung(g));
+        zeilen.extend(self.denk_zeilen(g));
         zeilen.push(crate::tf!("ui.taktik.plan", plan));
         Some((gn, zeilen))
     }
@@ -166,6 +167,22 @@ impl Career {
         beste.sort_by(|a, b| (self.world.players[*b].ovr + self.world.players[*b].goals as f32).partial_cmp(&(self.world.players[*a].ovr + self.world.players[*a].goals as f32)).unwrap());
         beste.truncate(f("gegner", "schluessel.anzahl") as usize);
         beste
+    }
+    /// Any club's key players for its page: the same measure on the SHOWN strength, so the choice gives nothing away.
+    pub fn leistungstraeger(&self, club: usize) -> Vec<usize> {
+        let pl = |p: usize| &self.world.players[p];
+        let mut v: Vec<usize> = self.world.clubs[club].squad.iter().copied().filter(|&p| pl(p).youth == 0 && self.world.verfuegbar(p) && pl(p).pos != "GK").collect();
+        v.sort_by_cached_key(|&p| std::cmp::Reverse(self.staerke_schluessel(p) + 2 * pl(p).goals as i32));
+        v.truncate(f("gegner", "schluessel.anzahl") as usize);
+        v
+    }
+    /// The probable eleven of any club for its page, from what everyone can see: how often he played this season, then the
+    /// strength SHOWN. The opponent report and the simulation keep `gegner_elf`.
+    pub fn bekannte_elf(&self, club: usize) -> Vec<(String, usize, f32)> {
+        let pl = |p: usize| &self.world.players[p];
+        let meiste = self.world.clubs[club].squad.iter().map(|&p| pl(p).apps).max().unwrap_or(0).max(1) as f32;
+        let g = f("vereinswelt", "vereinsseite.elf_einsaetze"); // roh
+        self.world.elf_nach(club, self.gegner_lage(club).0, &|p| self.staerke_schluessel(p) as f32 / 2.0 + g * pl(p).apps as f32 / meiste)
     }
     /// The day before a match the assistant sends the report.
     pub fn gegnerbericht_senden(&mut self) {
@@ -380,6 +397,57 @@ mod tests {
             }
         }
     }
+    /// Fabian 26.12.: a club's page names its key players by the strength shown, so an unknown star stays unknown.
+    #[test]
+    fn leistungstraeger_nach_angezeigter_staerke() {
+        let mut c = Career::new(crate::world::testwelt(3), 2, "Test"); // roh
+        c.world.players.iter_mut().for_each(|p| p.goals = 0);
+        let mut anders = 0;
+        for k in (0..c.world.clubs.len()).filter(|&k| k != 2) {
+            let w = c.leistungstraeger(k);
+            let min = w.iter().map(|&p| c.staerke_schluessel(p)).min().unwrap_or(0);
+            for &p in c.world.clubs[k].squad.iter().filter(|p| !w.contains(p)) {
+                let pl = &c.world.players[p];
+                if pl.youth > 0 || pl.pos == "GK" || !c.world.verfuegbar(p) { continue; }
+                assert!(c.staerke_schluessel(p) <= min, "{} looks stronger than a key player", pl.name);
+                if w.iter().any(|&x| c.world.players[x].ovr < pl.ovr) { anders += 1; }
+            }
+        }
+        assert!(anders > 0, "the order follows the true strength");
+    }
+    /// A club's page picks its probable eleven by appearances and the strength shown: the true strength changes nothing,
+    /// a regular plays before a stranger who looks as good, an injured one is out.
+    #[test]
+    fn bekannte_elf_ohne_wahre_staerke() {
+        let mut c = Career::new(crate::world::testwelt(3), 2, "Test"); // roh
+        c.world.players.iter_mut().for_each(|p| p.apps = 0);
+        let elf = |c: &Career, k: usize| c.bekannte_elf(k).into_iter().map(|x| x.1).collect::<Vec<_>>();
+        let mut anders = 0;
+        for k in (0..c.world.clubs.len()).filter(|&k| k != 2) {
+            let e = elf(&c, k);
+            assert_eq!(e.len(), 11, "{}", c.world.clubs[k].name);
+            // within a position nobody on the bench looks stronger
+            for &p in &e { for &q in c.world.clubs[k].squad.iter().filter(|q| !e.contains(q)) {
+                let (a, b) = (&c.world.players[p], &c.world.players[q]);
+                if a.pos != b.pos || b.youth > 0 || !c.world.verfuegbar(q) || c.bekannte_elf(k).iter().any(|x| x.1 == p && x.0 != a.pos) { continue; }
+                assert!(c.staerke_schluessel(q) <= c.staerke_schluessel(p), "{} looks stronger than {}", b.name, a.name);
+                if b.ovr > a.ovr { anders += 1; }
+            } }
+        }
+        assert!(anders > 0, "the choice follows the true strength");
+        // condition, morale and form are not public either
+        let vorher = elf(&c, 5);
+        for &p in &c.world.clubs[5].squad.clone() { let pl = &mut c.world.players[p]; (pl.fit, pl.morale, pl.form) = if vorher.contains(&p) { (30.0, 5.0, -5.0) } else { (100.0, 99.0, 5.0) }; }
+        assert_eq!(elf(&c, 5), vorher);
+        // the second keeper played every match: he is the one; injured, the other one again
+        let tw = |c: &Career| c.bekannte_elf(5).into_iter().find(|x| x.0 == "GK").unwrap().1; // roh
+        let erster = tw(&c);
+        let zweiter = c.world.clubs[5].squad.iter().copied().find(|&p| p != erster && c.world.players[p].pos == "GK" && c.world.players[p].youth == 0).unwrap(); // roh
+        c.world.players[zweiter].apps = 20;
+        assert_eq!(tw(&c), zweiter);
+        c.world.players[zweiter].inj = 10;
+        assert_eq!(tw(&c), erster);
+    }
     /// Discord 15.12.: 4-3-3 at kick-off and with the ball, 4-4-2 against it: each player takes the nearest 4-4-2 place.
     #[test]
     fn gegen_ball_naechster_platz() {
@@ -529,10 +597,10 @@ impl Career {
         let tab = self.world.table(l);
         let Some(row) = tab.iter().find(|r| r.club == club) else { return [0.0; 7] };
         let sp = row.p.max(1) as f32;
-        let mut st = [0f64; 4];
-        for &p in &self.world.clubs[club].squad { let s = self.world.players[p].in_liga(l).st; st[0] += sx::get(&s, sx::XG) as f64 / 1000.0; st[1] += sx::get(&s, sx::SCHUESSE) as f64; st[2] += sx::get(&s, sx::PAESSE_OK) as f64; st[3] += sx::get(&s, sx::PAESSE) as f64; }
-        let tackl: f64 = self.world.clubs[club].squad.iter().map(|&p| sx::get(&self.world.players[p].in_liga(l).st, sx::TACKL) as f64).sum();
-        [row.gf as f32 / sp, row.ga as f32 / sp, row.pts as f32 / sp, st[0] as f32 / sp, st[1] as f32 / sp, if st[3] > 0.0 { (st[2] / st[3] * 100.0) as f32 } else { 0.0 }, tackl as f32 / sp]
+        // shots and the like only over the matches that counted them: a live start takes over real results without them
+        let v = self.world.vstat.iter().find(|x| x.club == club && x.l as usize == l && x.spiele > 0);
+        let je = |i: usize| v.map_or(0.0, |x| sx::get(&x.eigen, i) as f32 / x.spiele as f32);
+        [row.gf as f32 / sp, row.ga as f32 / sp, row.pts as f32 / sp, je(sx::XG) / 1000.0, je(sx::SCHUESSE), if je(sx::PAESSE) > 0.0 { je(sx::PAESSE_OK) / je(sx::PAESSE) * 100.0 } else { 0.0 }, je(sx::TACKL)]
     }
     /// What the assistant coach would change against the next opponent, each with its reason (at most five).
     pub fn gegner_vorschlaege(&self) -> Vec<(String, Vorschlag)> {
@@ -610,7 +678,13 @@ mod vorschlag_tests {
         c.tactic.linie = 8;
         c.vorschlag_umsetzen(crate::taktik::Vorschlag::Linie(6));
         assert_eq!(c.tactic.linie, 6);
-        assert_eq!(c.verein_zahlen(c.own).len(), 7);
+        // four matches with shots among twenty in the table: the shots are per one of those four
+        let (own, l) = (c.own, c.league());
+        c.world.vstat.retain(|x| x.club != own);
+        let mut st = vec![0; crate::statistik::N];
+        st[crate::statistik::SCHUESSE] = 48;
+        c.world.vstat.push(crate::world::VereinStat { club: own, l: l as u16, spiele: 4, eigen: st, ..Default::default() });
+        assert_eq!(c.verein_zahlen(own)[4], 12.0);
     }
 }
 

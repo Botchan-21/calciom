@@ -47,7 +47,7 @@ impl Career {
         let (land, st, lv) = { let l = &self.world.leagues[self.league()]; (l.land.clone(), self.world.stufe_von(self.league()), self.club().level) };
         for p in self.world.clubs[self.own].squad.clone() {
             let (id, tag) = (self.world.players[p].id.to_string(), abs.to_string());
-            if !self.ohne_vertrag(p) || abs < self.geduld_bis(p) || zufall(&[crate::id("abwerbung"), &id, &tag]) >= k("abwerbung.je_tag") { continue; }
+            if !self.ohne_vertrag(p) || abs < self.geduld_bis(p) || self.ist_unverkaeuflich(p) || zufall(&[crate::id("abwerbung"), &id, &tag]) >= k("abwerbung.je_tag") { continue; }
             let pl = &self.world.players[p];
             // bigger, in a higher league, and he could become one of its squad
             let zu: Vec<usize> = (0..self.world.clubs.len()).filter(|&h| {
@@ -64,13 +64,15 @@ impl Career {
                 if geld > 0.0 { crate::tf!("ui.jugend.abwerbung.geld", hn, money(geld)) } else { t("ui.jugend.abwerbung.kein_geld").to_string() }, crate::tf!("ui.jugend.abwerbung.frist", tage));
             let opts = vec![(crate::id("mitziehen").to_string(), crate::tf!("ui.jugend.abwerbung.mitziehen", money(k("abwerbung.gehalt") as f64), k("jahrgang.jahre"))),
                 (crate::id("profi").to_string(), t("ui.pages.zu_den_profis").to_string()), (crate::id("lassen").to_string(), t("ui.jugend.abwerbung.lassen").to_string())];
-            self.msg(1, t("meldung.absender.jugendleiter"), &crate::tf!("ui.jugend.abwerbung.titel", hn, n), &body, Action::Wahl { art: format!("{art}{h}"), bezug: vec![p], optionen: opts });
+            self.msg(1, t("meldung.absender.jugendleiter"), &crate::tf!("ui.jugend.abwerbung.titel", hn, n), &body, Action::Wahl { art: format!("{art}{h}:{geld:.0}"), bezug: vec![p], optionen: opts });
             if let Some(m) = self.inbox.first_mut() { m.frist = abs + tage; }
             return;
         }
     }
-    /// Our answer; none within the deadline means he goes (vorgang.rs picks "lassen").
-    pub fn abwerbung_antwort(&mut self, h: usize, p: usize, key: &str) -> String {
+    /// Our answer (`sub` = club:compensation as announced); none within the deadline means he goes (vorgang.rs picks "lassen").
+    pub fn abwerbung_antwort(&mut self, sub: &str, p: usize, key: &str) -> String {
+        let (h, zugesagt) = sub.split_once(':').unwrap_or((sub, "")); // without a sum: requests from before 2.2.1
+        let h = h.parse().unwrap_or(usize::MAX);
         let n = self.world.players[p].name.clone();
         if !self.ohne_vertrag(p) || h >= self.world.clubs.len() { return crate::tf!("ui.jugend.abwerbung.erledigt", n); }
         let season = self.world.season;
@@ -85,7 +87,7 @@ impl Career {
             }
             "profi" => { self.promote(p); t("ui.akademie.er_gehoert_jetzt_zum_profikader").into() }
             _ => {
-                let geld = self.entschaedigung(p, h);
+                let geld = zugesagt.parse().unwrap_or_else(|_| self.entschaedigung(p, h));
                 self.release(p);
                 let (abs, lv) = (self.abs(), self.world.lohnniveau(h));
                 let pl = &mut self.world.players[p];
@@ -133,7 +135,8 @@ mod tests {
         a.sort();
         assert!(a.len() >= 3 && a.windows(2).all(|w| w[1].0 >= w[0].0 + 30), "now and then: {a:?}");
         let p = a[0].2;
-        let h: usize = a[0].1["abwerbung:".len()..].parse().unwrap();
+        let h: usize = a[0].1["abwerbung:".len()..].split(':').next().unwrap().parse().unwrap();
+        let zugesagt: f64 = a[0].1.rsplit(':').next().unwrap().parse().unwrap();
         assert!(c.world.stufe_von(c.world.clubs[h].league) < 6 && c.world.clubs[h].level > c.club().level);
         // a contract keeps him and ends the questions
         let mut d = c.clone();
@@ -145,6 +148,7 @@ mod tests {
         assert!(c.world.players[p].team == h as i32 && c.world.clubs[h].squad.contains(&p) && !c.world.clubs[0].squad.contains(&p) && c.world.players[p].youth == 0);
         let geld = c.club().balance - kasse;
         assert!(geld > 0.0 && (dort - c.world.clubs[h].balance - geld).abs() < 1.0, "{geld}");
+        assert!((geld - zugesagt).abs() < 1.0, "the sum announced, however long he stayed since: {geld} / {zugesagt}");
         c.wahl(&a[0].1, &[p], "lassen");
         assert_eq!(c.world.clubs[h].squad.iter().filter(|&&x| x == p).count(), 1, "answered once");
         // with a youth league nobody asks, and the switch turns it off

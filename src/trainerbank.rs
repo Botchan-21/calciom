@@ -45,6 +45,11 @@ pub struct Trainer {
 }
 
 impl Trainer {
+    /// How he plays in the bank's own words. The bank (pack echte-trainer) has them in German only, so the other languages
+    /// go without; his tags are translated.
+    pub fn stil_text(&self) -> &str { if crate::inhalt::sprache() == crate::inhalt::Sprache::De { &self.stil } else { "" } }
+    /// His tags in the interface language, at most five.
+    pub fn tag_texte(&self) -> String { self.tags.iter().take(5).map(|x| crate::inhalt::t(&format!("tb.tag.{x}"))).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ") } // roh
     /// The AI style it brings (-1 defensive, 0 balanced, 1 attacking): pressing high or attacking tags → 1,
     /// counter or defensive tags or deep pressing → -1.
     pub fn stil_wert(&self) -> i8 {

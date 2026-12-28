@@ -37,7 +37,7 @@ verfall_koerperlich = 2.0       # beim Verfall: körperliche Fähigkeiten verfal
 verfall_belastung_ab = 70       # Überlastung beschleunigt den Verfall
 verfall_belastung_faktor = 1.3
 koerperlich = ["schnelligkeit", "antritt", "sprungkraft", "ausdauer", "balance"]
-fokusgruppen = { tempo = ["schnelligkeit", "antritt"], physis = ["koerperkontakt", "balance", "sprungkraft", "ausdauer"], technik = ["enge_ballfuehrung", "effet", "freistoss"], schuss = ["schusskraft", "effet", "freistoss"], defensiv = ["aggressivitaet", "koerperkontakt", "klaeren"], torwart = ["fangen", "klaeren", "reflexe", "reichweite"] }
+fokusgruppen = { tempo = ["schnelligkeit", "antritt"], physis = ["koerperkontakt", "balance", "sprungkraft", "ausdauer"], technik = ["enge_ballfuehrung", "effet", "freistoss"], schuss = ["schusskraft", "effet", "freistoss"], defensiv = ["aggressivitaet", "koerperkontakt", "defensivgeist"], torwart = ["fangen", "klaeren", "reflexe", "reichweite"] }
 torwart_faehigkeiten = ["fangen", "klaeren", "reflexe", "reichweite", "sprungkraft", "balance"]
 feld_faehigkeiten = ["freistoss", "effet", "schnelligkeit", "antritt", "schusskraft", "sprungkraft", "koerperkontakt", "balance", "ausdauer", "enge_ballfuehrung", "aggressivitaet"]
 

@@ -210,7 +210,7 @@ fn spielbericht(ui: &mut Ui, v: &mut View, c: &Career, res: &crate::world::Match
         draw_circle(x, ly, 7.0, farbe);
         let nm = c.world.players[e.pid].name.split(' ').last().unwrap_or("").to_string();
         let dy = if seite { -14.0 } else { 40.0 } + if k % 2 == 1 { if seite { -14.0 } else { 14.0 } } else { 0.0 };
-        ui.text_center(&format!("{nm} {}'", e.min), x, ly + dy, 12.0, Theme::text());
+        ui.text_center(&format!("{nm} {}'{}", e.min, if e.kind == 1 { crate::inhalt::t("ui.pages.et") } else { "" }), x, ly + dy, 12.0, Theme::text());
     }
     // the goals as FL27 showed them (ingamebilder.rs): one picture each, under the line, as far as there is room
     let fy = l.y + l.h - 40.0;

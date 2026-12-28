@@ -53,6 +53,7 @@ mod trainer;
 mod training;
 mod transfermarkt;
 mod verein;
+mod vereinsseite;
 mod verhandlungen;
 mod vorbereitung;
 mod welt;
@@ -115,14 +116,15 @@ use vergleichswerte::*;
 pub fn draw_page(ui: &mut Ui, v: &mut View, c: &mut Career) {
     if c.fired && nur_mit_verein(v.page) { v.page = Page::Posteingang; }
     oben_setzen(v.page, c);
-    // an open in-game picture lies over the page: the page gets no click
-    let gross_klick = crate::ingamebilder::gross_offen() && std::mem::take(&mut ui.clicked);
+    // an open in-game picture lies over the page: the page gets no input
+    let eingabe = crate::ingamebilder::gross_offen().then(|| ui.eingabe_sperren());
     crate::ui::flach_setzen(true);
     seite_zeichnen(ui, v, c);
     crate::ui::flach_setzen(false);
     // a page that returned inside a scrolled panel leaves no clipping behind
     crate::ui::clip_setzen(None);
     let _ = crate::ui::seite_setzen(None);
+    let gross_klick = eingabe.is_some_and(|e| { ui.eingabe_freigeben(e); std::mem::take(&mut ui.clicked) });
     crate::ingamebilder::gross(ui, v, c, gross_klick);
 }
 fn seite_zeichnen(ui: &mut Ui, v: &mut View, c: &mut Career) {
@@ -131,7 +133,7 @@ fn seite_zeichnen(ui: &mut Ui, v: &mut View, c: &mut Career) {
         Page::Kalender => kalender(ui, v, c),
         Page::Kader => kader(ui, v, c),
         // FL27 shows CalcioM's ratings in its game plan: this page shows the same numbers
-        Page::Aufstellung if c.feature(crate::ovrspielplan::FEATURE) => crate::wertung::mit_skala(crate::wertung::Skala::CalcioM, || aufstellung(ui, v, c)),
+        Page::Aufstellung if c.feature(crate::ovrspielplan::FEATURE) => crate::wertung::mit_skala(crate::wertung::aufstellung(), || aufstellung(ui, v, c)),
         Page::Aufstellung => aufstellung(ui, v, c),
         Page::Kabine => kabine(ui, v, c),
         Page::Training => training(ui, v, c),

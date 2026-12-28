@@ -186,7 +186,7 @@ impl Career {
                     let geg = if f_.h == self.own { f_.a } else { f_.h };
                     let bilanz = self.spiele.iter().filter(|x| x.gegner == geg).fold((0, 0, 0), |s, x| if x.tore > x.gegentore { (s.0 + 1, s.1, s.2) } else if x.tore == x.gegentore { (s.0, s.1 + 1, s.2) } else { (s.0, s.1, s.2 + 1) });
                     let key = format!("rivale:{}", abs_day(season, f_.day)); // roh
-                    if is_derby(&self.club().name, &self.world.clubs[geg].name).is_some() && (bilanz.0 as i32 - bilanz.2 as i32).abs() as f64 >= g("rivale.min_diff") && !self.geschichten.arcs.iter().any(|a| a.key.starts_with(crate::id("rivale:"))) {
+                    if self.world.derby(self.own, geg).is_some() && (bilanz.0 as i32 - bilanz.2 as i32).abs() as f64 >= g("rivale.min_diff") && !self.geschichten.arcs.iter().any(|a| a.key.starts_with(crate::id("rivale:"))) {
                         let mut f = self.gw_fakten(&l);
                         f.push((crate::id("gegner"), self.world.clubs[geg].name.clone()));
                         f.push((crate::id("bilanz"), crate::tf!("gw.bilanz", bilanz.0, bilanz.1, bilanz.2)));

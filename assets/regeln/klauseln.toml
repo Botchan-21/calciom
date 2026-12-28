@@ -78,3 +78,14 @@ stufen = [0.0, 0.10, 0.20]
 einsaetze = 25
 # so wahrscheinlich hält der Verkäufer es, dass der Bonus fällig wird (zählt so viel wie sicheres Geld)
 erwartung = 0.45
+
+[termin]
+# Späterer Wechsel oder Leihe beim alten Verein (Fabian 26.12., alle Zahlen geschätzt, änderbar): so viel der Ablöse gibt der
+# Verkäufer je Jahr nach, das er den Spieler über den ersten möglichen Tag hinaus behält, zusammen höchstens so viel
+je_jahr = 0.05
+hoechstens = 0.08
+# Stammspieler (unter den besten elf im Kader) bleiben gern noch: so viel Jahresgehalt ist es wert. Wer ab diesem Platz im
+# Kader auf der Bank sitzt oder weg will, käme lieber sofort: so viel Jahresgehalt fehlt ihm.
+stamm = 0.02
+bank = 0.05
+bank_ab = 16

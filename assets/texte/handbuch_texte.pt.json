@@ -113,6 +113,6 @@
  "handbuch.controller.titel": "Controle",
  "handbuch.controller.kurz": "Usar o CalcioM sem mouse nem teclado.",
  "handbuch.controller.ablauf": "O analógico esquerdo ou o direcional move a moldura; nos controles deslizantes, esquerda e direita mudam o valor.\nA seleciona. Na escalação, A pega um jogador e A em outro troca os dois.\nB fecha janelas e cancela; senão, volta uma página.\nY mostra detalhes. Se não houver, Y mostra a informação mais próxima da página e, de novo Y, a seguinte.\nX abre o menu, como um clique direito.\nLB e RB trocam de aba, LT e RT a visão abaixo.\nO analógico direito rola as listas; nos mapas, dá zoom.\nO botão de menu é o botão grande Continuar, o botão de visão vai ao menu da esquerda.",
- "handbuch.controller.mehr": "Pressione o analógico esquerdo para ter um ponteiro livre. Segure A para arrastar, por exemplo jogadores em campo.\nCampos de texto abrem um teclado.\nEnquanto há uma partida no FL27 ou o CalcioM está em segundo plano, o controle descansa.",
+ "handbuch.controller.mehr": "Pressione o analógico esquerdo para ter um ponteiro livre. Segure A para arrastar, por exemplo jogadores em campo.\nCampos de texto abrem um teclado.\nEnquanto o CalcioM está em segundo plano, o controle descansa.",
  "handbuch.controller.tipps": "Em Configurações, Tela você escolhe os símbolos Xbox ou PlayStation ou desliga o controle.\nSe ele não reagir, inicie o CalcioM pela Steam e escolha lá o modelo Gamepad."
 }

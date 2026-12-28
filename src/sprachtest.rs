@@ -36,7 +36,7 @@ impl Pruefer {
             sprache_setzen(SPRACHEN[i]);
             for n in EIGENE { let mut m = Texte::new(); flach(eigen(n), "", &mut m); for x in m.values() { for w in woerter(&ohne_platzhalter(x)) { deutsch.remove(&w); } } }
         }
-        for w in woerter(namen).chain(GLEICH.iter().map(|w| w.to_string())) { deutsch.remove(&w); }
+        for w in woerter(namen).chain(GLEICH.iter().map(|w| w.to_string())).chain(GLEICH_IN.iter().filter(|x| x.0 == s).map(|x| x.1.to_string())) { deutsch.remove(&w); }
         sprache_setzen(s);
         Pruefer { deutsch, wettbewerbe: wettbewerbsnamen(), funde: BTreeMap::new() }
     }
@@ -78,7 +78,9 @@ fn muster(s: &str) -> String { s.chars().take(24).collect() }
 /// Words that are the same in German and in another language, and people's names of the program: no finding.
 const GLEICH: &[&str] = &["aug", "feb", "apr", "optimal", "ultra", "alt", "pos", "comedy", "satire", "streaming", "fps", "showman", "deutsch", "dominant", "variante", "playout", "superstar",
     "trainer", "turbo", "economy", "dribbler", "overlapper", "florida", "xga", "xgd", "china", "haldorsen", "brück", "lev", "moreau", "muster",
-    "april", "jul", "japan", "london", "teamwork", "sprinter", "essay", "rehabilitation", "mindset", "clique", "motivator", "minimal", "commander", "concacaf", "copa", "ofc"];
+    "april", "jul", "japan", "london", "teamwork", "sprinter", "essay", "rehabilitation", "mindset", "clique", "motivator", "minimal", "commander", "concacaf", "copa", "ofc", "mezzala", "regista"];
+/// The same for one language only: "Nizza" is right in Italian, in English and French it would be German.
+const GLEICH_IN: &[(Sprache, &str)] = &[(Sprache::En, "turin"), (Sprache::Fr, "turin"), (Sprache::It, "nizza")];
 /// Every name of the world (clubs, players, coaches, staff …) in one string: names are no German text.
 fn namen(c: &Career) -> String {
     let w = &c.world;
@@ -155,7 +157,7 @@ fn lauf() {
     let mut p = Pruefer::neu(s, &namen(&c));
     // 0. the check itself: a real cup name is no German, German words about cups still are, with and without that name
     p.wettbewerbe.push("DFB-Pokal".into());
-    for (text, rot) in [("DFB-Pokal", false), ("Pokal gewonnen", true), ("DFB-Pokal gewonnen", true), ("Kroatischer Pokal", true)] {
+    for (text, rot) in [("DFB-Pokal", false), ("Pokal gewonnen", true), ("DFB-Pokal gewonnen", true), ("Kroatischer Pokal", true), ("Nizza", s != Sprache::It), ("Turin", !matches!(s, Sprache::En | Sprache::Fr))] {
         p.pruefe("probe", text);
         assert_eq!(p.funde.remove("probe").is_some(), rot, "{code}: {text}");
     }

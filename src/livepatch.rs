@@ -1,8 +1,9 @@
 //! CalcioM-LivePatch (Übergabe 23.11.2026, ~/Projects/pesm/pes-management/uebergabe/pesm-livepatch, ported from livepatch.py):
 //! changes of Player.bin / PlayerAssignment / Tactics reach the RUNNING game without a restart. CalcioM writes small patch
 //! files next to the game; the Sider module pesm-livepatch.lua writes them into the game's memory when the person presses
-//! F7 in the Sider overlay. Live: the 25 attributes, squad order (line-up), shirt numbers, both formations of a team. Not
-//! live (restart): skills, styles, positions, names, new or moved players.
+//! F7 in the Sider overlay. Live: the 25 attributes, squads (transfers), line-up, shirt numbers, both formations of a team.
+//! New players go the same way (Fabian 26.12.: they work live; not measured in the game's memory). Not live (restart):
+//! skills, styles, positions, names.
 //!
 //! Folder <Sider>/content/pesm-livepatch/:
 //!   players.txt  "COUNT n" + per field "pid byte_offset bit_shift 7 new" (7-bit attribute fields of the 380-byte in-game block)
@@ -273,10 +274,9 @@ pub fn ini_mit_lua(t: &str, name: &str) -> String {
     out.join(if t.contains(crate::id("\r\n")) { crate::id("\r\n") } else { crate::id("\n") }) + if t.ends_with('\n') { if t.contains(crate::id("\r\n")) { crate::id("\r\n") } else { crate::id("\n") } } else { "" }
 }
 
-/// Marker for "the running game cannot take this in": new or moved players since the game started. CalcioM deletes it
+/// Marker for "the running game cannot take this in": a new league or first Tactics.bin records. CalcioM deletes it
 /// when it starts FL27 itself (the game then loads the files as they are).
 /// shortcut: a game started outside CalcioM keeps an old marker (one restart too many), compare with the process start time if that bothers.
-/// The teams whose squads changed since FL27 started (new or moved players): only they need a restart.
 pub fn neustart_merken(pesdb: &Path, teams: &[u32]) -> Result<(), String> {
     let Some(d) = live_dir(pesdb) else { return Ok(()) };
     let mut z = zeilen(&d.join("neustart.txt"));
@@ -284,7 +284,7 @@ pub fn neustart_merken(pesdb: &Path, teams: &[u32]) -> Result<(), String> {
     speichern(&d.join("neustart.txt"), &z)
 }
 pub fn neustart_loeschen(pesdb: &Path) { if let Some(d) = live_dir(pesdb) { let _ = std::fs::remove_file(d.join("neustart.txt")); } }
-/// Does one of `teams` (the two of the match) need a restart? Squad changes at other clubs don't matter for this
+/// Does one of `teams` (the two of the match) need a restart? Changes at other clubs don't matter for this
 /// match (Fabian 26.11.: the restart hint came although his match had no new players); an old mark without teams does.
 pub fn neustart_noetig(pesdb: &Path, teams: &[u32]) -> bool {
     let Some(d) = live_dir(pesdb) else { return false };

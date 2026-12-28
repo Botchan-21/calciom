@@ -202,6 +202,7 @@ pub fn schreiben(m: &mut dyn Mem, s: usize, kader: &[u32], was: &[(Feld, u32, u3
             for (i, p) in plaetze.iter().enumerate() { if p.0 == 0 || crate::fl27::in_zone(*p) != *p { return Err(format!("Satz {satz}, Platz {}: {p:?} außerhalb der Zone", i + 1)); } } // roh
         }
     }
+    m.schreibrecht()?;
     let mut getan: Vec<(u64, Vec<u8>)> = vec![];
     let mut ok = true;
     for k in [SCHREIBKOPIE, LESEKOPIE] {
@@ -258,6 +259,7 @@ pub fn wechsel_eintragen(m: &mut dyn Mem, s: usize, kader: &[u32], raus: u32, re
     let ab = statistik(m, sp)?;
     let id = m.read(ab + (s * crate::fl27::SEITE + rein as usize * crate::fl27::REC) as u64 + 4, 4).map(|b| u32_at(&b, 0)).ok_or("Spieler nicht lesbar")?; // roh
     if !kader.contains(&id) { return Err(format!("Platz {rein}: Spieler {id} gehört nicht zum Gegner")); } // roh
+    m.schreibrecht()?;
     let eintrag: Vec<u8> = [1, raus, rein].iter().flat_map(|v| v.to_le_bytes()).collect();
     let mut getan: Vec<(u64, Vec<u8>)> = vec![];
     let mut ok = true;

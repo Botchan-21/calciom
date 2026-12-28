@@ -175,16 +175,19 @@ pub(super) fn optionen(ui: &mut Ui, v: &mut View, c: &mut Career) {
     // the radar of the abilities (user wish 22.12.): the same switch as Settings › Features
     ui.text_semi(t("ui.radar.titel"), r.x + 16.0, r.y + 756.0, 17.0, Theme::text());
     if let Some(k) = ui.segment(Rect::new(r.x + 16.0, r.y + 770.0, 580.0, 38.0), &["CalcioM", t("ui.radar.klassisch")], c.feature("spinne_fl27") as usize) { c.set_feature("spinne_fl27", k == 1); } // roh
-    // the overall shown (wertung::Skala); the CalcioM formula belongs to the player comparison (Fabian 04.12.) and is only
-    // offered while that feature is on
+    // the overall shown (wertung::Skala); the CalcioM formula belongs to the player comparison (Fabian 04.12.):
+    // choosing it switches that feature on
     {
         use crate::wertung::Skala;
-        let mut skalen = vec![(Skala::Fl27, t("ui.einst.gesamtwert.fl27")), (Skala::Untere, t("ui.einst.gesamtwert.untere"))];
-        if c.feature("spielervergleich") { skalen.insert(1, (Skala::CalcioM, t("ui.einst.gesamtwert.calciom"))); } // roh
+        let skalen = [(Skala::CalcioM, t("ui.einst.gesamtwert.calciom")), (Skala::Fl27, t("ui.einst.gesamtwert.fl27")), (Skala::Untere, t("ui.einst.gesamtwert.untere"))];
         let namen: Vec<&str> = skalen.iter().map(|x| x.1).collect();
         ui.text_semi(t("ui.einst.gesamtwert"), r.x + 16.0, r.y + 674.0, 17.0, Theme::text());
-        if let Some(k) = ui.segment(Rect::new(r.x + 16.0, r.y + 692.0, 580.0, 38.0), &namen, skalen.iter().position(|x| x.0 == crate::wertung::gewaehlt()).unwrap_or(0)) { crate::wertung::speichern(skalen[k].0); }
-        let hinweis = if crate::wertung::untere() { "ui.einst.gesamtwert.hinweis_untere" } else { "ui.einst.gesamtwert.hinweis" };
+        if let Some(k) = ui.segment(Rect::new(r.x + 16.0, r.y + 692.0, 580.0, 38.0), &namen, skalen.iter().position(|x| x.0 == crate::wertung::skala()).unwrap_or(0)) {
+            crate::wertung::speichern(skalen[k].0);
+            if k == 0 { c.set_feature("spielervergleich", true); } // roh
+        }
+        // the line-up page keeps the formula for FL27's game plan (pages/mod.rs)
+        let hinweis = if crate::wertung::skala() == Skala::Fl27 && c.feature(crate::ovrspielplan::FEATURE) { "ui.einst.gesamtwert.hinweis_aufstellung" } else if crate::wertung::untere() { "ui.einst.gesamtwert.hinweis_untere" } else { "ui.einst.gesamtwert.hinweis" };
         ui.paragraph(t(hinweis), r.x + 640.0, r.y + 684.0, 13.0, (r.w - 656.0).min(620.0), Theme::text2());
     }
     // money (TicTac 15.12.): wages per week instead of a year, and another currency at a fixed rate; display only, the game counts in euros
@@ -313,13 +316,19 @@ pub(super) fn optionen(ui: &mut Ui, v: &mut View, c: &mut Career) {
         if c.db_zuletzt.is_empty() { crate::inhalt::t("ui.pages.zuletzt_geschrieben_noch_nicht").to_string() } else { c.db_zuletzt.clone() },
     ];
     // a quiet line only: without it the matches run as before
-    if c.feature("gegner_fl27") && !crate::livetaktik::bereit() { lines.insert(3, crate::inhalt::t(if cfg!(windows) { "ui.fl27.gegner_live.windows" } else { "ui.fl27.gegner_live.helfer" }).to_string()); } // roh
+    if crate::fl27::schreiben_verweigert() { lines.insert(3, crate::inhalt::t("ui.fl27.zugriff_windows").to_string()); }
+    else if c.feature("gegner_fl27") && !crate::livetaktik::bereit() { lines.insert(3, crate::inhalt::t("ui.fl27.gegner_live.helfer").to_string()); } // roh
     let mut y = r2.y + 152.0;
     for l in lines { y = ui.paragraph(&l, r2.x + 16.0, y, 15.0, r2.w - 300.0, Theme::text2()) + 2.0; }
     if cfg!(unix) {
         ui.text_semi(crate::inhalt::t("ui.fl27.startweg"), r2.x + 16.0, y + 22.0, 16.0, Theme::text());
         let w = [0, 1, 2, 3, 4].map(|i| crate::inhalt::t(["ui.fl27.startweg.0", "ui.fl27.startweg.1", "ui.fl27.startweg.2", "ui.fl27.startweg.3", "ui.fl27.startweg.4"][i]));
         if let Some(i) = ui.segment(Rect::new(r2.x + 16.0, y + 34.0, 700.0, 34.0), &w, crate::fl27::startweg()) { crate::fl27::startweg_setzen(i); }
+    }
+    if cfg!(windows) {
+        let an = crate::fl27::launcher_ueberspringen();
+        if ui.button(Rect::new(r2.x + 16.0, y + 12.0, 420.0, 34.0), crate::inhalt::t(if an { "ui.fl27.ohne_launcher_an" } else { "ui.fl27.ohne_launcher_aus" }), an) { crate::fl27::launcher_ueberspringen_setzen(!an); }
+        ui.paragraph(crate::inhalt::t("ui.fl27.ohne_launcher_info"), r2.x + 16.0, y + 64.0, 13.0, r2.w - 300.0, Theme::text2());
     }
     if ui.button(Rect::new(r2.x + r2.w - 260.0, r2.y + 48.0, 244.0, 34.0), crate::inhalt::t("ui.pages.rueckbau_karriere_aus_fl27"), false) {
         let k = c.karriere_dir();
@@ -454,6 +463,11 @@ fn schalter(ui: &mut Ui, v: &mut View, c: &mut Career, r: Rect, y: f32) -> f32 {
         let namen: Vec<&str> = alt.iter().map(|f| t(&s::teil_key(f))).collect();
         if ui.button(Rect::new(r.x + r.w - 196.0, y, 180.0, 34.0), t("ui.preset.elementar_an"), false) { for f in &alt { c.set_feature(f, true); } }
         y = ui.paragraph(&crate::tf!("ui.preset.elementar", namen.join(", ")), r.x + 16.0, y + 16.0, 13.0, r.w - 236.0, Theme::text2()).max(y + 40.0) + 8.0;
+    }
+    // a career from before CalcioM's ratings were the standard: the way to them in one click
+    if c.werte_alt(crate::wertung::gewaehlt()) {
+        if ui.button(Rect::new(r.x + r.w - 196.0, y, 180.0, 34.0), t("ui.preset.elementar_an"), false) { c.werte_einschalten(); }
+        y = ui.paragraph(t("ui.werte.neu.zeile"), r.x + 16.0, y + 16.0, 13.0, r.w - 236.0, Theme::text2()).max(y + 40.0) + 8.0;
     }
     let suche = !v.schalter_suche.trim().is_empty();
     let mut treffer = 0;

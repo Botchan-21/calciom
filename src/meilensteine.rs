@@ -31,6 +31,9 @@ pub struct Feier {
     pub abloese: f64,
     #[serde(default)]
     pub mehr: Vec<(String, String)>,
+    /// The name of our player who went the other way: a swap is no free transfer.
+    #[serde(default)]
+    pub tausch: Option<String>,
 }
 
 /// (id, kind of count, target) of the milestones, from meilensteine.toml.
@@ -115,7 +118,7 @@ impl Career {
                 let f = self.fixture(t);
                 let gegner = if f.h == self.own { f.a } else { f.h };
                 let (own_n, opp_n) = (self.club().name.clone(), self.world.clubs[gegner].name.clone());
-                let derby = crate::game::is_derby(&own_n, &opp_n);
+                let derby = self.world.derby(self.own, gegner);
                 let finale = matches!(t.0, Wo::Pokal(ci) if self.world.cups[ci].fx[t.1].stage == 34 && self.world.cups[ci].kind != 6);
                 if derby.is_some() || finale {
                     self.meilensteine.push((key, self.abs()));
@@ -309,16 +312,18 @@ impl Career {
         self.spieler_ms = Some(erreicht);
     }
     /// A signing for the own club, celebrated full screen: photo, crest, number and what the scout said.
-    /// `von`: the club he leaves (None: he was without a club).
-    pub fn feier_neuzugang(&mut self, p: usize, von: Option<usize>, abloese: f64) {
+    /// `von`: the club he leaves (None: he was without a club); `tausch`: our player who goes there for him.
+    pub fn feier_neuzugang(&mut self, p: usize, von: Option<usize>, abloese: f64, tausch: Option<usize>) {
+        let tausch = tausch.map(|q| self.world.players[q].name.clone());
+        let preis = tausch.as_ref().map_or_else(|| crate::world::money(abloese), |q| crate::tauschangebot::preis(abloese, q));
         let von_name = von.map_or_else(|| crate::inhalt::t("ui.wort.vereinslos").to_string(), |k| self.world.clubs[k].name.clone());
         let pl = &self.world.players[p];
-        let text = crate::tf!("ui.feier.neuzugang_text", pl.name, von_name, crate::world::money(abloese), crate::world::pos_de(&pl.pos), pl.no);
+        let text = crate::tf!("ui.feier.neuzugang_text", pl.name, von_name, preis, crate::world::pos_de(&pl.pos), pl.no);
         let titel = crate::tf!("ui.feier.neuzugang", pl.name);
         let own = self.own;
         let stimmen = self.feier_stimmen(p, false);
-        let mehr = self.neuzugang_stimmen(p, von, abloese);
-        self.feier_sammeln("f_neuzugang", Feier { art: crate::id("neuzugang").into(), titel, text, spieler: Some(p), club: Some(own), stimmen, gegner: von, abloese, mehr, ..Default::default() });
+        let mehr = self.neuzugang_stimmen(p, von, abloese, abloese <= 0.0 && tausch.is_none());
+        self.feier_sammeln("f_neuzugang", Feier { art: crate::id("neuzugang").into(), titel, text, spieler: Some(p), club: Some(own), stimmen, gegner: von, abloese, mehr, tausch, ..Default::default() });
     }
     /// His place in the own squad as a word: "stamm" (best at his position), "kampf" (one ahead of him), "breite",
     /// or "zukunft" for a young player who is not first choice yet.
@@ -329,15 +334,15 @@ impl Career {
     }
     /// The detailed announcement's other voices (Fabian 16.12.): the player himself, the club he left and the assistant,
     /// each by the deal (fee, age, free) or his role, each from its own shuffle bag.
-    pub fn neuzugang_stimmen(&mut self, p: usize, von: Option<usize>, abloese: f64) -> Vec<(String, String)> {
+    pub fn neuzugang_stimmen(&mut self, p: usize, von: Option<usize>, abloese: f64, frei: bool) -> Vec<(String, String)> {
         let (n, alter) = (self.world.players[p].name.clone(), self.world.players[p].age);
         // a star signing as in `complete`: the fee is a real share of the club's turnover
         let gross = abloese / self.umsatz_prognose().max(1.0) >= 0.04;
-        let spieler = if abloese <= 0.0 { "frei" } else if gross { "star" } else if alter <= 21 { "jung" } else if alter >= 31 { "alt" } else { "normal" }; // roh
+        let spieler = if frei { "frei" } else if gross { "star" } else if alter <= 21 { "jung" } else if alter >= 31 { "alt" } else { "normal" }; // roh
         let z = |c: &mut Career, wer: String, k: String| { let v = c.variante(&format!("neuzugang_{k}"), 2, &n); (wer, crate::tf!(&format!("ui.feier.stimme.neuzugang.{k}.{v}"), n.clone())) };
         let mut out = vec![z(self, n.clone(), format!("spieler.{spieler}"))];
         if let Some(k) = von {
-            let art = if abloese <= 0.0 { "frei" } else if gross { "star" } else { "normal" }; // roh
+            let art = if frei { "frei" } else if gross { "star" } else { "normal" }; // roh
             out.push(z(self, self.world.clubs[k].name.clone(), format!("exverein.{art}")));
         }
         if !self.co_name.is_empty() { let rolle = self.neuzugang_rolle(p); out.push(z(self, crate::tf!("ui.feier.d.co", self.co_name.clone()), format!("co.{rolle}"))); }
@@ -447,11 +452,19 @@ mod tests {
         c.world.players[p].team = c.own as i32;
         c.world.clubs[c.own].squad.push(p);
         c.feiern.clear();
-        c.feier_neuzugang(p, Some(von), 5_000_000.0);
+        c.feier_neuzugang(p, Some(von), 5_000_000.0, None);
         let f = c.feiern.last().unwrap().clone();
         assert_eq!((f.gegner, f.abloese), (Some(von), 5_000_000.0));
         assert!(f.mehr.len() >= 2 && f.mehr.iter().all(|(w, t)| !w.is_empty() && !t.is_empty() && !t.contains("ui.")), "{:?}", f.mehr);
         assert!(f.mehr.iter().any(|(w, _)| *w == c.world.clubs[von].name), "the old club speaks");
+        // a swap without money: named, and nobody says that he came for free
+        let q = c.squad()[0];
+        c.feiern.clear();
+        c.feier_neuzugang(p, Some(von), 0.0, Some(q));
+        let f = c.feiern.last().unwrap().clone();
+        assert!(f.text.contains(&c.world.players[q].name) && f.tausch.as_ref() == Some(&c.world.players[q].name), "{}", f.text);
+        let frei: Vec<String> = ["spieler", "exverein"].iter().flat_map(|w| (0..2).map(move |v| format!("ui.feier.stimme.neuzugang.{w}.frei.{v}"))).map(|k| crate::tf!(&k, c.world.players[p].name.clone())).collect(); // roh
+        assert!(f.mehr.iter().all(|(_, t)| !frei.contains(t)), "{:?}", f.mehr);
         assert!(["stamm", "kampf", "breite", "zukunft"].contains(&c.neuzugang_rolle(p)));
         // outside a window the profile refuses a new number, the welcome moment does not
         while c.in_window().is_some() { c.world.day += 1; }

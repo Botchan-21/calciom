@@ -738,9 +738,10 @@ pub fn aufbauen(st: &MlStand, welt: &Path) -> Result<Career, String> {
             // the save holds 15 abilities; the other ten move by the average change of those 15
             let diff: f32 = F15.iter().enumerate().map(|(k, f)| s.f15[k] as f32 - p.attrs[f.2]).sum::<f32>() / 15.0;
             let mit: HashSet<usize> = F15.iter().map(|f| f.2).collect();
-            for a in 0..25 { if !mit.contains(&a) { p.attrs[a] = (p.attrs[a] + diff).clamp(40.0, 99.0); } }
+            let pos = crate::pesdb::pos_index(&p.pos);
+            for a in 0..25 { if !mit.contains(&a) && !crate::pesdb::tw_fremd(a, pos) { p.attrs[a] = (p.attrs[a] + diff).clamp(40.0, 99.0); } }
             for (k, f) in F15.iter().enumerate() { p.attrs[f.2] = s.f15[k] as f32; }
-            p.ovr = crate::pesdb::ovr(&p.attrs, crate::pesdb::pos_index(&p.pos)).clamp(30.0, 99.0);
+            p.ovr = crate::pesdb::ovr(&p.attrs, pos).clamp(30.0, 99.0);
             p.pot = p.pot.max(p.ovr);
         }
         p.value = crate::world::market_value(p, season, lvl);
@@ -785,7 +786,11 @@ pub fn aufbauen(st: &MlStand, welt: &Path) -> Result<Career, String> {
         }).collect();
         // the table as in the save: what the fixtures do not hold comes in as a base
         let tab: HashMap<usize, [i32; 7]> = st.vereine.iter().filter_map(|v| Some((*club_ix.get(&v.id)?, v.tabelle.iter().find(|t| t.0 == nr)?.1))).filter(|(k, _)| teams.contains(k)).collect();
-        if fx.is_empty() { c.world.leagues[l].fixtures.retain(|f| f.day >= tag && teams.contains(&f.h) && teams.contains(&f.a)); } else { c.world.leagues[l].fixtures = fx; }
+        if fx.is_empty() { c.world.leagues[l].fixtures.retain(|f| f.day >= tag && teams.contains(&f.h) && teams.contains(&f.a)); } else {
+            c.world.leagues[l].fixtures = fx;
+            // a match the save has not played by its own day (put off there) still comes
+            c.world.vergangene_nachsetzen(l, tag, tag + 1);
+        }
         c.world.leagues[l].basis = vec![];
         let gerechnet: HashMap<usize, crate::world::Row> = c.world.table(l).into_iter().map(|r| (r.club, r)).collect();
         c.world.leagues[l].basis = tab.iter().filter_map(|(&k, z)| {
@@ -837,6 +842,7 @@ pub fn aufbauen(st: &MlStand, welt: &Path) -> Result<Career, String> {
 /// Leagues `ligen`, the cups and Europe played by CalcioM from day 0 up to the day before `tag`; the world then stands on `tag`.
 pub(crate) fn nachspielen(c: &mut Career, tag: u32, ligen: &[usize]) {
     crate::fl27::fort(crate::fl27::FORT_TAGE, tag as usize);
+    c.world.ohne_ruhetage = true;
     for d in 0..tag {
         crate::fl27::FORT_FERTIG.store(d as usize, std::sync::atomic::Ordering::Relaxed);
         c.world.day = d;
@@ -857,6 +863,8 @@ pub(crate) fn nachspielen(c: &mut Career, tag: u32, ligen: &[usize]) {
         c.world.recover_all();
     }
     c.world.day = tag;
+    c.world.ohne_ruhetage = false;
+    c.world.ruhetage_schaffen(tag + 1, None); // real days of leagues and cups meet days CalcioM drew
 }
 
 /// A short look at the save before the start: club, date, coach, place in the league, squad, what comes over.

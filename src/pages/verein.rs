@@ -37,14 +37,7 @@ pub(super) fn geschichte(ui: &mut Ui, v: &mut View, c: &mut Career) {
         // the club's real honours before you (realdaten, up to summer 2026): kind, how many, the last one
         if let Some(rd) = crate::realdaten::verein(&c.club().name).filter(|rd| !rd.titel.is_empty()) {
             ui.text_semi(&t("ui.real.titel").to_uppercase(), r.x + 14.0, y0 + 18.0, 13.0, Theme::gedaempft());
-            for (k, (art, jahre)) in rd.titel.iter().enumerate() {
-                let y = y0 + 46.0 + k as f32 * 28.0;
-                if y > r.y + r.h - 12.0 { break; }
-                draw_circle(r.x + 24.0, y - 5.0, 7.0, Theme::gold());
-                ui.text(t(&format!("ui.titelart.{art}")), r.x + 40.0, y, 15.0, Theme::text());
-                let letzt = jahre.iter().max().map(|j| crate::tf!("ui.titelart.zuletzt", j)).unwrap_or_default();
-                ui.text_right(&format!("{}× · {letzt}", jahre.len()), r.x + r.w - 14.0, y, 15.0, Theme::text2());
-            }
+            echte_titel(ui, rd, Rect::new(r.x + 14.0, r.y, r.w - 28.0, r.h), y0 + 46.0, r.y + r.h - 12.0);
         }
     }
     let je_reihe = ((r.w - 28.0) / 110.0).max(1.0) as usize;
@@ -102,13 +95,7 @@ pub(super) fn geschichte(ui: &mut Ui, v: &mut View, c: &mut Career) {
     // hall of fame: matches and goals for this club over every career station (and the running season of its squad)
     let r = felder[3];
     ui.card_titled(r, t("ui.geschichte.hall_of_fame"), Theme::gut());
-    let club = c.club().name.clone();
-    let mut ruhm: Vec<(usize, u32, u32)> = c.world.players.iter().enumerate().filter_map(|(i, pl)| {
-        let (mut a, mut g) = pl.profil.laufbahn.iter().filter(|x| x.1 == club).fold((0u32, 0u32), |s, x| (s.0 + x.2 as u32, s.1 + x.3 as u32));
-        if pl.team == c.own as i32 { let s = c.saison_bei_uns(i); a += s.0; g += s.1; }
-        (a > 0).then_some((i, a, g))
-    }).collect();
-    ruhm.sort_by_key(|x| (std::cmp::Reverse(x.1), std::cmp::Reverse(x.2)));
+    let ruhm = ruhm(c, c.own);
     player_row_head(ui, r.x, r.y + 58.0, &[(t("ui.geschichte.spieler"), 14.0), (t("ui.geschichte.spiele"), r.w * 0.66), (t("ui.saison.tore"), r.w * 0.84)]);
     let platz = ((r.h - 80.0) / 26.0).max(1.0) as usize;
     for (j, (p, a, g)) in ruhm.iter().take(platz).enumerate() {
@@ -122,6 +109,34 @@ pub(super) fn geschichte(ui: &mut Ui, v: &mut View, c: &mut Career) {
         ui.text(&a.to_string(), r.x + r.w * 0.66, y, 15.0, Theme::text2());
         ui.text(&g.to_string(), r.x + r.w * 0.84, y, 15.0, Theme::text2());
     }
+}
+
+/// The club's real honours in the width of `r`, the first line at `y`, none below `unten`: kind, how many, the last one.
+pub(super) fn echte_titel(ui: &Ui, rd: &crate::realdaten::Verein, r: Rect, mut y: f32, unten: f32) -> f32 {
+    let t = crate::inhalt::t;
+    for (art, jahre) in &rd.titel {
+        if y > unten { break; }
+        draw_circle(r.x + 10.0, y - 5.0, 7.0, Theme::gold());
+        ui.text(t(&format!("ui.titelart.{art}")), r.x + 26.0, y, 15.0, Theme::text());
+        let letzt = jahre.iter().max().map(|j| crate::tf!("ui.titelart.zuletzt", j)).unwrap_or_default();
+        // the years on record may miss the oldest championships, their number is known
+        let n = if art == "meister" { jahre.len().max(rd.meister as usize) } else { jahre.len() }; // roh
+        ui.text_right(&format!("{n}× · {letzt}"), r.x + r.w, y, 15.0, Theme::text2());
+        y += 28.0;
+    }
+    y
+}
+/// Who played most for club `k` since the career began: (player, matches, goals), most first. The running season counts
+/// for our own club only, elsewhere nobody can say at which of two clubs he played what.
+pub(super) fn ruhm(c: &Career, k: usize) -> Vec<(usize, u32, u32)> {
+    let club = &c.world.clubs[k].name;
+    let mut ruhm: Vec<(usize, u32, u32)> = c.world.players.iter().enumerate().filter_map(|(i, pl)| {
+        let (mut a, mut g) = pl.profil.laufbahn.iter().filter(|x| &x.1 == club).fold((0u32, 0u32), |s, x| (s.0 + x.2 as u32, s.1 + x.3 as u32));
+        if k == c.own && pl.team == k as i32 { let s = c.saison_bei_uns(i); a += s.0; g += s.1; }
+        (a > 0).then_some((i, a, g))
+    }).collect();
+    ruhm.sort_by_key(|x| (std::cmp::Reverse(x.1), std::cmp::Reverse(x.2)));
+    ruhm
 }
 
 pub(super) fn klima_seite(ui: &mut Ui, _v: &mut View, c: &mut Career) {

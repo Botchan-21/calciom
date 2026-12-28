@@ -37,19 +37,22 @@ const WDH_SCHNELL: f32 = 0.045;
 
 /// Turns held buttons and sticks into steps.
 #[derive(Default)]
-pub struct Takt { alt: u16, richtung: Vec2, naechst: f32, wdh: u32, rollen: f32, frei: Vec<usize> }
+pub struct Takt { alt: u16, richtung: Vec2, naechst: f32, wdh: u32, rollen: f32, frei: Vec<usize>, ruhe: f32 }
+/// Seconds in front before a pad may count as let go: the system may report a held button only a moment after the window got the focus.
+const RUHE: f32 = 0.15;
 impl Takt {
-    /// `vorn`: CalcioM is in front and no FL27 match runs. A pad counts only once it was let go of completely since then
+    /// `vorn`: the pads count now (pads_zaehlen). A pad counts only once it was let go of completely since then
     /// (and since it was plugged in), so a button held while switching over does nothing here.
     pub fn schritt(&mut self, pads: &[(usize, Roh)], dt: f32, vorn: bool) -> Eingabe {
-        if !vorn { *self = Takt::default(); return Eingabe::default(); }
+        if !vorn { *self = Takt { ruhe: RUHE, ..Takt::default() }; return Eingabe::default(); }
         self.frei.retain(|i| pads.iter().any(|p| p.0 == *i));
         let mut r = Roh::default();
         let mehr = |a: Vec2, b: Vec2| if b.length() > a.length() { b } else { a };
         for (i, p) in pads {
             if self.frei.contains(i) { r = Roh { kreuz: mehr(r.kreuz, p.kreuz), links: mehr(r.links, p.links), rechts: mehr(r.rechts, p.rechts), tasten: r.tasten | p.tasten }; }
-            else if p.ruhig() { self.frei.push(*i); }
+            else if self.ruhe <= 0.0 && p.ruhig() { self.frei.push(*i); }
         }
+        self.ruhe -= dt;
         let mut e = Eingabe { neu: r.tasten & !self.alt, gehalten: r.tasten, links: r.links, ..Default::default() };
         self.alt = r.tasten;
         // one direction at a time: the pad's cross before the stick, the stronger axis of the two
@@ -118,16 +121,17 @@ fn lesen() -> Vec<(usize, Roh)> {
     })
 }
 
-/// Is the window in front? macroquad tells no page, its event queue does (X11, macOS); Windows is asked directly.
+/// Is the window in front? macroquad tells no page, its event queue does (X11, Wayland, macOS: every change of focus, not only
+/// minimizing); Windows is asked directly. None: no change of focus seen yet.
 #[derive(Default)]
-struct Vorn { weg: bool }
+struct Vorn { vorn: Option<bool> }
 impl macroquad::miniquad::EventHandler for Vorn {
     fn update(&mut self) {}
     fn draw(&mut self) {}
-    fn window_minimized_event(&mut self) { self.weg = true; }
-    fn window_restored_event(&mut self) { self.weg = false; }
+    fn window_minimized_event(&mut self) { self.vorn = Some(false); }
+    fn window_restored_event(&mut self) { self.vorn = Some(true); }
 }
-fn im_vordergrund() -> bool {
+fn im_vordergrund() -> Option<bool> {
     #[cfg(windows)]
     {
         #[link(name = "user32")]
@@ -135,20 +139,22 @@ fn im_vordergrund() -> bool {
         let mut p = 0u32;
         // SAFETY: both only read; a null window leaves p at 0
         unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut p); }
-        if p != std::process::id() { return false; }
+        if p != std::process::id() { return Some(false); }
     }
     VORN.with(|v| {
         use macroquad::input::utils::{register_input_subscriber, repeat_all_miniquad_input};
         let mut v = v.borrow_mut();
         let (id, h) = v.get_or_insert_with(|| (register_input_subscriber(), Vorn::default()));
         repeat_all_miniquad_input(h, *id);
-        !h.weg
+        if cfg!(windows) { h.vorn.or(Some(true)) } else { h.vorn }
     })
 }
+/// Only the window in front decides, also while FL27 runs. As long as nobody knows which one it is, a running FL27 blocks the pads.
+fn pads_zaehlen(vorn: Option<bool>, fl27: bool) -> bool { vorn.unwrap_or(!fl27) }
 
 // ------------------------------------------------------------ keys and mouse buttons the pad presses for the pages
 /// The keys the pad stands in for (B = Escape, Menu = Space, the on-screen keyboard's Enter): the first page that asks gets it.
-pub fn taste_nehmen(k: KeyCode) -> bool { TASTEN.with(|t| { let mut t = t.borrow_mut(); match t.iter().position(|x| *x == k) { Some(i) => { t.remove(i); true } None => false } }) }
+pub fn taste_nehmen(k: KeyCode) -> bool { !crate::ui::gesperrt() && TASTEN.with(|t| { let mut t = t.borrow_mut(); match t.iter().position(|x| *x == k) { Some(i) => { t.remove(i); true } None => false } }) }
 pub fn taste_druecken(k: KeyCode) { TASTEN.with(|t| t.borrow_mut().push(k)); }
 /// A new frame: what nobody took is gone.
 pub fn neu() { TASTEN.with(|t| t.borrow_mut().clear()); MAUS.with(|m| m.set(Maus::default())); }
@@ -200,6 +206,8 @@ pub struct Pad {
     regler_weg: Option<(Rect, i32)>,
     /// Only places inside count (an open choice list or a window drawn over its page).
     nur: Cell<Option<Rect>>,
+    /// With an open list: only the first so many places count, what the page puts under the list does not.
+    bis: Cell<Option<usize>>,
     /// Where the frame stood on each page, and the page now.
     seiten: std::collections::HashMap<String, Vec2>,
     seite: String,
@@ -223,7 +231,7 @@ pub struct Pad {
 impl Pad {
     pub fn link(&self, r: Rect) { if crate::ui::im_clip(r.center()) { self.links.borrow_mut().push(r); } }
     pub fn tastatur_oeffnen(&self) { self.tastatur_auf.set(true); }
-    pub fn listen_leeren(&self) { self.links.borrow_mut().clear(); self.infos.borrow_mut().clear(); self.listen.borrow_mut().clear(); self.regler.borrow_mut().clear(); self.nur.set(None); self.hat_reiter.set(0); }
+    pub fn listen_leeren(&self) { self.links.borrow_mut().clear(); self.infos.borrow_mut().clear(); self.listen.borrow_mut().clear(); self.regler.borrow_mut().clear(); self.nur.set(None); self.bis.set(None); self.hat_reiter.set(0); }
     /// Takes a button's press: true once, for the first who asks.
     pub fn druck(&self, t: u16) -> bool { let o = self.offen.get(); self.offen.set(o & !t); o & t != 0 }
     pub fn sperren(&self) -> u16 { self.offen.replace(0) }
@@ -267,6 +275,17 @@ impl Ui {
     pub fn details_offen(&self) -> bool { !self.pad.an || self.pad.details || self.pad.zeiger }
     /// Until the end of the frame the selection frame stays inside `r`: a list or window drawn over its page.
     pub fn fokus_nur(&self, r: Rect) { self.pad.nur.set(Some(r)); }
+    /// All rows of the open list are in: places the page adds from here on lie under it.
+    pub fn fokus_liste_voll(&self) { self.pad.bis.set(Some(self.fokus_orte.len())); }
+    /// The list closed: the frame goes back to the field it belongs to.
+    pub fn fokus_zurueck(&mut self, feld: Rect) {
+        self.pad.nur.set(None);
+        self.pad.folgt = None;
+        // the choice leaves the page before the fields are drawn as places
+        self.fokus_orte.push(feld);
+        self.fokus_pos = feld.center();
+        if self.fokus.is_some() { self.fokus = Some(feld); }
+    }
     /// A text field in a choice list: no keyboard on the screen by itself, X opens it.
     pub fn tippt_leise(&self) { self.pad.tippt_leise.set(true); }
     /// The page (and tab, or window) on screen: the frame returns to where it stood there; a new one starts at `start`.
@@ -285,7 +304,7 @@ impl Ui {
     pub fn fokus_oben(&mut self) { self.fokus_orte.clear(); self.pad.listen_leeren(); }
     /// The places the frame may go to, from what was drawn in the last picture.
     pub fn fokus_plaetze(&self, mut orte: Vec<Rect>) -> Vec<Rect> {
-        orte.append(&mut self.pad.links.borrow_mut());
+        match self.pad.bis.get() { Some(n) => { orte.truncate(n); self.pad.links.borrow_mut().clear(); } None => orte.append(&mut self.pad.links.borrow_mut()) }
         match self.pad.nur.get() { Some(n) => orte.into_iter().filter(|o| n.contains(o.center())).collect(), None => orte }
     }
     /// The pad's part of `begin`: reads it, moves the frame, clicks, scrolls. `orte`: the places of the last picture.
@@ -299,6 +318,7 @@ impl Ui {
         let eigen = self.pad.eigen.replace(false);
         self.pad.info_r = None;
         self.pad.nur.set(None);
+        self.pad.bis.set(None);
         let leise = self.pad.tippt_leise.replace(false);
         let auf = self.pad.tastatur_auf.replace(false);
         let e = self.pad_lesen(!orte.is_empty() || tippt);
@@ -418,7 +438,7 @@ impl Ui {
             return p.get(self.pad.probe - 1).map_or(Eingabe::default(), |c| zeichen_eingabe(*c));
         }
         if wahl() == 3 || cfg!(test) { return Eingabe::default(); }
-        let vorn = im_vordergrund() && !crate::fl27::laeuft_gemerkt();
+        let vorn = pads_zaehlen(im_vordergrund(), crate::fl27::laeuft_gemerkt());
         self.pad.takt.schritt(&lesen(), macroquad::time::get_frame_time(), vorn)
     }
 }
@@ -699,12 +719,32 @@ mod tests {
         assert!(zahl(1.0) <= -18.0 && zahl(0.5) < 0.0 && zahl(0.5) > zahl(1.0), "down is a negative wheel: {} {}", zahl(0.5), zahl(1.0));
         assert!(zahl(-1.0) >= 18.0);
     }
-    /// Not in front (or FL27 runs): nothing gets through, and a button held while coming back counts only after letting go.
+    #[test]
+    fn nur_das_fenster_vorn_zaehlt() {
+        use macroquad::miniquad::EventHandler;
+        let mut v = Vorn::default();
+        assert!(pads_zaehlen(v.vorn, false) && !pads_zaehlen(v.vorn, true), "focus unknown: FL27 blocks");
+        v.window_minimized_event();
+        assert!(!pads_zaehlen(v.vorn, true) && !pads_zaehlen(v.vorn, false), "in the background");
+        v.window_restored_event();
+        assert!(pads_zaehlen(v.vorn, true), "back in CalcioM while FL27 runs");
+    }
+    /// The held button shows up only some frames after coming back: no click either.
+    #[test]
+    fn verspaetet_gemeldete_taste_klickt_nicht() {
+        let mut t = bereit();
+        t.schritt(&pad(0, Vec2::ZERO), 0.016, false);
+        for _ in 0..3 { t.schritt(&pad(0, Vec2::ZERO), 0.016, true); }
+        for _ in 0..30 { assert_eq!(t.schritt(&pad(A, Vec2::ZERO), 0.016, true), Eingabe::default()); }
+        t.schritt(&pad(0, Vec2::ZERO), 0.016, true);
+        assert_eq!(t.schritt(&pad(A, Vec2::ZERO), 0.016, true).neu, A);
+    }
+    /// Not in front: nothing gets through, and a button held while coming back counts only after letting go.
     #[test]
     fn sperre_im_hintergrund() {
         let mut t = bereit();
         assert_eq!(t.schritt(&pad(A, vec2(1.0, 0.0)), 0.016, false), Eingabe::default());
-        assert_eq!(t.schritt(&pad(A, vec2(1.0, 0.0)), 0.016, true), Eingabe::default());
+        assert_eq!(t.schritt(&pad(A, vec2(1.0, 0.0)), 0.2, true), Eingabe::default());
         assert_eq!(t.schritt(&pad(A, Vec2::ZERO), 0.016, true), Eingabe::default());
         t.schritt(&pad(0, Vec2::ZERO), 0.016, true);
         assert_eq!(t.schritt(&pad(A, Vec2::ZERO), 0.016, true).neu, A);

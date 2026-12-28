@@ -30,13 +30,23 @@ impl Career {
 
     /// The squad part alone (minimum size, last cover of a position): also for release clauses and for our bids.
     pub fn abgabe_kader_verstoss(&self, p: usize, von: usize) -> Option<&'static str> {
-        if von == self.own { return None; }
+        if von == self.own { None } else { self.kader_verstoss(p, von) }
+    }
+    /// The same limits for any club, our own included: what our staff may recommend (verleih_ratsam).
+    pub fn kader_verstoss(&self, p: usize, von: usize) -> Option<&'static str> {
         let pl = &self.world.players[p];
         if pl.youth > 0 { return None; }
         if self.profis(von) <= f("kader.min") as usize { return Some("kader_min"); } // roh
         let g = gruppe(&pl.pos);
         if pl.inj < 60 && self.gesund_in(von, g, p) < gr("min", g) { return Some("position_min"); } // roh
         None
+    }
+
+    /// May our staff recommend a loan for our player `p` (gutgespraech.rs, kaderplanung.rs)? A keeper already up for loan
+    /// or sale still counts in the squad: no second one on top of him.
+    pub fn verleih_ratsam(&self, p: usize) -> bool {
+        let tw_geht = self.world.clubs[self.own].squad.iter().any(|&q| { let pl = &self.world.players[q]; pl.youth == 0 && pl.pos == "GK" && (pl.ps.leihliste || pl.listed) });
+        !(tw_geht && self.world.players[p].pos == "GK") && self.kader_verstoss(p, self.own).is_none()
     }
 
     /// When we ask to buy (Fabian 29.11.: too many players unsellable): only a squad that would really break says no
@@ -168,7 +178,7 @@ impl Career {
         if cv.league == cn.league && cv.rep > cn.rep + 5.0 && rang.is_some_and(|r| r < 5) { return Some("topstar"); } // roh
         if pl.listed { return None; }
         let r = |k: &str| crate::regeln::f("transfers", &format!("realismus.{k}")); // roh
-        if crate::game::is_derby(&cv.name, &cn.name).is_some() { return Some("derby"); } // roh
+        if self.world.derby(von, nach).is_some() { return Some("derby"); } // roh
         if cv.league == cn.league && cv.rep >= r("spitze_ab") && cn.rep >= r("spitze_ab") { return Some("spitze"); } // roh
         if !rang.is_some_and(|r| r < 11) { return None; }
         // a regular who has only just come does not move on the next summer (Fabian 25.12.)

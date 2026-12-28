@@ -27,6 +27,8 @@
  "gs.angebot.grund.ehrgeiz.minus": "His ambition is modest.",
  "gs.angebot.grund.ruf.plus": "%1 is a bigger club.",
  "gs.angebot.grund.ruf.minus": "%1 is not a step up.",
+ "gs.angebot.grund.aufstieg.plus": "At %1 he would play in a stronger team.",
+ "gs.angebot.grund.rivale.minus": "%1 are the rivals.",
  "gs.angebot.grund.loyalitaet.plus": "His bond with the club is not strong.",
  "gs.angebot.grund.loyalitaet.minus": "He is attached to the club.",
  "gs.angebot.grund.wechselbereitschaft.plus": "He has already thought about leaving.",

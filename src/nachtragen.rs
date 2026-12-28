@@ -130,6 +130,34 @@ impl World {
         e.ligen = neue.len();
         e
     }
+    /// League matches of `l` without a result on a day before `heute` are never played (a day plays only its own
+    /// matches): each gets the first day from `ab` on with a day of rest around it for both clubs, cup ties counted,
+    /// before the league's last day where there is one. Nothing else moves. Of Apertura and Clausura a match keeps its
+    /// own half (they are told apart by the day) and stays where it is when that half has no day left. Returns how many moved.
+    pub fn vergangene_nachsetzen(&mut self, l: usize, heute: u32, ab: u32) -> usize {
+        if self.leagues[l].ohne_spiele() { return 0; }
+        let weg: Vec<usize> = self.leagues[l].fixtures.iter().enumerate().filter(|(_, f)| f.hg < 0 && f.day < heute).map(|x| x.0).collect();
+        if weg.is_empty() { return 0; }
+        let mut belegt = self.busy_days();
+        let pausen = self.pausen();
+        let lg = &mut self.leagues[l];
+        let mut n = 0;
+        for i in weg {
+            let f = lg.fixtures[i];
+            let bis = lg.turniere.iter().find(|t| (t.von..=t.bis).contains(&f.day)).map_or(u32::MAX, |t| t.bis);
+            let letzter = lg.fixtures.iter().map(|x| x.day).filter(|&d| d <= bis).max().unwrap_or(0);
+            let frei = |d: &u32| !pausen.iter().any(|(a, b)| (a..=b).contains(&d)) && (d.saturating_sub(1)..=d + 1).all(|e| !belegt.contains(&(f.h, e)) && !belegt.contains(&(f.a, e)));
+            let mut tag = (ab..letzter.saturating_sub(1)).find(|d| frei(d));
+            if tag.is_none() && lg.turniere.is_empty() { tag = (ab..crate::date::SEASON_DAYS - 20).find(|d| frei(d)); }
+            let Some(d) = tag else { continue };
+            // the league's usual kick-off on that day of the week
+            let zeit = lg.fixtures.iter().find(|x| x.zeit > 0 && crate::date::weekday(x.day) == crate::date::weekday(d)).map_or(f.zeit, |x| x.zeit);
+            (lg.fixtures[i].day, lg.fixtures[i].zeit) = (d, zeit);
+            belegt.extend([(f.h, d), (f.a, d)]);
+            n += 1;
+        }
+        n
+    }
     /// Match days of league `l` on or before today move to free days after today, each one at least three days from
     /// another match day of the league (two matches a week), in their order.
     fn nachholen(&mut self, l: usize) {
@@ -188,7 +216,7 @@ fn naechste(c: &crate::game::Career, n: usize, nur_europa: bool) -> Vec<String> 
     if !nur_europa { for l in &w.leagues { for f in l.fixtures.iter().filter(|f| f.hg < 0 && (f.h == c.own || f.a == c.own)) { v.push((f.day, f.zeit, l.name.clone(), f.h, f.a)); } } }
     for cup in w.cups.iter().filter(|x| !nur_europa || (1..=3).contains(&x.kind)) { for x in cup.fx.iter().filter(|x| x.f.hg < 0 && (x.f.h == c.own || x.f.a == c.own)) { v.push((x.f.day, x.f.zeit, cup.name.clone(), x.f.h, x.f.a)); } }
     v.sort_by_key(|x| (x.0, x.1));
-    v.into_iter().take(n).map(|(d, z, wb, h, a)| format!("  {} {} {}  {} – {} ({wb})", crate::date::wd(d), crate::date::short(w.season, d), crate::ligaregeln::zeit_text(z), w.clubs[h].name, w.clubs[a].name)).collect() // roh
+    v.into_iter().take(n).map(|(d, z, wb, h, a)| format!("  {} {} {}  {} – {} ({wb})", crate::date::wd(d), crate::date::short(w.season, d), crate::ligaregeln::zeit_text(z), w.club(h).name, w.club(a).name)).collect() // roh
 }
 
 /// The command line (`--anstoss-nachtragen <save.json>`): kick-off times of the future matches by today's rules

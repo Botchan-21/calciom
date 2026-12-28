@@ -43,7 +43,11 @@ impl Career {
         if heute > budget { return Some(crate::tf!("ui.kauf.budget", money(heute), money(budget))); }
         // a free agent for a squad that has run too thin: his agent may wait for the money
         let not = heute <= 0.0 && self.club().squad.iter().filter(|&&q| self.world.players[q].youth == 0).count() < crate::regeln::f("kaderschutz", "kader.min_hart") as usize;
-        if heute + honorar > kasse && heute + honorar > 0.0 && !not { return Some(if honorar > 0.0 { crate::tf!("ui.kauf.kasse_berater", money(heute + honorar), money(honorar), money(kasse)) } else { crate::tf!("ui.kauf.kasse", money(heute), money(kasse)) }); }
+        if heute + honorar > kasse && heute + honorar > 0.0 && !not {
+            // a move that is still to come: the fee is set aside, not paid today
+            let spaeter = heute > 0.0 && ausser.and_then(|i| self.negs.get(i)).is_some_and(|n| n.leihe.is_none() && self.geplant_ab(n) > self.abs());
+            return Some(if spaeter { crate::tf!("ui.kauf.kasse_spaeter", money(heute + honorar), money(kasse)) } else if honorar > 0.0 { crate::tf!("ui.kauf.kasse_berater", money(heute + honorar), money(honorar), money(kasse)) } else { crate::tf!("ui.kauf.kasse", money(heute), money(kasse)) });
+        }
         let traegt = budget.min(kasse) - heute + self.transferbudget_echt();
         let schulden = self.kauf_schulden() + g.2 + spaeter;
         if spaeter > 0.0 && schulden > traegt { return Some(crate::tf!("ui.kauf.spaeter", money(schulden), money(traegt.max(0.0)))); }

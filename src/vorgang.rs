@@ -25,10 +25,12 @@ impl Career {
             Action::None => (0, None),
         };
         m.pflicht = pflicht;
-        let tage = match pflicht { 2 => f("medien", "posteingang.frist_tage") as u32, 1 => 5, _ => 0 };
+        let tage = match pflicht { 2 => f("medien", "posteingang.frist_tage") as u32, 1 if matches!(m.action, Action::TransferOffer { .. }) => crate::transfer::ANGEBOT_TAGE, 1 => 5, _ => 0 };
         // what only works in the transfer window is due on its last day at the latest
         let fenster = matches!(m.action, Action::TransferOffer { .. }) || matches!(m.action_art(), Some("leihe" | "dl" | "medizin" | "nachforderung" | "hijack")); // roh
         m.frist = abs + if fenster { self.frist(tage) } else { tage };
+        // medical, demand and rival end with the talks (`drama_tag`): that day, as the text says
+        if pflicht == 2 && fenster { if let Some(n) = self.negs.iter().find(|n| Some(n.pid) == pid && n.haken != 0 && n.stage < 2) { m.frist = n.haken_bis; } }
         m.faden = pid.map(|p| format!("{}|{}", self.world.players[p].id, m.cat)).unwrap_or_default();
         let eil = ["Ultimatum", "entlassen", "Medizincheck", "grätscht", "Streik", "geplatzt", "will weg", "Trainingsstreik", "Einsatzstreik", "berät über deine Zukunft"].iter().any(|k| m.title.contains(k)); // roh
         let stamm = pid.map_or(false, |p| self.world.players[p].team == self.own as i32 && (self.world.players[p].ps.rolle <= 3 || self.xi.contains(&p)));
@@ -40,6 +42,16 @@ impl Career {
         if stufe == 3 && heute.iter().filter(|x| x.stufe == 3).count() >= 3 { stufe = 2; }
         if stufe >= 2 && heute.iter().filter(|x| x.stufe >= 2).count() as f32 >= f("medien", "posteingang.je_tag_hoechstens") { stufe = 1; }
         m.stufe = stufe;
+    }
+    /// Saves from before 2.2.1: a bid said seven days and its case ended after five. An open one gets the days its text says.
+    pub fn angebotsfristen_nachziehen(&mut self) {
+        let abs = self.abs();
+        for i in 0..self.inbox.len() {
+            let m = &self.inbox[i];
+            let von = abs_day(m.season, m.day);
+            if m.done || !matches!(m.action, Action::TransferOffer { .. }) || m.frist != von + 5 { continue; }
+            self.inbox[i].frist = abs + self.frist((von + crate::transfer::ANGEBOT_TAGE).saturating_sub(abs));
+        }
     }
     /// Tasks about one match end with it, without any effect: the talk to the press before the match, the tip about the
     /// next opponent, the board's word before the cup match. Also the press question before a match that is not played.
@@ -122,7 +134,7 @@ impl Career {
             Action::Complaint { .. } => { self.answer(i, true, 1); { let k = self.msg_platz(id, i); self.inbox[k].body += crate::inhalt::t("ui.vorgang.vom_co_trainer_beantwortet"); } }
             Action::Graduate { .. } => { self.answer(i, true, 0); { let k = self.msg_platz(id, i); self.inbox[k].body += crate::inhalt::t("ui.vorgang.vom_co_trainer_beantwortet"); } }
             // nobody promises, releases or buys in the coach's name (wechselmarkt.rs): put off, or the matter stays open
-            Action::Wahl { art, optionen, .. } if matches!(art.split(':').next(), Some("wunsch" | "berater" | "klauselfall" | "leihkauf" | "koopoben" | "leihgabe" | "abwerbung" | "leihe" | "dl" | "stab")) => { // roh
+            Action::Wahl { art, optionen, .. } if matches!(art.split(':').next(), Some("wunsch" | "berater" | "klauselfall" | "leihkauf" | "koopoben" | "leihgabe" | "abwerbung" | "leihe" | "dl" | "stab")) || art.starts_with("wv:sponsor|") => { // roh
                 let k = optionen.iter().position(|o| o.0 == "spaeter" || o.0 == "lassen").or_else(|| (art == "berater:klient").then_some(1)); // roh
                 if let Some(k) = k { self.answer(i, true, k as u8); }
                 let k = self.msg_platz(id, i);
@@ -306,6 +318,49 @@ impl Career {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// The demand's text said three days, the case beside it seven: the case takes the day the talks really end.
+    #[test]
+    fn frist_der_nachforderung_wie_im_text() {
+        let mut c = Career::new(crate::world::testwelt(7), 0, "Test");
+        let fremd: Vec<usize> = (1..c.world.clubs.len()).flat_map(|k| c.world.clubs[k].squad.clone()).filter(|&p| c.world.players[p].youth == 0).take(400).collect();
+        let mut gesehen = std::collections::BTreeSet::new();
+        for p in fremd {
+            c.negs.clear();
+            c.inbox.clear();
+            let i = c.neg_anlegen(p);
+            if c.vor_unterschrift(i) { continue; }
+            let m = &c.inbox[0];
+            assert_eq!(m.frist, c.negs[i].haken_bis, "{}", m.title);
+            assert!(m.body.contains(&c.frist_text(m.frist - c.abs())), "{}", m.body);
+            gesehen.insert(m.action_art().unwrap().to_string());
+        }
+        assert_eq!(gesehen.len(), 2, "medical and demand: {gesehen:?}");
+    }
+    /// A bid said seven days and was gone after five: text, case and the day it runs out are one, shorter at the end of
+    /// the window. An open bid of an older save gets its seven days too.
+    #[test]
+    fn frist_des_angebots_wie_im_text() {
+        let ende = crate::world::WINDOWS[0].1;
+        for (tag, tage) in [(ende - 20, 7), (ende - 6, 6), (ende - 3, 3), (ende, 0)] {
+            let mut c = Career::new(crate::world::testwelt(7), 0, "Test");
+            for k in 0..c.world.clubs.len() { c.world.clubs[k].balance = 1e9; c.world.clubs[k].level = 70.0; }
+            for p in c.squad() { c.world.players[p].listed = true; c.world.players[p].ovr = 70.0; }
+            c.world.day = tag;
+            c.angebote_woche();
+            let i = c.inbox.iter().position(|m| matches!(m.action, Action::TransferOffer { .. })).expect("a bid");
+            let (id, heute) = (c.inbox[i].id, c.abs());
+            assert_eq!(c.inbox[i].frist, heute + tage, "day {tag}");
+            assert!(c.inbox[i].body.contains(&c.frist_text(tage)), "{}", c.inbox[i].body);
+            if tage == 7 {
+                c.inbox[i].frist = heute + 5;
+                c.angebotsfristen_nachziehen();
+                assert_eq!(c.inbox[i].frist, heute + 7, "an older save");
+            }
+            let mut offen = 0;
+            while !c.inbox[c.msg_platz(id, 0)].done { offen += 1; c.world.day += 1; c.posteingang_tag(); }
+            assert_eq!(offen, tage.max(1), "open as long as the text says");
+        }
+    }
     /// A question tied to a match is over with the match (user wish 22.12.: the talk before the game stayed a task after it).
     #[test]
     fn aufgaben_vor_dem_spiel_verfallen_danach() {
@@ -447,11 +502,64 @@ mod tests {
             c.auto_lineup();
             elf_auf(&c, "CF")[0].clone()
         };
-        // LWF to CF costs 8 points: 83 is 75 up front, 71 is 63
-        assert_eq!(vorn(83.0, "LWF"), "LWF", "19 points stronger on the slot");
-        assert_eq!(vorn(71.0, "LWF"), "CF", "7 points are not enough");
+        // LWF to CF costs 11 points: 83 is 72 up front, 71 is 60
+        assert_eq!(vorn(83.0, "LWF"), "LWF", "16 points stronger on the slot");
+        assert_eq!(vorn(71.0, "LWF"), "CF", "4 points are not enough");
         assert_eq!(vorn(99.0, "AMF"), "CF", "the next line stays behind");
         assert_eq!(vorn(99.0, "CB"), "CF", "a centre-back stays behind");
+    }
+    /// The points off follow what he knows: Olise in attacking midfield fully, half or not learned, keeper and field mixed.
+    /// They are the same for the display and the match, and training a position brings them down.
+    #[test]
+    fn abzug_nach_koennen() {
+        use crate::world::pos_penalty;
+        let (mut c, _) = kader_433();
+        let p = c.squad().into_iter().find(|&p| c.world.players[p].pos == "RWF").unwrap();
+        let om = crate::pesdb::pos_index("AMF") as usize;
+        { let pl = &mut c.world.players[p]; (pl.ovr, pl.age, pl.attrs, pl.pp) = (93.0, 21, vec![90.0; 25], vec![0; 13]); pl.pp[10] = 2; }
+        let mut vorher = c.world.eff(p, "RWF");
+        for (stufe, ab) in [(2u8, 4.0f32), (1, 7.0), (0, 11.0)] {
+            c.world.players[p].pp[om] = stufe;
+            assert_eq!(pos_penalty(&c.world.players[p], "AMF"), ab);
+            let e = c.world.eff(p, "AMF");
+            assert!((c.world.eff(p, "RWF") - e - ab).abs() < 1e-3 && e < vorher, "the match");
+            vorher = e;
+            let pl = &c.world.players[p];
+            assert!((crate::wertung::stilwert_platz(pl, "AMF", 14) - (90.0 - ab)).abs() < 1e-3, "the display");
+        }
+        assert_eq!((pos_penalty(&c.world.players[p], "RWF"), pos_penalty(&c.world.players[p], "GK")), (0.0, 40.0));
+        c.world.players[p].pp.clear();
+        assert_eq!(pos_penalty(&c.world.players[p], "AMF"), 11.0, "no levels known");
+        let tw = c.squad().into_iter().find(|&p| c.world.players[p].pos == "GK").unwrap();
+        assert_eq!(pos_penalty(&c.world.players[tw], "CF"), 40.0);
+        // training: halfway half learned, at the end his main position, and the old one stays fully learned
+        c.world.players[p].pp = vec![0; 13];
+        c.world.players[p].pp[10] = 2;
+        let tage = c.umschulen(p, "AMF").unwrap();
+        let mut stufen = vec![];
+        for _ in 0..=tage {
+            let ab = pos_penalty(&c.world.players[p], "AMF");
+            if stufen.last() != Some(&ab) { stufen.push(ab); }
+            c.world.day += 1;
+            c.umschulung_tag();
+        }
+        assert_eq!((stufen, pos_penalty(&c.world.players[p], "RWF")), (vec![11.0, 7.0, 0.0], 4.0));
+    }
+    /// Cherki and Tah: a much stronger forward never fills in at centre-back while a defender is there, nor a centre-back
+    /// up front; without any the eleven is still full.
+    #[test]
+    fn fremde_linie_nur_in_der_not() {
+        let (mut c, _) = kader_433();
+        let auf = |c: &Career, pos: &str| -> Vec<usize> { c.squad().into_iter().filter(|&p| c.world.players[p].pos == pos).collect() };
+        for p in c.squad() { let pl = &mut c.world.players[p]; pl.pp = vec![0; 13]; pl.pp[crate::pesdb::pos_index(&pl.pos) as usize] = 2; pl.ovr = if ["CF", "LWF", "RWF"].contains(&pl.pos.as_str()) { 97.0 } else { 60.0 }; }
+        let iv = auf(&c, "CB");
+        for &p in &iv[1..] { c.world.players[p].inj = 9; }
+        c.auto_lineup();
+        for s in ["CB", "LB", "RB"] { assert!(elf_auf(&c, s).iter().all(|p| ["CB", "LB", "RB"].contains(&p.as_str())), "{s}: {:?}", elf_auf(&c, s)); }
+        for p in c.squad() { let pl = &mut c.world.players[p]; if ["CB", "LB", "RB"].contains(&pl.pos.as_str()) { pl.inj = 9; } }
+        c.auto_lineup();
+        assert_eq!(c.xi.len(), 11);
+        assert!(c.xi.iter().all(|&p| c.world.verfuegbar(p)), "in need somebody plays there");
     }
     /// The slots are shared out together, unregistered players stay out, and without anyone fitting there are still eleven.
     #[test]

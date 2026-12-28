@@ -32,7 +32,7 @@ torschuss = { gruppe = "technik", art = "gruppe", haupt = ["schusskraft", "absch
 passspiel = { gruppe = "technik", art = "gruppe", haupt = ["flachpass", "steilpass"], neben = ["ballkontrolle", "enge_ballfuehrung"], last = 2.0, moral = 0.5, basis = 0.10, fokus = "technik" }
 dribbling = { gruppe = "technik", art = "einzel", haupt = ["dribbling", "enge_ballfuehrung"], neben = ["balance", "antritt"], last = 3.0, moral = 0.5, basis = 0.10, fokus = "technik" }
 zweikampf = { gruppe = "defensive", art = "gruppe", haupt = ["koerperkontakt", "balleroberung"], neben = ["aggressivitaet", "balance"], last = 6.0, moral = 0.0, basis = 0.10, fokus = "defensiv" }
-defensivarbeit = { gruppe = "defensive", art = "gruppe", haupt = ["defensivgeist", "balleroberung"], neben = ["klaeren", "aggressivitaet"], last = 4.0, moral = 0.0, basis = 0.09, fokus = "defensiv" }
+defensivarbeit = { gruppe = "defensive", art = "gruppe", haupt = ["defensivgeist", "balleroberung"], neben = ["aggressivitaet"], last = 4.0, moral = 0.0, basis = 0.09, fokus = "defensiv" }
 ausdauerlauf = { gruppe = "athletik", art = "gruppe", haupt = ["ausdauer"], neben = ["balance"], last = 8.0, moral = -1.0, basis = 0.14, fokus = "physis" }
 schnelligkeit = { gruppe = "athletik", art = "gruppe", haupt = ["schnelligkeit", "antritt"], neben = ["sprungkraft"], last = 7.0, moral = -0.5, basis = 0.10, fokus = "tempo" }
 torwarttraining = { gruppe = "torwart", art = "gruppe", haupt = ["fangen", "reflexe", "reichweite"], neben = ["klaeren", "torwartgefuehl"], last = 4.0, moral = 0.5, basis = 0.10, fokus = "torwart" }

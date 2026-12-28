@@ -233,7 +233,7 @@ impl Career {
         let e = e.as_ref();
         let mut s = e.and_then(Stadion::aus_paket).unwrap_or_else(|| Stadion::standard(self.wi.stufen[0].max(1)));
         let echt = e.and_then(|e| e["kapazitaet"].as_f64()).filter(|&k| k > 500.0);
-        let kap = if start { echt.unwrap_or_else(|| self.kapazitaet().min(self.stadion_schaetzung())) } else { self.kapazitaet() };
+        let kap = if start { echt.unwrap_or_else(|| self.kapazitaet().min(self.stadion_schaetzung(self.own))) } else { self.kapazitaet() };
         s.eichen(kap);
         self.stadion = s;
         self.wi.stufen[0] = self.stadion.stufe();
@@ -250,16 +250,31 @@ impl Career {
     }
     /// A ground without real data: within the range of its league's tier (vereinswelt.toml stadion.ohne_daten),
     /// by the squad's rank in the league; most land near the bottom, like real grounds without map data.
-    pub fn stadion_schaetzung(&self) -> f64 {
-        let l = &self.world.leagues[self.league()];
+    pub fn stadion_schaetzung(&self, club: usize) -> f64 {
+        let l = &self.world.leagues[self.world.clubs[club].league];
         let b = crate::mensch::arr("vereinswelt", "stadion.ohne_daten"); // roh
         let r = &b[(l.stufe.max(1) as usize - 1).min(b.len() - 1)];
         let (lo, hi) = (r[0].as_f64().unwrap(), r[1].as_f64().unwrap());
-        let own = crate::mensch::kaderstaerke(&self.world, self.own);
+        let own = crate::mensch::kaderstaerke(&self.world, club);
         let unter = l.teams.iter().filter(|&&c| crate::mensch::kaderstaerke(&self.world, c) < own).count();
         let rang = unter as f64 / (l.teams.len().max(2) - 1) as f64;
         // a village ground
-        (lo + (hi - lo) * rang * rang) * self.world.klein(self.own).sqrt()
+        (lo + (hi - lo) * rang * rang) * self.world.klein(club).sqrt()
+    }
+    /// The ground of any club for its page: ours and those of former clubs as they stand, else the pack's layout and
+    /// capacity, else an estimate by the league and the squad. Says of layout and capacity whether they are known.
+    pub fn stadion_von(&self, club: usize) -> (Stadion, bool, bool) {
+        let cl = &self.world.clubs[club];
+        let gemerkt = if club == self.own { Some(&self.stadion).filter(|_| self.stadion_aktiv()) } else { self.stadien_alt.get(&cl.id) };
+        if let Some(s) = gemerkt { return (s.clone(), s.echt || s.korrigiert || !s.chronik.is_empty(), true); }
+        let e = eintrag(&cl.name);
+        let kap = e.as_ref().and_then(|e| e["kapazitaet"].as_f64()).filter(|&k| k > 500.0);
+        let plan = e.as_ref().and_then(Stadion::aus_paket);
+        let echt = plan.is_some();
+        let k = kap.unwrap_or_else(|| self.stadion_schaetzung(club));
+        let mut s = plan.unwrap_or_else(|| Stadion::standard(1 + [8e3, 16e3, 28e3, 45e3].iter().filter(|&&g| k >= g).count() as u8));
+        s.eichen(k);
+        (s, echt, kap.is_some())
     }
     /// Places of the model while it counts.
     pub fn stadion_plaetze(&self) -> Option<f64> { self.stadion_aktiv().then(|| self.stadion.plaetze_summe()) }
@@ -396,6 +411,20 @@ mod tests {
         let i = (0..w.clubs.len()).find(|&i| eintrag(&w.clubs[i].name).is_none()).unwrap();
         Career::new(w, i, "Test") // roh
     }
+    /// Any club's ground for its page: an estimate says so, the pack's real one and our own do not.
+    #[test]
+    fn stadion_anderer_vereine() {
+        let mut c = ohne_paket();
+        let fremd = (0..c.world.clubs.len()).find(|&i| i != c.own && eintrag(&c.world.clubs[i].name).is_none()).unwrap();
+        let (s, plan, kap) = c.stadion_von(fremd);
+        assert!(!plan && !kap && (s.plaetze_summe() - c.stadion_schaetzung(fremd)).abs() < 2.0);
+        c.wirtschaft_an();
+        assert_eq!(c.stadion_von(c.own).0, c.stadion);
+        if let Some(i) = (0..c.world.clubs.len()).find(|&i| i != c.own && eintrag(&c.world.clubs[i].name).is_some_and(|e| e["kapazitaet"].as_f64().is_some_and(|k| k > 500.0))) {
+            let (s, _, kap) = c.stadion_von(i);
+            assert!(kap && (s.plaetze_summe() - eintrag(&c.world.clubs[i].name).unwrap()["kapazitaet"].as_f64().unwrap()).abs() < 2.0);
+        }
+    }
     /// A new career is calibrated to the real capacity, an old save keeps its capacity; the level follows the model.
     #[test]
     fn eichung_und_alter_spielstand() {
@@ -406,7 +435,7 @@ mod tests {
         assert_eq!(c.wi.stufen[0], c.stadion.stufe());
         // without real data: never above the top of its tier's range
         let hi = crate::mensch::arr("vereinswelt", "stadion.ohne_daten")[0][1].as_f64().unwrap(); // roh
-        assert!(c.kapazitaet() <= hi + 1.0 && c.kapazitaet() <= c.stadion_schaetzung() + 1.0, "{}", c.kapazitaet());
+        assert!(c.kapazitaet() <= hi + 1.0 && c.kapazitaet() <= c.stadion_schaetzung(c.own) + 1.0, "{}", c.kapazitaet());
         // the pack's ground with its real capacity
         let e: Value = serde_json::json!({"treffer": "sicher", "form": "eckig", "laufbahn": false, "kapazitaet": 25700, "liga": "Premier League", // roh
             "seiten": [{"da": true, "raenge": 2, "anteil": 0.3, "name": "Johnny Haynes Stand"}, {"da": true, "raenge": 1, "anteil": 0.2}, {"da": true, "raenge": 2, "anteil": 0.35, "name": "Riverside Stand"}, {"da": true, "raenge": 1, "anteil": 0.15}], // roh

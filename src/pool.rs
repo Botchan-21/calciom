@@ -284,6 +284,11 @@ pub struct Spieldaten {
     pub gegner_spieler: Option<usize>,
 }
 impl Career {
+    /// He started our last competitive match, at most a week ago, and was poor. A friendly or an older grade is no reason
+    /// for a talk (Kai 27.12.: criticism eleven days after a friendly, with a league match in between).
+    pub fn zuletzt_schwach(&self, p: usize) -> bool {
+        self.spiele.iter().rev().find(|x| !x.freundschaft).is_some_and(|x| self.abs() <= x.abs + 7) && self.spieldaten(p).patzer
+    }
     pub fn spieldaten(&self, p: usize) -> Spieldaten {
         let own = self.own;
         // this season's competitive matches only: a friendly or last season proves nothing
@@ -602,6 +607,42 @@ impl Career {
 
 #[cfg(test)]
 mod tests {
+    /// Kai 27.12.: criticism eleven days after a friendly. Only a poor start in our last competitive match counts, for a week.
+    #[test]
+    fn zuletzt_schwach_nur_im_letzten_pflichtspiel() {
+        let mut c = crate::game::Career::new(crate::world::testwelt(7), 0, "Test");
+        let (p, q) = (c.squad()[0], c.squad()[1]);
+        c.world.day = 40;
+        let (heute, own) = (c.abs(), c.own);
+        let spiel = |c: &mut crate::game::Career, vor: u32, noten: Vec<(usize, f32)>, freundschaft: bool| {
+            c.spiele.push(crate::spielgefuehl::SpielZeile { abs: heute - vor, freundschaft, ..Default::default() });
+            c.world.berichte.push(crate::world::Spielbericht { season: c.world.season, day: 40 - vor, h: own, a: 1, noten, ..Default::default() });
+        };
+        spiel(&mut c, 11, vec![(p, 5.0)], true);
+        assert!(!c.zuletzt_schwach(p), "a friendly");
+        spiel(&mut c, 9, vec![(p, 5.0)], false);
+        assert!(!c.zuletzt_schwach(p), "too long ago");
+        spiel(&mut c, 5, vec![(p, 5.0), (q, 7.0)], false);
+        assert!(c.zuletzt_schwach(p) && !c.zuletzt_schwach(q));
+        spiel(&mut c, 2, vec![(q, 7.0)], false);
+        assert!(!c.zuletzt_schwach(p), "a match without him since");
+    }
+    /// Kai 27.12.: whoever talks about his future with 28 months left does not say that his contract is running out.
+    #[test]
+    fn vertrag_laeuft_aus_nur_wenn_er_auslaeuft() {
+        for (rest, auslaufend) in [(2, false), (0, true)] {
+            let mut c = crate::game::Career::new(crate::world::testwelt(7), 0, "Test");
+            c.world.day = 240;
+            let p = c.squad()[3];
+            let pl = &mut c.world.players[p];
+            (pl.age, pl.contract_end) = (16, rest);
+            c.inbox.clear();
+            c.anliegen(p, "zukunft", true);
+            let crate::game::Action::Wahl { art, .. } = &c.inbox[0].action else { panic!("a talk") };
+            assert_eq!(art.starts_with("pool:vertrag_laeuft_aus"), auslaufend, "{art}");
+            assert!(auslaufend || art == "gespraech:zukunft" && !c.inbox[0].body.is_empty());
+        }
+    }
     /// An answer to a theme about the whole team leaves the form and the weekly limit of the squad's first player alone;
     /// a talk of his own still counts. The squad's morale moves.
     #[test]

@@ -748,7 +748,10 @@ impl Career {
         self.world.players[p].ps.sperre.push((thema.into(), abs + sperre.max(21)));
         let anlass = match thema { "spielzeit" => Some(crate::id("spielzeit")), "rolle" => Some(crate::id("rolle")), "form" => Some(crate::id("formtief")), "lob" => Some(crate::id("lob")),
             "kritik" => Some(crate::id("kritik_nach_ausrutscher")), "zukunft" => Some(crate::id("vertrag")), _ => None };
-        if let Some(tid) = anlass.and_then(|a| crate::pool::thema_fuer(a, &self.pool_kontext(p).0, matches!(a, "formtief" | "vertrag"))) {
+        // his agent speaks of a contract that runs out only when it does; pay or a wish to leave gets the talk about his future
+        // (Kai 27.12.: a boy of 16 whose contract "already ends in 28 months")
+        let kurz = self.monate_rest(p) <= 8.0;
+        if let Some(tid) = anlass.and_then(|a| crate::pool::thema_fuer(a, &self.pool_kontext(p).0, a == "formtief" || a == "vertrag" && kurz)) { // roh
             if self.pool_starten(p, &tid) { return; }
         }
         let opts = self.optionen_fuer(thema, &format!("{}:{abs}", self.world.players[p].id));
@@ -798,7 +801,7 @@ impl Career {
                 else if pl.ps.rolle >= 5 && cw(pl, EGO) >= 60.0 && self.spielzeit_grund(p) && z(crate::id("rolle")) < 0.7 { Some(crate::id("rolle")) }
                 else if pfeil(pl.form) <= 1 && pl.morale < 50.0 && self.spielzeit_messbar(p) && z(crate::id("formtief")) < 0.25 { Some(crate::id("form")) }
                 else if pl.morale >= 65.0 && pfeil(pl.form) >= 3 && z(crate::id("lob")) < 0.3 { Some(crate::id("lob")) }
-                else if pl.last.last().map_or(false, |&r| r < 5.75) && z(crate::id("kritik")) < 0.2 { Some(crate::id("kritik")) }
+                else if z(crate::id("kritik")) < 0.2 && self.zuletzt_schwach(p) { Some(crate::id("kritik")) }
                 else if self.monate_rest(p) <= 8.0 && pl.ps.rolle <= 4 && z(crate::id("vertrag")) < 0.4 { Some(crate::id("zukunft")) }
                 else { None };
             if let Some(th) = thema { self.anliegen(p, th, false); }
@@ -1042,7 +1045,7 @@ impl Career {
             "koop" => return self.koop_antwort(sub.parse().unwrap_or(0), key, None),
             "koopoben" => return self.koop_oben_antwort(sub.parse().unwrap_or(self.own), key),
             "leihgabe" => return self.leihgabe_antwort(sub, bezug, key),
-            "abwerbung" => return self.abwerbung_antwort(sub.parse().unwrap_or(usize::MAX), bezug[0], key),
+            "abwerbung" => return self.abwerbung_antwort(sub, bezug[0], key),
             "testanfrage" => return self.testanfrage_antwort(sub, key),
             "tour" => return self.tour_antwort(sub, key),
             "lager" => return self.lager_antwort(sub, key),
@@ -1063,7 +1066,7 @@ impl Career {
                 let p = bezug[0];
                 if self.world.players[p].team != self.own as i32 { return crate::inhalt::t("ui.mensch.er_ist_nicht_mehr_bei").into(); }
                 let d = self.gespraech(p, sub, key);
-                if sub == crate::id("zukunft") && key == crate::id("freigabe") && self.verkauf_gesperrt(p).is_none() { self.world.players[p].listed = true; }
+                if sub == crate::id("zukunft") && key == crate::id("freigabe") { self.wieder_verkaeuflich(p); if self.verkauf_gesperrt(p).is_none() { self.world.players[p].listed = true; } }
                 format!("{} {}", self.reaktion_text(p, d), crate::tf!("ui.mensch.wirkt", self.world.players[p].name, Self::mimik(d)))
             }
             "konflikt" => {
@@ -1385,6 +1388,8 @@ impl Career {
         for (c, v) in kand.into_iter().take(30) {
             if zufall(&["2026", crate::id("jobangebot"), &c.to_string(), &woche]) >= f("laufbahn", "motor.angebot_wahrscheinlichkeit") * v * v { continue; }
             let wage = self.trainergehalt(c);
+            // declined at once by the coach's own rule (Privat job_auto): nobody hears of it (mysteini 26.12.)
+            if !self.job_durch_filter(c, wage) { continue; }
             let n = self.world.clubs[c].name.clone();
             let own = self.club().name.clone();
             let sperre = f("laufbahn", "motor.erneut_sperre_tage") as u32;
@@ -1519,6 +1524,37 @@ mod tests {
         c.mgr_rep = c.club().rep.max(50.0);
         let wer = anfragen(&mut c, 40);
         assert!(!wer.is_empty() && wer.iter().all(|&k| (c.world.clubs[k].rep - c.mgr_rep).abs() <= 10.0));
+    }
+    /// The job filter (mysteini 26.12.) works on top of [anfrage] and "I'm staying", it replaces neither.
+    #[test]
+    fn jobfilter_neben_wartezeit_und_zusage() {
+        let mut c = umworben();
+        gespielt(&mut c, 12, 2, 0);
+        c.world.day = 150;
+        let alle = anfragen(&mut c.clone(), 21);
+        let k = *alle.first().expect("a successful coach is wanted");
+        c.privat.job_auto = true;
+        c.privat.job_vereine = vec![c.world.clubs[k].id];
+        let wer = anfragen(&mut c.clone(), 40);
+        assert!(!wer.is_empty() && wer.iter().all(|&x| x == k), "only the listed club gets through: {wer:?}");
+        // still too early, or committed: not even the listed club
+        let mut frueh = c.clone();
+        frueh.world.day = 60;
+        assert!(anfragen(&mut frueh, 21).is_empty());
+        let mut treu = c.clone();
+        treu.bleiben_zusagen(1);
+        assert!(anfragen(&mut treu, 21).is_empty());
+        // too little money; a league as exception; out of work or without private life the filter rests
+        let lohn = c.trainergehalt(k);
+        c.privat.job_gehalt_min = lohn + 1.0;
+        assert!(!c.job_durch_filter(k, lohn) && c.job_durch_filter(k, lohn + 1.0));
+        (c.privat.job_gehalt_min, c.privat.job_vereine, c.privat.job_ligen) = (0.0, vec![], vec![c.world.clubs[k].league]);
+        let fremd = (0..c.world.clubs.len()).find(|&x| c.world.clubs[x].league != c.world.clubs[k].league).unwrap();
+        assert!(c.job_durch_filter(k, lohn) && !c.job_durch_filter(fremd, lohn));
+        let mut frei = c.clone();
+        frei.fired = true;
+        c.aus.push("privat".into());
+        assert!(frei.job_durch_filter(fremd, lohn) && c.job_durch_filter(fremd, lohn));
     }
     #[test]
     fn zusage_haelt_anfragen_ab_bis_sie_ablaeuft() {

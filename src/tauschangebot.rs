@@ -10,6 +10,8 @@ use crate::world::{betrag_genau, money, round_money};
 pub fn ausgleich(v: f64) -> String {
     if v == 0.0 { t("tf.gt.glatt").into() } else { crate::tf!(if v > 0.0 { "tf.gt.wir" } else { "tf.gt.sie" }, betrag_genau(v.abs(), false)) }
 }
+/// What a swap cost: our player's name, after the money if we paid some on top.
+pub fn preis(fee: f64, name: &str) -> String { if fee > 0.0 { format!("{} + {name}", crate::world::money(fee)) } else { name.into() } } // roh
 
 impl Neg {
     pub fn gegentausch(&self) -> bool { self.gebot > 0.0 }
@@ -25,13 +27,12 @@ impl Career {
     /// Why our player `p` can't go to club `k` in a swap (now), None when he can.
     pub fn tausch_sperre(&self, p: usize, k: usize) -> Option<String> {
         if self.in_window().is_none() { return Some(t("ui.farm.das_transferfenster_ist_geschlossen").into()); }
-        self.verkauf_gesperrt(p).or_else(|| self.schon_vergeben(p)).or_else(|| self.verkauf_verweigert(p, k))
+        self.verkauf_gesperrt(p).or_else(|| self.verkauf_verweigert(p, k))
     }
     /// He has signed elsewhere already or belongs to a deal that waits for the window.
-    fn schon_vergeben(&self, p: usize) -> Option<String> {
-        let name = || self.world.players[p].name.clone();
-        if let Some(v) = self.vorvertraege.iter().find(|v| v.pid == p) { return Some(crate::tf!("vv.schon_weg", name(), self.world.clubs[v.nach].name.clone())); }
-        self.geplant.iter().any(|n| n.pid == p || n.mit == Some(p)).then(|| crate::tf!("tf.gt.vorgemerkt", name()))
+    pub(crate) fn schon_vergeben(&self, p: usize) -> Option<String> {
+        let (w, name) = (self.fester_wechsel(p)?, self.world.players[p].name.clone());
+        Some(if w.art == crate::wechseltermin::Art::Vorvertrag { crate::tf!("vv.schon_weg", name, self.world.clubs[w.nach].name.clone()) } else { crate::tf!("tf.gt.vorgemerkt", name) })
     }
     /// Why we can't ask for `q` in exchange for our `p`; the squad rules count without `p`, who makes room.
     pub fn tausch_wunsch_grund(&mut self, p: usize, q: usize) -> Option<String> {
@@ -299,7 +300,7 @@ mod tests {
         assert_eq!(c.tausch_wunsch_grund(p, q), c.verkauf_gesperrt(q));
         assert!(c.gegentausch(i, q).is_err());
         c.world.players[q].joined = joined;
-        c.vorvertraege.push(crate::termine::Vorvertrag { pid: q, von: k, nach: 3, wage: 1e6, years: 3, tag: abs, ab: abs, ablose: 0.0 });
+        c.vorvertraege.push(crate::termine::Vorvertrag { pid: q, von: k, nach: 3, wage: 1e6, years: 3, tag: abs, ab: abs, ablose: 0.0, kl: None });
         assert!(c.tausch_wunsch_grund(p, q).is_some_and(|g| g.contains(&c.world.players[q].name)));
         c.vorvertraege.clear();
         let mut n = c.negs[i].clone();

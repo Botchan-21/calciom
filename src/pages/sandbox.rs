@@ -29,7 +29,9 @@ fn starten(v: &mut View, c: &mut Career) {
     match crate::fl27::match_starten(&mut st) {
         Ok(()) => {
             if let Some(w) = c.stadion_warnung() { v.toast(&w, false); } else { v.toast(crate::inhalt::t("ui.sandbox.zuschauen"), true); }
-            v.sandbox_leser = Some(crate::fl27::beobachten(c.fl27_team_fn(), c.fl27_offen, c.feature("live_mitlesen")));
+            // no entry by hand here, so without live reading the module's score would lead nowhere
+            let live = c.feature("live_mitlesen"); // roh
+            v.sandbox_leser = Some(crate::fl27::beobachten(c.fl27_team_fn(), c.fl27_offen, live, c.match_ids().filter(|_| live)));
             v.sandbox_live = None;
             v.sandbox_status = crate::inhalt::t("ui.pages.warte_auf_fl27").into();
         }
@@ -46,9 +48,10 @@ pub fn lesen(v: &mut View, c: &mut Career) {
             match m {
                 crate::fl27::Meldung::Status(t) => v.sandbox_status = t,
                 crate::fl27::Meldung::Live(h, a) => v.sandbox_live = Some((h, a)),
-                crate::fl27::Meldung::Ansicht(..) | crate::fl27::Meldung::Wechsel(_) => {}
+                crate::fl27::Meldung::Ansicht(..) | crate::fl27::Meldung::Wechsel(_) | crate::fl27::Meldung::Modul(..) => {}
                 crate::fl27::Meldung::Fertig(d) => fertig = Some(d),
-                crate::fl27::Meldung::Abgebrochen(_) => { v.sandbox_leser = None; c.sandbox_aktiv = None; v.toast(crate::inhalt::t("ui.sandbox.abgebrochen"), false); return; }
+                crate::fl27::Meldung::Abgebrochen(d, true) => fertig = Some(d),
+                crate::fl27::Meldung::Abgebrochen(..) => { v.sandbox_leser = None; c.sandbox_aktiv = None; v.toast(crate::inhalt::t("ui.sandbox.abgebrochen"), false); return; }
             }
         }
     }

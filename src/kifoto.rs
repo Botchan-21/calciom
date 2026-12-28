@@ -61,10 +61,13 @@ pub fn installieren() {
                 let _ = std::fs::remove_file(&zip);
                 laden(PROGRAMM.0, &zip)?;
                 if crate::fl27::sha_file(&zip)? != PROGRAMM.1 { let _ = std::fs::remove_file(&zip); return Err(crate::tf!("ui.kifoto.summe", zip.display())); } // roh
-                // shortcut: unzip / bsdtar (Linux) and tar (Windows 10+) unpack the zip; a zip crate if a system lacks both
-                let aus = if cfg!(windows) { crate::fl27::still(std::process::Command::new("tar").arg("-xf").arg(&zip).arg("-C").arg(&o)).status() } // roh
-                    else { std::process::Command::new("unzip").args(["-o", "-q"]).arg(&zip).arg("-d").arg(&o).status().or_else(|_| std::process::Command::new("bsdtar").arg("-xf").arg(&zip).arg("-C").arg(&o).status()) }; // roh
-                if !aus.map_or(false, |s| s.success()) { return Err(crate::inhalt::t("ui.kifoto.entpacken").into()); } // roh
+                if cfg!(windows) {
+                    if let Err(e) = entpacken(&zip, &o) { return Err(format!("{}: {e}", crate::inhalt::t("ui.kifoto.entpacken"))); } // roh
+                } else {
+                    // unzip / bsdtar keep the Linux zip's links and the right to run the program
+                    let aus = std::process::Command::new("unzip").args(["-o", "-q"]).arg(&zip).arg("-d").arg(&o).status().or_else(|_| std::process::Command::new("bsdtar").arg("-xf").arg(&zip).arg("-C").arg(&o).status()); // roh
+                    if !aus.map_or(false, |s| s.success()) { return Err(crate::inhalt::t("ui.kifoto.entpacken").into()); } // roh
+                }
                 let _ = std::fs::remove_file(&zip);
             }
             let ziel = o.join(MODELL_DATEI);
@@ -79,6 +82,45 @@ pub fn installieren() {
         if let Err(e) = &r { crate::fl27::log(&format!("KI-Passfotos: {e}")); } // roh
         *LADEN.lock().unwrap() = r.err();
     });
+}
+/// Unpacks a zip (stored and deflated files, no zip64) into `ziel`. Windows needs no tar.exe for it, which Wine and
+/// CrossOver do not have. sd-cli.exe, the file that says "installed", comes last: a broken try is not taken for done.
+fn entpacken(zip: &Path, ziel: &Path) -> Result<(), String> {
+    use std::io::Read;
+    let d = std::fs::read(zip).map_err(|e| e.to_string())?;
+    let kaputt = || "zip".to_string(); // roh
+    let u16_ = |p: usize| d.get(p..p + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as usize).ok_or_else(kaputt);
+    let u32_ = |p: usize| d.get(p..p + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize).ok_or_else(kaputt);
+    let ende = d.windows(4).rposition(|w| w == b"PK\x05\x06").ok_or_else(kaputt)?;
+    let (anzahl, mut p) = (u16_(ende + 10)?, u32_(ende + 16)?);
+    let mut dateien = vec![];
+    for _ in 0..anzahl {
+        if d.get(p..p + 4) != Some(&b"PK\x01\x02"[..]) { return Err(kaputt()); }
+        let (art, crc, gepackt, gross, n, lokal) = (u16_(p + 10)?, u32_(p + 16)?, u32_(p + 20)?, u32_(p + 24)?, u16_(p + 28)?, u32_(p + 42)?);
+        let name = String::from_utf8_lossy(d.get(p + 46..p + 46 + n).ok_or_else(kaputt)?).replace('\\', "/");
+        p += 46 + n + u16_(p + 30)? + u16_(p + 32)?;
+        if name.ends_with('/') { continue; }
+        // nothing outside the target folder
+        if name.contains(':') || !Path::new(&name).components().all(|c| matches!(c, std::path::Component::Normal(_))) { return Err(name); }
+        let von = lokal + 30 + u16_(lokal + 26)? + u16_(lokal + 28)?;
+        dateien.push((name, art, crc, gross, d.get(von..von + gepackt).ok_or_else(kaputt)?));
+    }
+    dateien.sort_by_key(|x| x.0 == crate::id("sd-cli.exe"));
+    for (name, art, crc, gross, teil) in dateien {
+        let mut roh = Vec::with_capacity(gross);
+        match art {
+            0 => roh.extend_from_slice(teil),
+            8 => { flate2::read::DeflateDecoder::new(teil).read_to_end(&mut roh).map_err(|e| format!("{name}: {e}"))?; }
+            _ => return Err(name),
+        }
+        let mut c = flate2::Crc::new();
+        c.update(&roh);
+        if roh.len() != gross || c.sum() as usize != crc { return Err(name); }
+        let f = ziel.join(&name);
+        if let Some(o) = f.parent() { std::fs::create_dir_all(o).map_err(|e| e.to_string())?; }
+        std::fs::write(&f, &roh).map_err(|e| format!("{name}: {e}"))?;
+    }
+    Ok(())
 }
 /// SHA-256 of a big file without reading it into memory.
 fn sha_datei(p: &Path) -> Result<String, String> {
@@ -135,8 +177,9 @@ fn naechster(c: &mut Career) -> Option<u32> {
 }
 
 /// Once per frame, after passfoto::vorbereiten: takes the next waiting player, or picks up a finished photo.
-/// Returns the id and the game file of a photo that just got finished (the UI then shows it).
-pub fn takt(c: &mut Career) -> Option<(u32, PathBuf)> {
+/// Returns the id and the game file of a photo that just got finished (the UI then shows it), or why there is none
+/// (Kai 27.12.: "Painting…" ended without a photo and without a word).
+pub fn takt(c: &mut Career) -> Option<Result<(u32, PathBuf), String>> {
     LAUF.with(|lauf| {
         let mut lauf = lauf.borrow_mut();
         if let Some((id, rx)) = lauf.as_ref() {
@@ -155,8 +198,12 @@ pub fn takt(c: &mut Career) -> Option<(u32, PathBuf)> {
                 crate::fl27::atomic_write(&s, &dds)?;
                 Ok(Some(s))
             }) {
-                Ok(s) => { crate::fl27::log(&format!("KI-Passfoto fertig: {id}")); s.map(|s| (id, s)) } // roh
-                Err(e) => { crate::fl27::log(&format!("KI-Passfoto {id} fehlgeschlagen: {e}")); None } // roh
+                Ok(s) => { crate::fl27::log(&format!("KI-Passfoto fertig: {id}")); s.map(|s| Ok((id, s))) } // roh
+                Err(e) => {
+                    crate::fl27::log(&format!("KI-Passfoto {id} fehlgeschlagen: {e}")); // roh
+                    let name = c.world.players.iter().find(|p| p.id == id).map(|p| p.name.clone()).unwrap_or_default();
+                    Some(Err(crate::tf!("ui.kifoto.misslungen", name)))
+                }
             };
         }
         let id = naechster(c)?;
@@ -296,6 +343,19 @@ mod tests {
         assert_eq!(naechster(&mut c), Some(7), "New photo paints him again");
         let _ = std::fs::remove_dir_all(c.karriere_dir());
     }
+    /// A photo that fails says so once and leaves the queue.
+    #[test]
+    fn fehlschlag_wird_gesagt() {
+        let mut c = Career::new(crate::world::testwelt(4), 0, "Test"); // roh
+        let (id, name) = { let p = &c.world.players[c.squad()[0]]; (p.id, p.name.clone()) };
+        c.ki_fotos = vec![id];
+        let (tx, rx) = channel();
+        LAUF.with(|l| *l.borrow_mut() = Some((id, rx)));
+        assert!(takt(&mut c).is_none(), "still painting");
+        tx.send(Err("no device".into())).unwrap();
+        assert!(takt(&mut c).unwrap().unwrap_err().contains(&name));
+        assert!(c.ki_fotos.is_empty() && takt(&mut c).is_none());
+    }
     /// Cut free real model outputs: `KIFOTO_PROBE=<folder> cargo test --release kifoto_probe -- --ignored` turns every
     /// out*.png there into <name>.dds and <name>.cut.png.
     #[test]
@@ -320,6 +380,68 @@ mod tests {
         assert_eq!(ladefehler(), None);
         assert!(werkzeug().is_some());
     }
+    /// 26.12.: under CrossOver the program could not be unpacked, Wine has no tar.exe.
+    #[test]
+    fn zip_ohne_fremdes_programm() {
+        fn bau(dateien: &[(&str, u16, &[u8])]) -> Vec<u8> {
+            let (mut z, mut v) = (vec![], vec![]);
+            for (name, art, inhalt) in dateien {
+                let teil = if *art == 8 { let mut e = flate2::write::DeflateEncoder::new(vec![], flate2::Compression::default()); std::io::Write::write_all(&mut e, inhalt).unwrap(); e.finish().unwrap() } else { inhalt.to_vec() };
+                let mut c = flate2::Crc::new();
+                c.update(inhalt);
+                let mut kopf = vec![20, 0, 0, 0];
+                kopf.extend(art.to_le_bytes());
+                kopf.extend([0; 4]);
+                for x in [c.sum(), teil.len() as u32, inhalt.len() as u32] { kopf.extend(x.to_le_bytes()); }
+                kopf.extend((name.len() as u16).to_le_bytes());
+                kopf.extend([0, 0]);
+                v.extend(b"PK\x01\x02\x14\x00");
+                v.extend(&kopf);
+                v.extend([0; 10]);
+                v.extend((z.len() as u32).to_le_bytes());
+                v.extend(name.as_bytes());
+                z.extend(b"PK\x03\x04");
+                z.extend(&kopf);
+                z.extend(name.as_bytes());
+                z.extend(teil);
+            }
+            let (ab, n) = (z.len() as u32, dateien.len() as u16);
+            z.extend(&v);
+            z.extend(b"PK\x05\x06\0\0\0\0");
+            z.extend(n.to_le_bytes());
+            z.extend(n.to_le_bytes());
+            z.extend((v.len() as u32).to_le_bytes());
+            z.extend(ab.to_le_bytes());
+            z.extend([0, 0]);
+            z
+        }
+        let d = std::env::temp_dir().join(format!("kifoto-zip-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (zip, aus) = (d.join("a.zip"), d.join("aus"));
+        let lang = b"abcabcabc".repeat(5000);
+        std::fs::write(&zip, bau(&[("sd-cli.exe", 8, &lang), ("sub/", 0, b""), ("sub/x.txt", 0, b"hallo")])).unwrap();
+        entpacken(&zip, &aus).unwrap();
+        assert_eq!(std::fs::read(aus.join("sd-cli.exe")).unwrap(), lang);
+        assert_eq!(std::fs::read(aus.join("sub/x.txt")).unwrap(), b"hallo");
+        // a damaged file: an error, and no sd-cli.exe that looks installed
+        let aus = d.join("kaputt");
+        let mut b = bau(&[("sd-cli.exe", 8, &lang), ("x.dll", 0, b"hallo")]);
+        let i = b.windows(5).position(|w| w == b"hallo").unwrap();
+        b[i] = b'H';
+        std::fs::write(&zip, b).unwrap();
+        assert!(entpacken(&zip, &aus).is_err());
+        assert!(!aus.join("sd-cli.exe").exists());
+        // never outside the folder, and no zip at all
+        std::fs::write(&zip, bau(&[("../boese.txt", 0, b"x")])).unwrap();
+        assert!(entpacken(&zip, &aus).is_err() && !d.join("boese.txt").exists());
+        std::fs::write(&zip, b"kein zip").unwrap();
+        assert!(entpacken(&zip, &aus).is_err());
+        let _ = std::fs::remove_dir_all(d);
+    }
+    /// The real program zip: `KIFOTO_ZIP=<zip> KIFOTO_ZIEL=<folder> cargo test kifoto_zip -- --ignored`.
+    #[test]
+    #[ignore]
+    fn kifoto_zip() { entpacken(Path::new(&std::env::var("KIFOTO_ZIP").unwrap()), Path::new(&std::env::var("KIFOTO_ZIEL").unwrap())).unwrap(); }
     #[test]
     fn pruefsumme_einer_grossen_datei() {
         let d = std::env::temp_dir().join(format!("kifoto-sha-{}", std::process::id()));

@@ -35,7 +35,7 @@ pub(super) fn kader(ui: &mut Ui, v: &mut View, c: &mut Career) {
         ui.pos_tag(r.x + 12.0, r.y + 126.0, pos_de(&pl.pos));
         ui.text(&crate::tf!("ui.wort.alter_kurz", pl.age), r.x + 52.0, r.y + 131.0, 14.0, Theme::text2());
         ui.pill(r.x + r.w - 28.0, r.y + 126.0, wert_jetzt(pl), 36.0);
-        zuschlag_text(ui, r.x + r.w - 72.0, r.y + 131.0, &pl);
+        zuschlag_text(ui, r.x + r.w - 72.0, r.y + 131.0, &pl, true);
         ui.bar(r.x + 12.0, r.y + ch - 12.0, r.w - 24.0, 5.0, pl.fit / 100.0, if pl.fit >= 80.0 { Theme::gut() } else if pl.fit >= 60.0 { Theme::achtung() } else { Theme::problem() });
         if ui.hit(r) { if sel { v.modal = Modal::Player(p); } else { v.sel_player = Some(p); } }
     }
@@ -84,9 +84,9 @@ fn teil_kacheln(ui: &mut Ui, v: &mut View, c: &Career, r: Rect) -> Vec<usize> {
 /// the tooltip names competition and matches.
 pub(super) fn sperr_karte(ui: &mut Ui, c: &Career, p: usize, r: Rect) {
     // away with a national team: an amber card with the day he is back
-    if let Some(bis) = c.world.abgestellt_bis(p) {
+    if let Some(text) = c.nat_hinweis(p) {
         rrect(r.x, r.y, r.w, r.h, 2.0, Theme::achtung());
-        if ui.info(r) { *ui.tooltip.borrow_mut() = Some(crate::tf!(if c.world.nat_weg.get(&p).is_some_and(|w| w.2) { "ui.nt.urlaub" } else { "ui.nt.abgestellt" }, crate::date::short(c.world.season, bis + 1))); }
+        if ui.info(r) { *ui.tooltip.borrow_mut() = Some(text); }
         return;
     }
     let Some(t) = c.sperr_hinweis(p) else { return };
@@ -113,7 +113,7 @@ fn spieler_blick(ui: &mut Ui, v: &mut View, c: &mut Career) {
     if crate::world::form_zuschlag(&pl) != 0.0 {
         let zx = k.x + 20.0 + ui.measure_title(&format!("{:.0}", jetzt), 58.0 * k.h / 286.0);
         rrect(zx - 4.0, k.y + 14.0, 22.0, 19.0, 9.0, Theme::flaeche());
-        zuschlag_text(ui, zx, k.y + 30.0, &c.world.players[p]);
+        zuschlag_text(ui, zx, k.y + 30.0, &c.world.players[p], true);
     }
     // tiles: value, wage, contract (a cell for each season left), potential
     let (x, w) = (dr.x + 12.0, dr.w - 24.0);
@@ -174,7 +174,7 @@ fn spieler_blick(ui: &mut Ui, v: &mut View, c: &mut Career) {
     let (bw, by) = ((dr.w - 40.0) / 2.0, dr.y + dr.h - 58.0 - 2.0 * 42.0);
     let knopf = |i: usize| Rect::new(dr.x + 16.0 + (i % 2) as f32 * (bw + 8.0), by + (i / 2) as f32 * 40.0, bw, 34.0);
     if ui.button(knopf(0), crate::inhalt::t("ui.pages.verlaengern"), false) { match c.open_neg(p) { Ok(i) => v.modal = Modal::Neg(i), Err(e) => v.toast(&e, false) } }
-    if ui.button(knopf(1), if pl.listed { crate::inhalt::t("ui.pages.von_liste") } else { crate::inhalt::t("gl.chip.transferliste") }, pl.listed) { c.world.players[p].listed = !pl.listed; }
+    if ui.button(knopf(1), if pl.listed { crate::inhalt::t("ui.pages.von_liste") } else { crate::inhalt::t("gl.chip.transferliste") }, pl.listed) { c.wieder_verkaeuflich(p); c.world.players[p].listed = !pl.listed; }
     if ui.button(knopf(2), crate::inhalt::t("status.training"), false) { v.go(Page::Training); v.tab = 1; }
     if ui.button(knopf(3), crate::inhalt::t("kachel.medizin"), false) { v.go(Page::Medizin); v.tab = if pl.inj > 0 { 0 } else { 1 }; }
     if ui.button(Rect::new(dr.x + 16.0, dr.y + dr.h - 58.0, bw, 44.0), t("ui.vgl.vergleichen"), false) { v.vergleich = [Some(p), None, None]; v.go(Page::Vergleich); }
@@ -192,7 +192,7 @@ fn liste_schluessel(v: &View, c: &Career, vg: bool, p: usize, col: usize) -> Sk 
         (_, 0) => n(-(pl.no as f32)),
         (_, 1) => Sk::S(pl.name.to_lowercase()),
         // with the comparison on, the position column sorts by role (keeper to striker)
-        (true, 2) if vg => n(-(vg_rolle(v, c, p).map_or(99, |r| r.0) as f32)),
+        (true, 2) if vg => n(-(vg_typ(v, c, p).unwrap_or(99) as f32)),
         (_, 2) => n(-(crate::pesdb::pos_index(&pl.pos) as f32)),
         (true, 3) => n(pl.age as f32), (true, 4) if vg && vg_aktiv(v, c) => vg_sort(v, c, p), (true, 4) => n(wert_jetzt(pl)), (true, 5) => n(pl.pot), (true, 6) => n(c.trend(p).1.unwrap_or(0.0)), (true, 7) => n(pl.form),
         (true, 8) => n(pl.fit), (true, 9) => n(pl.morale), (true, 10) => n(pl.value as f32), (true, 11) => n(pl.wage as f32), (true, _) => n(-(pl.contract_end as f32)),
@@ -263,13 +263,13 @@ fn kader_list(ui: &mut Ui, v: &mut View, c: &mut Career) {
         let tag_x = if schmal { r.x + sx(2) - 4.0 } else { r.x + 326.0 };
         ui.pos_tag(tag_x, cy - 5.0, pos_de(&pl.pos));
         // the role (his FL27 playing style) always beside the position (Fabian 04.12.: roles are for everyone now)
-        if v.tab == 0 { vg_rolle_zeichen(ui, v, c, p, tag_x + pos_breite(ui, pos_de(&pl.pos)) + 10.0, cy - 5.0); }
+        if v.tab == 0 { vg_typ_zeichen(ui, v, c, p, tag_x + pos_breite(ui, pos_de(&pl.pos)) + 10.0, cy - 5.0); }
         if v.tab == 0 {
             ui.text(&format!("{}", pl.age), r.x + sx(3) + 4.0, cy, 17.0, Theme::text());
             if vg_aktiv { vg_zelle(ui, v, c, p, r.x + sx(4) + 19.0, cy - 6.0, sx(5) - sx(4) - 44.0); } else {
                 let zahl = format!("{:.0}", wert_jetzt(pl));
-                ui.title(&zahl, r.x + sx(4) - 2.0, cy + 3.0, 26.0, Theme::text());
-                zuschlag_text(ui, r.x + sx(4) + 4.0 + ui.measure_title(&zahl, 26.0), cy, &pl);
+                ui.title(&zahl, r.x + sx(4) - 2.0, cy + 3.0, 26.0, Theme::wert(wert_jetzt(pl)));
+                zuschlag_text(ui, r.x + sx(4) + 4.0 + ui.measure_title(&zahl, 26.0), cy, &pl, true);
             }
             let stars = ((pl.pot - 50.0) / 10.0).clamp(0.5, 5.0);
             for s in 0..5 { let full = (s as f32) < stars; draw_poly(r.x + sx(5) + 5.0 + s as f32 * (14.0 * z).clamp(12.0, 14.0), cy - 6.0, 24, 5.0, 0.0, if full { Theme::gold() } else { Theme::ueberlagerung() }); }

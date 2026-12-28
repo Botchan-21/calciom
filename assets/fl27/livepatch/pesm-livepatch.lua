@@ -1,7 +1,7 @@
 -- CalcioM-LivePatch: changes of the database (Player.bin attributes, line-ups, shirt numbers, formations) reach the RUNNING game, no restart.
 -- The converter (FCFL) or CalcioM writes the files into content\pesm-livepatch\ (players.txt, teams.txt); you open the Sider overlay, pick this module and press F7.
 -- Everything is written into the game's memory with a check first (right table size, same players in the squad); a failed check writes nothing.
-local m = { version = "1.11" }
+local m = { version = "1.12" }
 
 -- Sider's Lua has no pcall in some builds (PlayerDump has the same shim): fall back to xpcall, then to a plain call
 local pcall = pcall
@@ -207,7 +207,7 @@ end
 
 -- 1.3 (29.11., Kane into St. Pauli live with Fabian): the same team when at least half of the players overlap (a transfer
 -- changes a few); a squad slot is [marker u32][pid u32]: a filled slot has the team's marker (that of slot 0), an empty one
--- 0x0000ffff and pid 0. Only players the running game knows may come in (CalcioM sends others as a restart).
+-- 0x0000ffff and pid 0.
 local function same_team(mem, pids)
   local want, alt, hit = {}, 0, 0
   for _, p in ipairs(pids) do want[p] = true end
@@ -374,8 +374,8 @@ function m.overlay_on(ctx)
   s = s .. "\n 3. Close the overlay (Space) and start your match as usual."
   s = s .. "\n    The changes are there at once.\n"
   s = s .. "\n Live: line-ups, shirt numbers, formations, game plan, attributes."
-  s = s .. "\n Live too: transfers between clubs the game knows (1.3)."
-  s = s .. "\n Needs a restart: skills, positions, names, brand-new players."
+  s = s .. "\n Live too: transfers."
+  s = s .. "\n Needs a restart: skills, positions, names."
   s = s .. "\n The opponent's half-time change comes by itself in the break (1.8).\n"
   s = s .. "\n " .. pending()
   for _, l in ipairs(STATUS) do s = s .. "\n " .. l end
@@ -399,7 +399,9 @@ local function mis_adresse(ctx)
   local a = p
   if type(p) ~= "number" then
     local hx = tostring(p):match("0x(%x+)")
-    a = hx and tonumber(hx, 16)
+    -- 1.12: in halves. On Windows LuaJIT reads a number with a base in 32 bits only: every address above 4 GB came out as
+    -- 0xFFFFFFFF, the first leg was never written and a second leg ended without extra time and penalties.
+    a = hx and tonumber(hx:sub(-8), 16) + (tonumber(hx:sub(1, -9), 16) or 0) * 2 ^ 32
   end
   -- 1.9 (GitHub issue 21): on some Windows setups it is 0xFFFFFFFF, which means "none" and is no address
   if not a or a < 0x10000 or a == 0xFFFFFFFF or a >= 0x7FFFFFFF0000 then return nil end
@@ -417,7 +419,9 @@ local function hinspiel_schreiben(ctx, gast_hin, heim_hin)
   LEG.gesetzt = (tor(gast_hin) + tor(heim_hin)) > 0
   return true
 end
+local gefragt = false
 function m.set_match_settings(ctx, options)
+  gefragt = true
   local f = io.open((ctx.sider_dir or "") .. "flw\\spielregeln.txt", "r")
   if not f then
     -- not CalcioM's match: a first leg of ours must not stay behind for it
@@ -441,6 +445,21 @@ function m.set_match_settings(ctx, options)
   if ws then options.substitutions = tonumber(ws) end
   if wv then options.substitutions_in_extra_time = tonumber(wv) end
   return options
+end
+
+-- 1.12: Sider asks set_match_settings only until the first module answers. When one above us did (and perhaps cleared the
+-- first leg, as two_legs does for a pair it does not know), our rules go straight into the match info: +0x2c extra time,
+-- +0x2f penalties, +0x31/+0x32 substitutions. after_set_conditions comes to every module, after set_match_settings.
+local function regeln_nachsetzen(ctx)
+  if gefragt then gefragt = false return end
+  local o = m.set_match_settings(ctx, {})
+  gefragt = false
+  local a = o and mis_adresse(ctx)
+  if not a then return end
+  for ab, wert in pairs({ [0x2c] = o.extra_time, [0x2f] = o.penalties, [0x31] = o.substitutions, [0x32] = o.substitutions_in_extra_time }) do
+    pcall(memory.write, a + ab, string.char(wert))
+  end
+  log("CalcioM-LivePatch: another module answered the match settings first, CalcioM's rules written after it")
 end
 
 -- Competition look from CalcioM (flw\wettbewerb.txt, first number = tournament id): in exhibition matches (tid 65535)
@@ -536,6 +555,7 @@ function m.set_conditions(ctx, options)
 end
 -- what FL27 really has now, once per change: the line to look for when a match kicks off at the wrong time of day
 function m.after_set_conditions(ctx)
+  regeln_nachsetzen(ctx)
   local text = WT.soll and string.format("time of day wanted %d, FL27 has %s", WT.soll, tostring(ctx.timeofday))
   if text and text ~= WT.gemeldet then log("CalcioM-LivePatch: " .. text) end
   WT.gemeldet = text

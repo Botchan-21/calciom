@@ -86,7 +86,7 @@
   "zt.art.verletzung.ticker.einstieg": ["{name} ({verein}) out for {dauer}.", "Break for {name} ({verein}): {dauer}."],
   "zt.art.verletzung.fakten": ["The coach now has to reshuffle.", "Who fills the gap will show in training.", "The medical department is working on the return."],
 
-  "zt.art.tabelle.boulevard.titel": ["{erster} wave from the very top!", "Table quake: {erster} out in front", "Who can stop {erster}?", "Leaders {erster} pull away"],
+  "zt.art.tabelle.boulevard.titel": ["{erster} wave from the very top!", "Table quake: {erster} out in front", "{liga}: who can stop leaders {erster}?", "Leaders {erster} pull away"],
   "zt.art.tabelle.qualitaet.titel": ["{liga}: {erster} lead", "Table picture: {erster} ahead of {spitze_zwei}", "{liga}: where {verein} stand", "The table in focus: {erster} ahead"],
   "zt.art.tabelle.regional.titel": ["{verein} in {platz}: an interim review", "Where are {verein}? The table explained", "Position {platz} for {verein}"],
   "zt.art.tabelle.fan.titel": ["Table talk: position {platz}, happy?", "Where will we end up? {platz} right now", "Get the table calculator out: {verein} in {platz}"],

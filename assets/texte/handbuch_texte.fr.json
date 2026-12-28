@@ -113,6 +113,6 @@
  "handbuch.controller.titel": "Manette",
  "handbuch.controller.kurz": "Utiliser CalcioM sans souris ni clavier.",
  "handbuch.controller.ablauf": "Le stick gauche ou la croix déplace le cadre ; sur les curseurs, gauche et droite changent la valeur.\nA sélectionne. Dans la composition, A prend un joueur et A sur un autre les échange.\nB ferme les fenêtres et annule, sinon revient à la page précédente.\nY affiche les détails. S'il n'y en a pas, Y montre l'info la plus proche de la page, puis la suivante.\nX ouvre le menu, comme un clic droit.\nLB et RB changent d'onglet, LT et RT la vue en dessous.\nLe stick droit fait défiler ; sur les cartes, il zoome.\nLe bouton menu est le grand bouton Continuer, le bouton affichage va au menu de gauche.",
- "handbuch.controller.mehr": "Appuyez sur le stick gauche pour un pointeur libre. Maintenez A pour glisser, par exemple des joueurs sur le terrain.\nLes champs de texte font apparaître un clavier.\nPendant un match dans FL27 ou quand CalcioM est en arrière-plan, la manette est en pause.",
+ "handbuch.controller.mehr": "Appuyez sur le stick gauche pour un pointeur libre. Maintenez A pour glisser, par exemple des joueurs sur le terrain.\nLes champs de texte font apparaître un clavier.\nQuand CalcioM est en arrière-plan, la manette est en pause.",
  "handbuch.controller.tipps": "Dans Réglages, Affichage, choisissez les symboles Xbox ou PlayStation ou désactivez la manette.\nSi elle ne réagit pas, lancez CalcioM depuis Steam et choisissez-y le modèle Gamepad."
 }

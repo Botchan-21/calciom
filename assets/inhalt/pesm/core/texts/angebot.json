@@ -27,6 +27,8 @@
  "gs.angebot.grund.ehrgeiz.minus": "Sein Ehrgeiz hält sich in Grenzen.",
  "gs.angebot.grund.ruf.plus": "%1 ist ein größerer Verein.",
  "gs.angebot.grund.ruf.minus": "%1 ist kein Schritt nach oben.",
+ "gs.angebot.grund.aufstieg.plus": "Bei %1 würde er in einer stärkeren Mannschaft spielen.",
+ "gs.angebot.grund.rivale.minus": "%1 ist der Rivale.",
  "gs.angebot.grund.loyalitaet.plus": "Die Bindung an den Verein ist nicht stark.",
  "gs.angebot.grund.loyalitaet.minus": "Er hängt am Verein.",
  "gs.angebot.grund.wechselbereitschaft.plus": "Mit einem Wechsel hat er sich schon beschäftigt.",

@@ -126,6 +126,7 @@ pub fn momentum(druck: &[[f32; 2]]) -> Vec<f32> {
 }
 
 /// The player of the match: grade plus goals, assists, saves and balls won, minus balls lost; the winners a little ahead.
+/// Only who is close to the best grade, and nobody with an own goal while there is another.
 /// Works for every match with statistics (FL27's own grade where it was read).
 pub fn mann_des_spiels(res: &MatchResult) -> Option<usize> {
     use crate::statistik::*;
@@ -135,7 +136,12 @@ pub fn mann_des_spiels(res: &MatchResult) -> Option<usize> {
         let (wir, die) = if res.seite(p) == 0 { (res.hg, res.ag) } else { (res.ag, res.hg) };
         note + m(crate::id("tor")) * z(TORE) + m(crate::id("vorlage")) * z(VORLAGEN) + m(crate::id("parade")) * z(PARADEN) + m(crate::id("ballgewinn")) * (z(TACKL_OK) + z(ABGEF)) - m(crate::id("ballverlust")) * z(BALLVERL) + if wir > die { m(crate::id("sieger")) } else { 0.0 }
     };
-    res.ratings.iter().filter(|x| res.minutes.iter().any(|y| y.0 == x.0 && y.1 as f32 >= m("ab_minuten"))).map(|x| (x.0, wert(x.0, x.1))).max_by(|a, b| a.1.total_cmp(&b.1)).map(|x| x.0)
+    let mut v: Vec<(usize, f32)> = res.ratings.iter().filter(|x| res.minutes.iter().any(|y| y.0 == x.0 && y.1 as f32 >= m("ab_minuten"))).copied().collect();
+    let eigentor = |p: usize| res.events.iter().any(|e| e.kind == 1 && e.pid == p);
+    if v.iter().any(|x| !eigentor(x.0)) { v.retain(|x| !eigentor(x.0)); }
+    // the grade holds all of this already: the extras only decide among those close to the best grade
+    let beste = v.iter().fold(0.0f32, |a, x| a.max(x.1));
+    v.into_iter().filter(|x| x.1 >= beste - m(crate::id("note_abstand")) - 0.001).map(|x| (x.0, wert(x.0, x.1))).max_by(|a, b| a.1.total_cmp(&b.1)).map(|x| x.0)
 }
 
 /// An own player's season in FL27 matches (by player id in `Career::fl27_saison`).
@@ -385,6 +391,18 @@ mod tests {
         s[crate::statistik::TORE] = 1;
         res.stat = vec![(held, s)];
         assert_eq!(mann_des_spiels(&res), Some(held), "a goal and the win; twelve minutes are too few");
+        // 6.9 with an own goal and many balls won was chosen before 7.6
+        let mut s = vec![0; crate::statistik::N];
+        (s[crate::statistik::TACKL_OK], s[crate::statistik::ABGEF]) = (15, 12);
+        res.stat = vec![(held, s)];
+        (res.hg, res.ag) = (2, 1);
+        res.ratings = vec![(held, 6.9), (joker, 7.6)];
+        res.minutes = vec![(held, 90), (joker, 90)];
+        assert_eq!(mann_des_spiels(&res), Some(joker), "the clearly better grade");
+        res.ratings[0].1 = 7.6;
+        assert_eq!(mann_des_spiels(&res), Some(held), "the same grade: what he did counts");
+        res.events = vec![crate::world::MatchEvent { min: 20, side: 1, kind: 1, pid: held, pid2: None }];
+        assert_eq!(mann_des_spiels(&res), Some(joker), "never with an own goal while there is another");
         assert_eq!(mann_des_spiels(&MatchResult::default()), None);
     }
 }

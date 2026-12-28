@@ -101,7 +101,7 @@ pub fn suche_overlay(ui: &mut Ui, v: &mut View, c: &mut Career) {
     if let Some((art, i)) = oeffnen {
         v.modal = Modal::None;
         v.suche_text.clear();
-        match art { 0 => v.modal = Modal::Player(i), 1 => { v.sel_club = Some(i); v.go(Page::Vereine); } _ => v.go(seiten[i].0) }
+        match art { 0 => v.modal = Modal::Player(i), 1 => v.verein_oeffnen(c, i, if v.page == Page::Vereine { v.tab } else { 0 }), _ => v.go(seiten[i].0) }
         return;
     }
     if is_key_pressed(KeyCode::Escape) || (ui.clicked && !r.contains(ui.mouse)) { v.modal = Modal::None; v.suche_text.clear(); }
@@ -142,8 +142,7 @@ pub fn verein_kontext_menue(ui: &mut Ui, v: &mut View, c: &mut Career) {
         if ui.hit(z) { wahl = Some(*id); }
     }
     match wahl {
-        Some(0) | Some(1) => { v.verein_kontext = None; v.sel_club = Some(k); v.go(Page::Vereine); }
-        Some(2) => { v.verein_kontext = None; v.modal = Modal::Spielplan(k); }
+        Some(i @ 0..=2) => { v.verein_kontext = None; v.verein_oeffnen(c, k, [0, vereinsseite::KADER, vereinsseite::SPIELPLAN][i as usize]); }
         Some(_) => { v.verein_kontext = None; v.go(Page::Vorbereitung); }
         None => if (ui.clicked && !r.contains(ui.mouse)) || is_key_pressed(KeyCode::Escape) { v.verein_kontext = None; },
     }
@@ -173,7 +172,17 @@ fn spielplan_inhalt(ui: &mut Ui, v: &mut View, c: &Career, k: usize, r: Rect) {
     let wahl = v.spiel_wahl.and_then(|(d, h, a)| fx.iter().position(|x| x.f.day == d && x.f.h == h && x.f.a == a))
         .or_else(|| fx.iter().rposition(|x| x.f.hg >= 0)).unwrap_or(0);
     let lw = (r.w * 0.58).floor();
+    if let Some(i) = spielliste(ui, v, c, k, &fx, wahl, Rect::new(r.x, r.y + 50.0, lw, r.h - 110.0)) { let f = &fx[i].f; v.spiel_wahl = Some((f.day, f.h, f.a)); }
+    if let Some(x) = fx.get(wahl) { spiel_detail(ui, c, x, Rect::new(r.x + lw + 8.0, r.y + 50.0, r.w - lw - 24.0, r.h - 110.0)); }
+}
+/// A club's matches by month in `r`, `wahl` marked; the one clicked.
+pub(super) fn spielliste(ui: &mut Ui, v: &mut View, c: &Career, k: usize, fx: &[VereinsSpiel], wahl: usize, r: Rect) -> Option<usize> {
+    let t = crate::inhalt::t;
+    let lw = r.w;
+    let mut klick = None;
     let zh = 26.0;
+    // the opponent's name takes no more than it needs, the rest is for the competition with its round
+    let nw = (lw * 0.30).min(165.0);
     // rows: a month heading before the first match of each month
     let mut zeilen: Vec<Option<usize>> = vec![];
     let mut monat = 0;
@@ -182,11 +191,13 @@ fn spielplan_inhalt(ui: &mut Ui, v: &mut View, c: &Career, k: usize, r: Rect) {
         if m != monat { zeilen.push(None); monat = m; }
         zeilen.push(Some(i));
     }
-    let liste = Rect::new(r.x, r.y + 50.0, lw, r.h - 110.0);
-    let sichtbar = (liste.h / zh) as usize;
-    let start = scroll_rows(ui, v, liste, zeilen.len(), sichtbar);
+    let sichtbar = (r.h / zh) as usize;
+    // it opens at the chosen match
+    let da = zeilen.iter().position(|z| *z == Some(wahl)).unwrap_or(0);
+    v.scrolls.entry((r.x as i32, r.y as i32)).or_insert(da.saturating_sub(sichtbar / 2) as f32);
+    let start = scroll_rows(ui, v, r, zeilen.len(), sichtbar);
     for (n, z) in zeilen.iter().skip(start).take(sichtbar).enumerate() {
-        let y = r.y + 74.0 + n as f32 * zh;
+        let y = r.y + 24.0 + n as f32 * zh;
         let Some(i) = *z else {
             let i = zeilen.iter().skip(start + n).find_map(|z| *z).unwrap_or(0);
             let (yr, m, _) = crate::date::ymd(c.world.season, fx[i].f.day);
@@ -197,26 +208,28 @@ fn spielplan_inhalt(ui: &mut Ui, v: &mut View, c: &Career, k: usize, r: Rect) {
         let zr = Rect::new(r.x + 8.0, y - 17.0, lw - 16.0, zh - 2.0);
         if i == wahl { rrect(zr.x, zr.y, zr.w, zr.h, 6.0, Theme::ueberlagerung()); }
         wo_streifen(c, x.wo, r.x + 4.0, zr.y + 2.0, zr.h - 4.0);
-        if ui.hit(zr) { v.spiel_wahl = Some((x.f.day, x.f.h, x.f.a)); }
+        if ui.hit(zr) { klick = Some(i); }
         let heim = x.f.h == k;
         let geg = if heim { x.f.a } else { x.f.h };
         ui.text(&crate::date::short(c.world.season, x.f.day), r.x + 16.0, y, 13.0, Theme::text2());
-        ui.text(&crate::ligaregeln::zeit_text(x.f.zeit), r.x + 100.0, y, 13.0, Theme::text2());
-        ui.club_crest(r.x + 158.0, y - 4.0, 8.0, c.world.club(geg).id, club_color(c, geg).0, &c.world.club(geg).short);
-        ui.text(&ui.fit(&c.world.club(geg).name, 14.0, lw * 0.30), r.x + 172.0, y, 14.0, Theme::text());
+        ui.text(&crate::ligaregeln::zeit_text(x.f.zeit), r.x + 86.0, y, 13.0, Theme::text2());
+        ui.club_crest(r.x + 134.0, y - 4.0, 8.0, c.world.club(geg).id, club_color(c, geg).0, &c.world.club(geg).short);
+        ui.text(&ui.fit(&c.world.club(geg).name, 14.0, nw), r.x + 148.0, y, 14.0, Theme::text());
         let ort = if x.neutral { t("ui.vk.neutral") } else if heim { t("ui.vk.heim") } else { t("ui.vk.auswaerts") };
-        ui.text_center(ort, r.x + lw * 0.30 + 192.0, y, 13.0, Theme::text2());
+        ui.text_center(ort, r.x + nw + 166.0, y, 13.0, Theme::text2());
         if x.f.hg >= 0 {
             let (g, gg) = if heim { (x.f.hg, x.f.ag) } else { (x.f.ag, x.f.hg) };
             let gewonnen = x.pens.map(|(ph, pa)| if heim { ph > pa } else { pa > ph });
             let col = match gewonnen { Some(true) => Theme::gut(), Some(false) => Theme::problem(), None if g > gg => Theme::gut(), None if g == gg => Theme::achtung(), None => Theme::problem() };
-            draw_circle(r.x + lw * 0.30 + 222.0, y - 4.0, 5.0, col);
+            draw_circle(r.x + nw + 194.0, y - 4.0, 5.0, col);
             // home goals first, as on the match page beside it (jondebeton 22.12.: the same away match read 2–1 here and 1–2 there)
-            ui.text(&format!("{}{}–{}", if x.pens.is_some() { t("ui.vk.elfmeter_kurz") } else { "" }, x.f.hg, x.f.ag), r.x + lw * 0.30 + 232.0, y, 13.0, Theme::text()); // roh
+            ui.text(&format!("{}{}–{}", if x.pens.is_some() { t("ui.vk.elfmeter_kurz") } else { "" }, x.f.hg, x.f.ag), r.x + nw + 204.0, y, 13.0, Theme::text()); // roh
         }
-        ui.text(&ui.fit(&x.wettbewerb, 12.0, lw * 0.70 - 290.0), r.x + lw * 0.30 + 282.0, y, 12.0, Theme::gedaempft());
+        let ww = lw - nw - 262.0;
+        let g = (12.0 * ww / ui.measure(&x.wettbewerb, 12.0).max(1.0)).clamp(10.0, 12.0);
+        ui.text(&ui.fit(&x.wettbewerb, g, ww), r.x + nw + 250.0, y, g, Theme::gedaempft());
     }
-    if let Some(x) = fx.get(wahl) { spiel_detail(ui, c, x, Rect::new(r.x + lw + 8.0, r.y + 50.0, r.w - lw - 24.0, r.h - 110.0)); }
+    klick
 }
 /// One match of a club's list: the fixture, its competition with round and leg, neutral ground and penalties.
 pub struct VereinsSpiel { pub wo: Wo, pub f: crate::world::Fixture, pub wettbewerb: String, pub neutral: bool, pub pens: Option<(u8, u8)> }
@@ -229,6 +242,7 @@ pub fn spiele_des_vereins(c: &Career, k: usize) -> Vec<VereinsSpiel> {
             let paare = cu.fx.iter().filter(|y| y.stage == x.stage && y.leg <= 1).count();
             let mut w = format!("{} · {}", cu.name, crate::cups::runden_name(cu, x.stage, paare)); // roh
             if x.leg == 1 { w = format!("{w} · {}", crate::inhalt::t("ui.vk.hinspiel")); } else if x.leg == 2 { w = format!("{w} · {}", crate::inhalt::t("ui.vk.rueckspiel")); } // roh
+            if k == c.own && x.f.hg < 0 && (c.world.ist_amateur(x.f.h) || c.world.ist_amateur(x.f.a)) { w = format!("{w} · {}", crate::inhalt::t("ui.kal.simuliert")); } // roh
             fx.push(VereinsSpiel { wo: Wo::Pokal(ki), f: x.f, wettbewerb: w, neutral: x.neutral, pens: x.pens });
         }
     }
@@ -702,7 +716,9 @@ fn neuzugang_details(ui: &mut Ui, v: &mut View, c: &mut Career, f: &crate::meile
         _ if f.abloese > 0.0 => money(f.abloese),
         _ => t("ui.feier.d.ablosefrei").to_string(),
     };
-    let mut zeilen = vec![(t("ui.feier.d.abloese").to_string(), ablose)];
+    // a swap: who went the other way, and a fee only when there was one
+    let mut zeilen: Vec<(String, String)> = f.tausch.iter().map(|q| (t("tf.gt.abschnitt").to_string(), q.clone())).collect();
+    if f.tausch.is_none() || f.abloese > 0.0 { zeilen.push((t("ui.feier.d.abloese").to_string(), ablose)); }
     if let Some(l) = pl.leihe.as_ref().filter(|l| l.von != c.own && l.option > 0.0) { zeilen.push((t(if l.pflicht { "ui.feier.d.kaufpflicht" } else { "ui.feier.d.kaufoption" }).to_string(), money(l.option))); }
     zeilen.push((t("ui.feier.d.gehalt").to_string(), if crate::world::geldanzeige().woche { crate::world::lohn(pl.wage) } else { crate::tf!("ui.vh.pro_jahr", money(pl.wage)) }));
     zeilen.push((t("ui.feier.d.bis").to_string(), crate::date::short(pl.contract_end, 333)));
@@ -723,8 +739,8 @@ fn neuzugang_details(ui: &mut Ui, v: &mut View, c: &mut Career, f: &crate::meile
         ui.text(&ui.fit(namen[i], 15.0, q.w - 110.0), q.x + 16.0, y, 15.0, Theme::text());
         let bx = q.x + q.w - 90.0;
         rrect(bx, y - 10.0, 50.0, 8.0, 4.0, Theme::linie());
-        rrect(bx, y - 10.0, 50.0 * (wert / 99.0).clamp(0.05, 1.0), 8.0, 4.0, Theme::gut());
-        ui.text_right(&format!("{wert:.0}"), q.x + q.w - 16.0, y, 15.0, Theme::text());
+        rrect(bx, y - 10.0, 50.0 * (wert / 99.0).clamp(0.05, 1.0), 8.0, 4.0, if crate::ui::wert_stufe(wert) == 0 { Theme::text2() } else { Theme::wert(wert) });
+        ui.wert_rechts(wert, q.x + q.w - 16.0, y, 15.0);
         y += 28.0;
     }
     if !beste.is_empty() { y += 12.0; }

@@ -87,18 +87,18 @@ impl Career {
         beste.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
         // 4-3-3 balanced by position, at most club_cap per club
         let cap = kf("week.club_cap") as usize;
+        // the best grade picks first, whatever his line: going line by line, three team-mates further back used up the cap and
+        // an 8.5 striker stayed out for a 6.4 (Kai 27.12.)
+        let mut frei = [1usize, 4, 3, 3];
         let mut elf: Vec<usize> = vec![];
-        for (teil, n) in [(0usize, 1usize), (1, 4), (2, 3), (3, 3)] {
-            let mut genommen = 0;
-            for x in &beste {
-                if genommen >= n { break; }
-                let pl = &self.world.players[x.0];
-                if crate::world::part_of(&pl.pos) != teil || elf.contains(&x.0) { continue; }
-                if elf.iter().filter(|&&q| self.world.players[q].team == pl.team).count() >= cap { continue; }
-                elf.push(x.0);
-                genommen += 1;
-            }
+        for x in &beste {
+            let pl = &self.world.players[x.0];
+            let teil = crate::world::part_of(&pl.pos);
+            if frei[teil] == 0 || elf.iter().filter(|&&q| self.world.players[q].team == pl.team).count() >= cap { continue; }
+            frei[teil] -= 1;
+            elf.push(x.0);
         }
+        elf.sort_by_key(|&p| crate::world::part_of(&self.world.players[p].pos)); // the card shows them from the keeper up
         let meine: Vec<String> = elf.iter().filter(|&&p| self.world.players[p].team == self.own as i32).map(|&p| self.world.players[p].name.clone()).collect();
         for &p in &elf {
             let id = self.world.players[p].id;
@@ -298,6 +298,25 @@ mod tests {
         c.world.players[wer[0]].rsum = 219.0;
         let r = c.award_rennen("ballon", 1.0); // roh
         assert!(r.iter().find(|x| x.0 == wer[0]).unwrap().1 > stark + 0.2);
+    }
+    /// Kai 27.12.: three team-mates further back must not cost the best striker of the round his place.
+    #[test]
+    fn elf_nimmt_die_besten_noten_zuerst() {
+        let mut c = Career::new(crate::world::testwelt(7), 0, "Test");
+        while crate::date::weekday(c.world.day) != 1 { c.world.day += 1; }
+        let l = c.league();
+        let von = |c: &Career, club: usize, teil: usize| -> Vec<usize> { c.world.clubs[club].squad.iter().copied().filter(|&p| crate::world::part_of(&c.world.players[p].pos) == teil).collect() };
+        let teams = c.world.leagues[l].teams.clone();
+        // everybody else gets a 6.5, three defenders of our club a 7.5 and its striker an 8.5
+        c.world.noten_woche = teams.iter().flat_map(|&t| (0..4).flat_map(move |k| (0..4).map(move |i| (t, k, i)))).filter_map(|(t, k, i)| von(&c, t, k).get(i).map(|&p| (p, 6.5, 0))).collect();
+        let (abwehr, sturm) = (von(&c, c.own, 1), von(&c, c.own, 3)[0]);
+        for &p in &abwehr[..3] { c.world.noten_woche.push((p, 7.5, 0)); }
+        c.world.noten_woche.push((sturm, 8.5, 2));
+        c.ehrungen_woche();
+        assert!(c.letzte_elf.contains(&c.world.players[sturm].id), "the best grade is in");
+        let elf: Vec<usize> = c.letzte_elf.iter().map(|id| c.world.players.iter().position(|p| p.id == *id).unwrap()).collect();
+        assert_eq!(elf.iter().map(|&p| crate::world::part_of(&c.world.players[p].pos)).collect::<Vec<_>>(), [0, 1, 1, 1, 1, 2, 2, 2, 3, 3, 3]);
+        assert_eq!(elf.iter().filter(|&&p| c.world.players[p].team == c.own as i32).count(), 3, "still at most three of a club");
     }
     #[test]
     fn woche_monat_saison() {

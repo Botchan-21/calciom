@@ -184,8 +184,11 @@ pub(super) fn finanzen(ui: &mut Ui, v: &mut View, c: &mut Career) {
         // the pyramid (Fabian 24.11.): an investor above all, then main sponsor, kit, stadium name, two secondary
         // sponsors and four boards; open places say so
         ui.card_titled(r, crate::inhalt::t("ui.sponsor.pyramide"), Theme::gold());
-        let mut yy = r.y + 58.0;
-        let zeile = (r.h - 70.0) / (11.0 + c.wi.investor.is_some() as u8 as f32);
+        // every row has room for the condition of the bonus: on a low window the card scrolls (Kai 27.12.)
+        let zeile = ((r.h - 70.0) / (11.0 + c.wi.investor.is_some() as u8 as f32)).max(42.0);
+        let la = innen(r);
+        let sl = bereich(ui, v, la);
+        let mut yy = r.y + 58.0 - sl;
         if let Some(inv) = &c.wi.investor {
             rrect(r.x + 10.0, yy - 18.0, r.w - 20.0, zeile - 4.0, 6.0, alpha(Theme::gold(), 0.18));
             ui.text_semi(&format!("{}: {}", crate::inhalt::t("ui.sponsor.investor"), inv.name), r.x + 18.0, yy, 16.0, Theme::text());
@@ -203,7 +206,7 @@ pub(super) fn finanzen(ui: &mut Ui, v: &mut View, c: &mut Career) {
                         ui.text_semi(&ui.fit(&format!("{art_t}: {}", sp.name), 16.0, r.w * 0.48 - einzug), r.x + 18.0 + einzug, yy, 16.0, Theme::text());
                         ui.text_right(&crate::tf!("ui.sponsor.zeile", money(sp.jahr), date::season_label(sp.bis), money(sp.bonus)), r.x + r.w - 18.0, yy, 13.0, Theme::text2());
                         // the condition, and where its bonus goes (a click: account → transfers → wages → infrastructure)
-                        if sp.bonus > 0.0 && zeile >= 36.0 {
+                        if sp.bonus > 0.0 {
                             ui.text(&ui.fit(&crate::wirtschaft::bedingung_text(sp.bedingung), 12.0, r.w - 190.0 - einzug), r.x + 18.0 + einzug, yy + 17.0, 12.0, Theme::gedaempft());
                             if ui.button(Rect::new(r.x + r.w - 168.0, yy + 4.0, 150.0, 20.0), &format!("→ {}", crate::wirtschaft::ziel_t(sp.ziel)), false) {
                                 if let Some(x) = c.wi.vertraege.iter_mut().find(|x| x.name == sp.name && x.art == sp.art) { x.ziel = (x.ziel + 1) % 4; }
@@ -217,6 +220,7 @@ pub(super) fn finanzen(ui: &mut Ui, v: &mut View, c: &mut Career) {
                 yy += zeile;
             }
         }
+        bereich_ende(la, sl, yy - 20.0);
         let r2 = Rect::new(x0() + cbreite() * 0.5 + 10.0, y, cbreite() * 0.5 - 6.0, hoehe() - y - 16.0);
         ui.card_titled(r2, crate::inhalt::t("as.reiter.angebote"), Theme::akzent());
         let mut yy = r2.y + 60.0;
@@ -229,7 +233,8 @@ pub(super) fn finanzen(ui: &mut Ui, v: &mut View, c: &mut Career) {
             ui.text_semi(&format!("{}: {}", crate::wirtschaft::sponsor_de_t()[sp.art as usize], sp.name), r2.x + 14.0, yy, 18.0, Theme::text());
             ui.text(&crate::tf!("ui.pages.im_jahr_bis_noch_tage", money(sp.jahr), date::season_label(sp.bis), sp.frist.saturating_sub(abs)), r2.x + 14.0, yy + 24.0, 15.0, Theme::text2());
             let beschreibung = crate::wirtschaft::marke(&sp.name).map(|m| m.beschreibung.clone()).unwrap_or_default();
-            ui.text(&ui.fit(&format!("{} · {beschreibung}", crate::wirtschaft::bedingung_text(sp.bedingung)), 13.0, r2.w - 28.0), r2.x + 14.0, yy + 44.0, 13.0, Theme::gedaempft());
+            let zusatz = if sp.bonus > 0.0 { crate::tf!("ui.sponsor.bedingung_zeile", money(sp.bonus), crate::wirtschaft::bedingung_text(sp.bedingung), beschreibung) } else { beschreibung };
+            ui.text(&ui.fit(&zusatz, 13.0, r2.w - 28.0), r2.x + 14.0, yy + 44.0, 13.0, Theme::gedaempft());
             if ui.button(Rect::new(r2.x + r2.w - 150.0, yy - 14.0, 136.0, 32.0), crate::inhalt::t("lb.aktion.annehmen"), false) { match c.sponsor_annehmen(i) { Ok(()) => v.toast(crate::inhalt::t("ui.pages.vertrag_unterschrieben"), true), Err(e) => v.toast(&e, false) } break; }
             yy += 20.0;
             // the talks (Fabian: sliders like with contracts): sum, years, bonus, and the sponsor's mood as a word and a bar

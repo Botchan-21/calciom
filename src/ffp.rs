@@ -185,6 +185,21 @@ impl Career {
             _ => 0.0,
         }
     }
+    /// The TV money of the whole season for the forecast: the expected place's money moves towards the current place's as the
+    /// league goes on. One month's money times twelve would book a bad start for a whole year.
+    pub fn tv_jahr(&self) -> f64 {
+        if !self.feature("tv_platz") { return self.tv_monat() * 12.0; } // roh
+        let grund = self.tv_grund_monat() * 12.0;
+        let erwartet = if self.world.geld > 0 { self.club().tv } else { grund };
+        let l = self.league();
+        let tab = self.world.table(l);
+        let Some(i) = tab.iter().position(|r| r.club == self.own) else { return erwartet };
+        let spiele = self.world.leagues[l].fixtures.iter().filter(|x| x.h == self.own || x.a == self.own).count().max(1);
+        // below the average no season's end pays the held back share (praemien.rs tv_zuschlag_saison)
+        let d = self.tv_abweichung(i + 1);
+        let d = if d < 0.0 { d * (1.0 - f("praemien", "liga_tv.zuschlag_faktor") as f64) } else { d };
+        erwartet + (grund * (1.0 + d) - erwartet) * (tab[i].p as f64 / spiele as f64).min(1.0)
+    }
     /// Season end: the other clubs' TV money moves with their place, against the place their TV income stands for. Nothing is added or lost.
     pub fn tv_platz_ki(&mut self) {
         if !self.feature("tv_platz") { return; } // roh
@@ -261,6 +276,28 @@ mod tests {
         c.tv_platz_ki();
         assert!((summe(&c) - vor).abs() < 1.0, "nothing added or lost");
         assert!(c.world.clubs.iter().zip(&b1).any(|(x, b)| (x.balance - b).abs() > 1000.0));
+    }
+    /// The forecast fell from 167 to 67 million within a month: from the fifth match on it took one month's TV money by the
+    /// place of that day times twelve.
+    #[test]
+    fn schlechter_start_senkt_die_tv_prognose_nur_anteilig() {
+        let w = crate::world::testwelt(7);
+        let own = w.clubs.iter().position(|c| c.name.contains("Bayern")).unwrap();
+        let mut c = Career::new(w, own, "Test");
+        assert!(c.world.geld > 0 && c.feature("tv_platz"));
+        let l = c.league();
+        let tv = |c: &Career| c.einnahmen_mix()[0].1;
+        let spiele: Vec<usize> = { let f = &c.world.leagues[l].fixtures; let mut v: Vec<usize> = (0..f.len()).filter(|&i| f[i].h == own || f[i].a == own).collect(); v.sort_by_key(|&i| f[i].day); v };
+        let spielen = |c: &mut Career, n: usize, sieg: bool| for &i in &spiele[..n] { let f = &mut c.world.leagues[l].fixtures[i]; (f.hg, f.ag) = if (f.h == own) == sieg { (3, 0) } else { (0, 3) }; };
+        let vor = tv(&c);
+        spielen(&mut c, 5, false);
+        let jetzt = tv(&c);
+        assert!(jetzt < vor && jetzt > vor * 0.8, "five defeats: {} -> {}", money(vor), money(jetzt));
+        // after the last match the forecast is what the place pays: month by month, and the extra for a good place
+        spielen(&mut c, spiele.len(), false);
+        assert!((tv(&c) - c.tv_monat() * 12.0).abs() < 1.0, "last: {} {}", money(tv(&c)), money(c.tv_monat() * 12.0));
+        spielen(&mut c, spiele.len(), true);
+        assert!((tv(&c) - c.tv_grund() * (1.0 + c.tv_abweichung(1))).abs() < 1.0, "champion: {}", money(tv(&c)));
     }
     /// The TV money fell from 40 to 23 million after a good European season: prizes, sales and loans counted as regular
     /// income and pulled the money scale down.

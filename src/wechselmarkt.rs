@@ -63,7 +63,7 @@ impl Career {
         let pl = &self.world.players[p];
         let (lv, rep) = (self.club().level, self.club().rep);
         let punkte = |c: usize| (if pl.nat != 0 && self.world.land_nat(self.world.clubs[c].league) == pl.nat { 8.0 } else { 0.0 }) + 10.0 * zufall(&["wunschverein", &pl.id.to_string(), &c.to_string()]); // roh
-        (0..self.world.clubs.len()).filter(|&c| { let k = &self.world.clubs[c]; c != self.own && self.world.erste_von(c).is_none() && k.level >= lv + r("ziel_level") && (k.level - pl.ovr).abs() <= r("ziel_abstand") && k.rep >= rep + r("ziel_ruf") && k.balance >= pl.value })
+        (0..self.world.clubs.len()).filter(|&c| { let k = &self.world.clubs[c]; c != self.own && self.world.erste_von(c).is_none() && k.level >= lv + r("ziel_level") && (k.level - pl.ovr).abs() <= r("ziel_abstand") && k.rep >= rep + r("ziel_ruf") && k.balance >= pl.value && !self.rivale_tabu(p, self.own, c) })
             .max_by(|a, b| punkte(*a).partial_cmp(&punkte(*b)).unwrap())
     }
     /// Share of minutes in his last matches, None when there are too few to judge or he was out injured lately.
@@ -120,6 +120,7 @@ impl Career {
         match key {
             "freigabe" => {
                 self.wm.wuensche[i].stand = 1;
+                self.wieder_verkaeuflich(p);
                 if self.verkauf_gesperrt(p).is_none() { self.world.players[p].listed = true; }
                 self.versprechen_geben(p, crate::id("freigabe"));
                 self.beziehung(p, 3.0, t("ui.wm.wunsch.freigabe"));
@@ -201,7 +202,7 @@ impl Career {
             if zufall(&["zielangebot", &w.id.to_string(), &woche]) >= r("zielangebot") { continue; } // roh
             let pl = &self.world.players[p];
             let fee = round_money(pl.value * (0.95 + 0.25 * zufall(&["zielhoehe", &w.id.to_string(), &woche])) as f64); // roh
-            if self.world.clubs[w.ziel].balance < fee || pl.profil.mindestpreis > fee || self.inbox.iter().any(|m| !m.done && matches!(m.action, Action::TransferOffer { pid, .. } if pid == p)) { continue; }
+            if self.world.clubs[w.ziel].balance < fee || self.kein_platz(w.ziel, p).is_some() || pl.profil.mindestpreis > fee || self.inbox.iter().any(|m| !m.done && matches!(m.action, Action::TransferOffer { pid, .. } if pid == p)) { continue; }
             let (n, cn, wert) = (pl.name.clone(), self.world.clubs[w.ziel].name.clone(), money(pl.value));
             let k = self.wm_text("ui.wm.wunsch.angebot", p);
             let text = format!("{}\n\n{}", crate::tf!(&k, cn.clone(), money(fee), n.clone(), wert), self.haltung_text(p, w.ziel));
@@ -248,7 +249,7 @@ impl Career {
                 && !matches!(crate::berater::typ(pl), 0 | 3) && bedarf.contains(&crate::kimarkt::gruppe(&pl.pos)) && self.kaderrolle(p) >= 1
         }).map(|p| (zufall(&["klient", &self.world.players[p].id.to_string(), &woche]) + self.berater_beziehung(p) * 0.1, p)).collect(); // roh
         kand.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
-        let Some(p) = kand.into_iter().take(20).map(|x| x.1).find(|&p| self.can_open(p).is_ok() && self.verkauf_gesperrt(p).is_none()) else { return };
+        let Some(p) = kand.into_iter().take(20).map(|x| x.1).find(|&p| self.can_open(p).is_ok() && self.verkauf_gesperrt(p).is_none() && !self.rivale_tabu(p, self.world.players[p].team as usize, self.own)) else { return };
         self.wm.angebot = abs;
         let von = self.berater_name(p);
         let k = self.wm_text("ui.wm.klient.text", p);
@@ -374,6 +375,8 @@ impl Career {
         let pl = &self.world.players[p];
         let Some(l) = pl.leihe.clone() else { return false };
         if l.option <= 0.0 || pl.team < 0 || pl.team == self.own as i32 || pl.team as usize == l.von { return false; }
+        // he has signed with someone else for the summer: only an obligation still counts
+        if !l.pflicht && self.fester_wechsel(p).is_some() { return false; }
         let c = pl.team as usize;
         let k = &self.world.clubs[c];
         let will = k.balance >= l.option && pl.ovr >= k.level - r("zieht_staerke_unter") && pl.value >= l.option * r("zieht_wert") as f64 && pl.apps as f32 >= r("zieht_spiele");
@@ -591,5 +594,48 @@ mod tests {
         c.msg(2, "x", "y", "z", Career::wm_wahl("berater:klient", q, &[("verhandeln", "a"), ("nein", "b")]));
         c.posteingang_tag();
         assert!(!c.inbox[0].done);
+    }
+    /// Discord 27.12.: Boca was offered River's players. No offer goes across a derby, either way, unless the player is on the transfer list.
+    #[test]
+    fn kein_angebot_ueber_das_derby() {
+        let mut c = karriere();
+        let v = |c: &Career, n: &str| c.world.clubs.iter().position(|x| x.name == n).unwrap();
+        let (boca, river) = (v(&c, "CA Boca Juniors"), v(&c, "CA River Plate"));
+        c.own = boca;
+        c.world.day = 10;
+        assert_eq!(c.world.derby(boca, river), Some("Superclásico"));
+        // only River has money, and only River's players are worth anything
+        let lv = c.club().level;
+        for (k, x) in c.world.clubs.iter_mut().enumerate() { x.balance = if k == river { 1e12 } else { 0.0 }; }
+        for x in c.world.players.iter_mut() { if x.team == river as i32 { x.value = 1e6; x.ovr = lv + 1.0; } else if x.team != boca as i32 { x.value = 0.0; } }
+        // an adviser calls for somebody outside his club's first eleven
+        for p in c.world.clubs[river].squad.clone().into_iter().take(11) { c.world.players[p].ovr = lv + 3.0; }
+        c.world.clubs[river].level = lv + 3.0;
+        c.world.clubs[river].rep = c.club().rep + 20.0;
+        // our regulars are just below the club's level: that is the gap an adviser calls about
+        for p in c.squad() { c.world.players[p].ovr = lv - 0.5; }
+        c.world.clubs[boca].balance = 1e9;
+        let lauf = |c: &Career, liste: bool| {
+            let mut c = c.clone();
+            for x in c.world.players.iter_mut() { x.listed = liste; }
+            for i in 0..60 { c.world.day = 10 + i % 20; c.world.season += (i % 20 == 0) as u32; c.transfer_budget = 1e9; c.wm_anruf_angebot(); c.angebote_woche(); for p in c.squad() { c.world.players[p].listed = liste; } }
+            let an_uns = c.inbox.iter().filter(|m| matches!(&m.action, Action::Wahl { art, bezug, .. } if art == "berater:klient" && c.world.players[bezug[0]].team == river as i32)).count();
+            let fuer_uns = c.inbox.iter().filter(|m| matches!(m.action, Action::TransferOffer { club, .. } if club == river)).count();
+            (an_uns, fuer_uns)
+        };
+        assert_eq!(lauf(&c, false), (0, 0));
+        let (a, f) = lauf(&c, true);
+        assert!(a > 0 && f > 0, "from the list it still goes: {a} {f}");
+        let p = c.squad()[0];
+        assert_ne!(c.wunschverein(p), Some(river));
+        // the same names in two countries are no derby, and his stance on the move is 25 better then
+        let wert = c.haltung(p, river).wert;
+        assert!(c.haltung(p, river).gruende.contains(&("rivale", -1)));
+        assert!(c.haltung_text(p, river).contains(&crate::tf!("gs.angebot.grund.rivale.minus", "CA River Plate")));
+        let l = c.world.clubs[river].league;
+        c.world.clubs[boca].league = (0..c.world.leagues.len()).find(|&x| c.world.leagues[x].land != c.world.leagues[l].land).unwrap();
+        assert_eq!(c.world.derby(boca, river), None);
+        assert_eq!(c.haltung(p, river).wert, wert + 25);
+        assert_eq!(c.wunschverein(p), Some(river), "the only club that could pay him");
     }
 }

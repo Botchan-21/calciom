@@ -73,7 +73,7 @@ pub fn player_modal(ui: &mut Ui, v: &mut View, c: &mut Career, p: usize) {
     for (i, (k, val)) in items.iter().enumerate() {
         let x = r.x + 24.0 + i as f32 * 146.0;
         ui.text_semi(k, x, y, 13.0, Theme::gedaempft());
-        ui.title(val, x, y + 30.0, (24.0 * 140.0 / ui.measure_title(val, 24.0).max(1.0)).min(24.0), if i == 0 { Theme::skala((lo + hi) / 2.0) } else { Theme::text() });
+        ui.title(val, x, y + 30.0, (24.0 * 140.0 / ui.measure_title(val, 24.0).max(1.0)).min(24.0), if i == 0 { Theme::wert_spanne((lo, hi)) } else { Theme::text() });
     }
     schaetz_tipp(ui, c, p, Rect::new(r.x + 24.0, y - 14.0, 130.0, 50.0));
     y += 70.0;
@@ -127,7 +127,8 @@ pub fn player_modal(ui: &mut Ui, v: &mut View, c: &mut Career, p: usize) {
     }
     y += 44.0;
     ui.text_semi(crate::inhalt::t("ui.wort.gross_saison"), r.x + 24.0, y, 14.0, Theme::gedaempft());
-    ui.text(&crate::tf!("ui.pages.spiele_tore_vorlagen_note", pl.apps, pl.goals, pl.assists, if pl.rn > 0 { format!("{:.2}", pl.avg_rating()) } else { "–".into() }), r.x + 24.0, y + 26.0, 18.0, Theme::text());
+    let (spiele, tore, vorlagen) = pl.saison_zahlen();
+    ui.text(&crate::tf!("ui.pages.spiele_tore_vorlagen_note", spiele, tore, vorlagen, if pl.rn > 0 { format!("{:.2}", pl.avg_rating()) } else { "–".into() }), r.x + 24.0, y + 26.0, 18.0, Theme::text());
     for (j, rt) in pl.last.iter().enumerate() { ui.note_pill(r.x + 50.0 + j as f32 * 52.0, y + 56.0, *rt); }
     y += 90.0;
     if c.know_of(p) < 1.0 && !own {
@@ -137,7 +138,7 @@ pub fn player_modal(ui: &mut Ui, v: &mut View, c: &mut Career, p: usize) {
     let by = r.y + r.h - 60.0;
     if own {
         if ui.button(Rect::new(r.x + 24.0, by, 180.0, 40.0), crate::inhalt::t("aktion.verlaengern"), false) { match c.open_neg(p) { Ok(i) => { v.modal = Modal::Neg(i); return; } Err(e) => v.toast(&e, false) } }
-        if ui.button(Rect::new(r.x + 216.0, by, 180.0, 40.0), if pl.listed { crate::inhalt::t("kue.btn.liste_aus") } else { crate::inhalt::t("ui.pages.auf_transferliste") }, pl.listed) { c.world.players[p].listed = !pl.listed; }
+        if ui.button(Rect::new(r.x + 216.0, by, 180.0, 40.0), if pl.listed { crate::inhalt::t("kue.btn.liste_aus") } else { crate::inhalt::t("ui.pages.auf_transferliste") }, pl.listed) { c.wieder_verkaeuflich(p); c.world.players[p].listed = !pl.listed; }
         ui.text(&crate::tf!("liga.nummer", pl.no), r.x + 560.0, by - 72.0, 15.0, Theme::text2());
         if ui.button(Rect::new(r.x + 676.0, by - 90.0, 26.0, 26.0), "−", false) { if let Err(e) = c.rueckennummer(p, -1) { v.toast(&e, false); } }
         if ui.button(Rect::new(r.x + 706.0, by - 90.0, 26.0, 26.0), "+", false) { if let Err(e) = c.rueckennummer(p, 1) { v.toast(&e, false); } }

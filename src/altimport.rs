@@ -63,6 +63,7 @@ pub fn importieren(json: &Value, alt: &Path, welt: &Path) -> Result<Career, Stri
         if fx.is_empty() { nachholen.push(l); continue; }
         let teams = c.world.leagues[l].teams.clone();
         c.world.leagues[l].fixtures = fx.into_iter().filter(|f| teams.contains(&f.h) && teams.contains(&f.a)).collect();
+        c.world.vergangene_nachsetzen(l, tag, tag + 1); // left unplayed there before its day
         c.world.leagues[l].basis = alt_lg["basis"].as_object().into_iter().flatten().filter_map(|(id, r)| {
             let k = *club_ix.get(&id.parse::<u32>().ok()?)?;
             let z: Vec<i32> = r.as_array()?.iter().map(|x| x.as_i64().unwrap_or(0) as i32).collect();
