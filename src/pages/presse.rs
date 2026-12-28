@@ -3,6 +3,7 @@ use super::*;
 // ================================================================ Presse
 pub(super) fn presse(ui: &mut Ui, v: &mut View, c: &mut Career) {
     tabs(ui, v, &[crate::inhalt::t("zentrale.k.schlagzeilen"), crate::inhalt::t("vorbereitung.pk")]);
+    dialog_knopf(ui, v, c, Rect::new(x0() + cbreite() - 232.0, seite_oben() - 44.0, 228.0, 32.0), "presse", "ui.dialog.presse");
     if v.tab == 1 || c.press.is_some() && v.tab == 0 && false { }
     if v.tab == 1 {
         press_card(ui, v, c, Rect::new(x0() + 4.0, seite_oben(), cbreite(), hoehe() - seite_oben() - 16.0));

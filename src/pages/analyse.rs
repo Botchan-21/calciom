@@ -130,10 +130,11 @@ fn saison_seite(ui: &mut Ui, v: &mut View, c: &Career) {
 }
 
 pub(super) fn analyse_seite(ui: &mut Ui, v: &mut View, c: &mut Career) {
-    tabs(ui, v, &[crate::inhalt::t("ui.verlauf.reiter_spiel"), crate::inhalt::t("ui.verlauf.reiter_verlauf"), crate::inhalt::t("ui.saison.reiter")].into_iter().chain(c.feature("fl27_werte").then(|| crate::inhalt::t("ui.werte.reiter"))).collect::<Vec<_>>()); // roh
-    if v.tab == 3 && c.feature("fl27_werte") { werte_seite(ui, v, c); return; } // roh
+    tabs(ui, v, &[crate::inhalt::t("ui.verlauf.reiter_spiel"), crate::inhalt::t("ui.verlauf.reiter_verlauf"), crate::inhalt::t("ui.saison.reiter"), crate::inhalt::t("ui.erklaerung.titel")].into_iter().chain(c.feature("fl27_werte").then(|| crate::inhalt::t("ui.werte.reiter"))).collect::<Vec<_>>()); // roh
+    if v.tab == 4 && c.feature("fl27_werte") { werte_seite(ui, v, c); return; } // roh
     if v.tab == 1 { verlauf_seite(ui, c); return; }
     if v.tab == 2 { saison_seite(ui, v, c); return; }
+    if v.tab == 3 { erklaerung_seite(ui, c); return; }
     let (l, r) = links_rechts();
     let Some(res) = c.last_result.clone() else { ui.card_titled(l, crate::inhalt::t("menu.analyse.titel"), Theme::akzent()); ui.text(crate::inhalt::t("spielbericht.kein_spiel"), l.x + 14.0, l.y + 64.0, 16.0, Theme::text2()); return; };
     spielbericht(ui, v, c, &res, l, r);
@@ -259,4 +260,38 @@ fn spielbericht(ui: &mut Ui, v: &mut View, c: &Career, res: &crate::world::Match
         if ui.hit(rr) { v.modal = Modal::Player(p); }
     }
     bereich_ende(ra, sr, r.y + 70.0 + n.len() as f32 * zeile - sr);
+}
+
+/// Why the last match went the way it did (ereignisse.rs letzte_erklaerung): the scenario in one line,
+/// then what worked and what did not, side by side.
+fn erklaerung_seite(ui: &mut Ui, c: &Career) {
+    use crate::inhalt::t;
+    let ganz = Rect::new(x0() + 4.0, seite_oben(), cbreite(), hoehe() - seite_oben() - 16.0);
+    let Some((szenario, positiv, negativ)) = c.letzte_erklaerung() else {
+        ui.card_titled(ganz, t("ui.erklaerung.titel"), Theme::akzent());
+        ui.text(t("ui.erklaerung.leer"), ganz.x + 16.0, ganz.y + 70.0, 16.0, Theme::text2());
+        return;
+    };
+    let kopf = Rect::new(ganz.x, ganz.y, ganz.w, 92.0);
+    ui.card(kopf);
+    draw_rectangle(kopf.x + 12.0, kopf.y, kopf.w - 24.0, 3.0, Theme::akzent());
+    ui.text_semi(t("ui.erklaerung.titel"), kopf.x + 16.0, kopf.y + 30.0, 14.0, Theme::gedaempft());
+    let mut y = kopf.y + 58.0;
+    for z in ui.wrap(&szenario, 19.0, kopf.w - 32.0).into_iter().take(2) {
+        ui.title(&z, kopf.x + 16.0, y, 19.0, Theme::text());
+        y += 24.0;
+    }
+    let (l, r) = (Rect::new(ganz.x, ganz.y + 104.0, ganz.w / 2.0 - 6.0, ganz.h - 104.0),
+                  Rect::new(ganz.x + ganz.w / 2.0 + 6.0, ganz.y + 104.0, ganz.w / 2.0 - 6.0, ganz.h - 104.0));
+    for (karte, titel, punkte, farbe, zeichen) in [(l, t("ui.erklaerung.positiv"), &positiv, Theme::gut(), "+"), (r, t("ui.erklaerung.negativ"), &negativ, Theme::problem(), "−")] {
+        ui.card_titled(karte, titel, farbe);
+        let mut y = karte.y + 66.0;
+        for punkt in punkte {
+            if y > karte.y + karte.h - 30.0 { break; }
+            draw_circle(karte.x + 26.0, y - 6.0, 11.0, alpha(farbe, 0.18));
+            ui.text_center(zeichen, karte.x + 26.0, y, 16.0, farbe);
+            let n = ui.text_passend(punkt, karte.x + 48.0, y, 15.0, karte.w - 64.0, 3, Theme::text());
+            y += 22.0 * n.max(1) as f32 + 12.0;
+        }
+    }
 }

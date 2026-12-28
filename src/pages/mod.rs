@@ -56,6 +56,7 @@ mod transfermarkt;
 mod verein;
 mod vereinsseite;
 mod verhandlungen;
+mod vertrag;
 mod vorbereitung;
 mod welt;
 mod zentrale;
@@ -108,6 +109,7 @@ use training::*;
 pub use transfermarkt::*;
 use verein::*;
 pub use verhandlungen::*;
+use vertrag::*;
 use vorbereitung::*;
 use welt::*;
 use zentrale::*;
@@ -200,6 +202,7 @@ fn seite_zeichnen(ui: &mut Ui, v: &mut View, c: &mut Career) {
         Page::Spiele => eigener_spielplan(ui, v, c),
         Page::Bilanz => bilanz_seite(ui, v, c),
         Page::Kits => kits_seite(ui, v, c),
+        Page::Vertrag => vertrag_seite(ui, v, c),
     }
 }
 
@@ -304,15 +307,17 @@ mod scroll_t {
         }
         assert!(laender.contains("Frankreich") && laender.len() > 3, "{laender:?}"); // roh
     }
-    /// Gote's eight groups as on the phone: Club carries twelve drawer submenus, every page stands in exactly one
-    /// place except the line-up page, which has four doors (Line-up, Style, Instruction, Set Pieces).
+    /// Gote's eight groups as on the phone: Home carries Contract, History, Analysis, Search and Club World beside
+    /// its three, Club only six drawer submenus (Player, Tactics, Planning, Staff, Training, Medical), and every
+    /// page stands in exactly one place except the line-up page, which has four doors in Tactics (Line-up, Style,
+    /// Instruction, Set Pieces). 66 pages in the menu, the contract page among them; the dialog is an overlay.
     #[test]
     fn menue_jede_seite_einmal() {
         assert_eq!(super::MENU.len(), 8);
         let mut gesehen: Vec<super::Page> = vec![];
         for (g, (name, hs)) in super::MENU.iter().enumerate() {
             assert!(!crate::inhalt::t(name).is_empty(), "{name}");
-            assert_eq!(hs.len(), if g == 2 { 12 } else { hs.len().min(6) }, "{name}");
+            assert_eq!(hs.len(), [3, 8, 6, 4, 2, 5, 6, 3][g], "{name}");
             for h in hs.iter() {
                 assert!(!crate::inhalt::t(h.0).is_empty(), "{}", h.0);
                 for (p, l) in h.1 {
@@ -322,7 +327,7 @@ mod scroll_t {
                 }
             }
         }
-        assert_eq!(gesehen.len(), 65);
+        assert_eq!(gesehen.len(), 66);
     }
     /// Fabian 24.11.: the competition colours of the theme: Premier League purple, Europa League orange, FA Cup red,
     /// Champions League navy, Bundesliga red.

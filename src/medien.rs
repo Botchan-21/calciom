@@ -689,6 +689,10 @@ impl Career {
         let ruhe = |g: &(usize, u32, bool, bool)| g.1 + if g.3 { f("medien", "geruecht.dementi_frist_tage") as u32 } else { f("medien", "geruecht.ruhe_tage") as u32 };
         if self.me.geruechte.iter().any(|g| g.0 == p && abs < ruhe(g)) { return; }
         self.me.geruechte.push((p, abs, echt, false));
+        { let n = self.world.players[p].name.clone();
+          let fakt = format!("{} {}", n, if echt { crate::ereignisse::tt("is wanted by another club.", "wird von einem anderen Klub umworben.") } else { crate::ereignisse::tt("is linked away — no real interest behind it.", "wird weggeschrieben — ohne echtes Interesse dahinter.") });
+          let id = self.welt_ereignis("geruecht", if echt { 1 } else { -1 }, 2, Some(p), club, fakt);
+          self.welt_kanal(id, "media"); self.welt_kanal(id, "inbox"); }
         let n = self.world.players[p].name.clone();
         // the rumour comes from a tabloid journalist of the own country's press (medienpool), else any outlet
         self.journalisten_an();
@@ -887,7 +891,8 @@ impl Career {
         }
     }
     pub fn geruecht_antwort(&mut self, p: usize, key: &str) -> String {
-        if key != crate::id("dementieren") { return crate::inhalt::t("ui.medien.wir_schweigen").into(); }
+        if key != crate::id("dementieren") { self.wahl_merken("geruecht", "ignore", Some(p), 0); return crate::inhalt::t("ui.medien.wir_schweigen").into(); }
+        self.wahl_merken("geruecht", "deny", Some(p), 0);
         if let Some(g) = self.me.geruechte.iter_mut().rev().find(|g| g.0 == p && !g.3) { g.3 = true; g.1 = self.world.season * crate::date::SEASON_DAYS + self.world.day; }
         crate::inhalt::t("ui.medien.dementiert_die_frist_laeuft_45").into()
     }

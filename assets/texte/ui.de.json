@@ -9274,5 +9274,31 @@
  "ui.par.std.freistoss.3": "Kurz",
  "ui.par.meldung.auslaender": "Ausländer: %1 von höchstens %2.",
  "ui.par.meldung.nicht_eu": "Nicht-EU-Spieler: höchstens %1.",
- "ui.par.meldung.heimisch": "Heimisch ausgebildet: %1 (mindestens %2)."
+ "ui.par.meldung.heimisch": "Heimisch ausgebildet: %1 (mindestens %2).",
+ "ui": {
+  "dialog": {
+   "agent": "Gespräch mit dem Berater",
+   "board": "Vorstandssitzung",
+   "interview_nach": "Interview nach dem Spiel",
+   "interview_vor": "Interview vor dem Spiel",
+   "presse": "Pressekonferenz"
+  },
+  "erklaerung": {
+   "leer": "Noch kein Spiel erklärt.",
+   "negativ": "Was weh tat",
+   "positiv": "Was funktionierte",
+   "titel": "Spielerklärung"
+  },
+  "vertrag": {
+   "unter": "Ihr Vertrag mit dem Klub",
+   "seite": "Vertrag"
+  },
+  "x": {
+   "delegieren": "Routine-Antworten an den Stab delegieren",
+   "eigen": "Ihre Stellungnahme",
+   "eigen_leer": "Eine Stellungnahme am Tag.",
+   "kredibilitaet": "Glaubwürdigkeit",
+   "seite": "X"
+  }
+ }
 }

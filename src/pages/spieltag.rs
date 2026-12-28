@@ -546,6 +546,7 @@ pub(super) fn spieltag(ui: &mut Ui, v: &mut View, c: &mut Career) {
                 staerke_zelle(ui, c, *p, *e, r.x + r.w - 40.0, yy - 6.0, 36.0);
                 zuschlag_text(ui, r.x + r.w - 82.0, yy - 1.0, &c.world.players[*p], c.schaetz_hinweis(*p).is_none());
             }
+            if r.h > 430.0 { dialog_knopf(ui, v, c, Rect::new(r.x + 14.0, r.y + r.h - 52.0, r.w - 28.0, 38.0), "interview_vor", "ui.dialog.interview_vor"); }
             let r2 = Rect::new(body.x + body.w * 0.5 + 6.0, body.y, body.w * 0.5 - 6.0, body.h);
             ui.card_titled(r2, crate::inhalt::t("gl.anpfiff"), Theme::gold());
             ui.text(&crate::tf!("ui.pages.deine_startelf", format!("{mine_z:.0}"), FORMATIONS[c.formation], [crate::inhalt::t("ui.wort.defensiv"), crate::inhalt::t("ui.wort.ausgewogen"), crate::inhalt::t("ui.wort.offensiv")][c.tactic.haltung as usize]), r2.x + 14.0, r2.y + 58.0, 17.0, Theme::text());
@@ -902,6 +903,7 @@ pub(super) fn spieltag(ui: &mut Ui, v: &mut View, c: &mut Career) {
                     }
                     y += 30.0;
                 }
+                dialog_knopf(ui, v, c, Rect::new(r2.x + 14.0, r2.y + r2.h - 108.0, r2.w - 28.0, 36.0), "interview_nach", "ui.dialog.interview_nach");
                 if ui.button_gold(Rect::new(r2.x + 14.0, r2.y + r2.h - 64.0, r2.w - 28.0, 48.0), crate::inhalt::t("ui.wort.gross_weiter")) { v.go(Page::Zentrale); return; }
             }
         }
@@ -911,7 +913,7 @@ pub(super) fn spieltag(ui: &mut Ui, v: &mut View, c: &mut Career) {
 
 /// The matchday after our match (Fabian 24.11.): the table with its movement, the day's results, the players of the
 /// match and of the matchday, and the voices on our result.
-fn nach_spieltag(ui: &mut Ui, v: &mut View, c: &Career, mv: &MatchView, r: Rect) {
+fn nach_spieltag(ui: &mut Ui, v: &mut View, c: &mut Career, mv: &MatchView, r: Rect) {
     let t = crate::inhalt::t;
     let l = c.league();
     let tag = c.world.day;
@@ -1003,6 +1005,7 @@ fn nach_spieltag(ui: &mut Ui, v: &mut View, c: &Career, mv: &MatchView, r: Rect)
         ui.note_pill(pr.x + pr.w - 40.0, y + 6.0, *n);
         y += 30.0;
     }
+    dialog_knopf(ui, v, c, Rect::new(pr.x + 14.0, pr.y + pr.h - 102.0, pr.w - 28.0, 36.0), "interview_nach", "ui.dialog.interview_nach");
     if ui.button_gold(Rect::new(pr.x + 14.0, pr.y + pr.h - 58.0, pr.w - 28.0, 44.0), t("ui.wort.gross_weiter")) { v.go(Page::Zentrale); }
 }
 

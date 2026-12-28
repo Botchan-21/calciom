@@ -9,7 +9,7 @@ mod seiten5;
 
 /// Phone UI version, mirrored as UI_VERSION in web/handy.html. The phone reloads
 /// itself once when the served page is older, so a rebuild never leaves a stale UI.
-pub const UI_VERSION: &str = "5.4";
+pub const UI_VERSION: &str = "6.0";
 
 fn t(k: &str) -> &'static str { crate::inhalt::t(k) }
 fn farbe(c: u32) -> String { format!("#{:06x}", c & 0xffffff) }
@@ -23,7 +23,7 @@ pub fn seite(c: &mut Career, name: &str, stand: u64) -> Value {
     nummern(c);
     let kopf = kopf(c, stand);
     // a player profile rides in the page name ("spieler:123"), the route only carries one segment
-    let inhalt = if let Some(q) = name.strip_prefix("ranglisten:") {
+    let mut inhalt = if let Some(q) = name.strip_prefix("ranglisten:") {
         seiten5::ranglisten(c, q.parse().unwrap_or_else(|_| c.league()))
     } else if let Some(q) = name.strip_prefix("vstat:") {
         let (l, vor) = q.split_once(',').map(|(a, b)| (a.parse().unwrap_or_else(|_| c.league()), b == "1"))
@@ -51,6 +51,8 @@ pub fn seite(c: &mut Career, name: &str, stand: u64) -> Value {
             "instruksi" => instruksi(c),
             "setpiece" => setpiece(c),
             "sosial" => sozial(c),
+            "vertrag" => vertrag(c),
+            "dialog" => dialog_seite(c),
             "tabelle" => tabelle(c),
             "markt" => markt(c),
             "training" => training(c),
@@ -101,6 +103,11 @@ pub fn seite(c: &mut Career, name: &str, stand: u64) -> Value {
             _ => json!({"nur_pc": true}),
         }
     };
+    if matches!(name, "spieltag" | "analyse" | "zentrale") {
+        if let Some((sz, pos, neg)) = c.letzte_erklaerung() {
+            inhalt["erklaerung"] = json!({"szenario": sz, "positiv": pos, "negativ": neg});
+        }
+    }
     json!({"kopf": kopf, "seite": inhalt})
 }
 
@@ -1089,7 +1096,7 @@ fn sozial(c: &mut Career) -> Value {
     let konto = |c: &Career, k: &crate::social::Konto| json!({
         "id": k.id, "art": k.art, "name": k.name, "handle": k.handle,
         "follower": crate::social::follower_text(k.follower), "follower_zahl": k.follower,
-        "farbe": farbe(k.farbe), "folgt": c.social_folgt(&k.id),
+        "farbe": farbe(k.farbe), "folgt": c.social_folgt(&k.id), "verifiziert": matches!(k.art.as_str(), "verein"|"liga"|"journalist"|"pundit"|"insider"|"agent"|"media"|"trainer"),
         "p": k.spieler, "fid": k.spieler.and_then(|p| c.world.players.get(p)).map(|pl| pl.id),
         "vid": k.verein.map(|v| c.world.clubs[v].id),
         "verein": k.verein.map(|v| c.world.clubs[v].short.clone()),
@@ -1110,6 +1117,8 @@ fn sozial(c: &mut Career) -> Value {
             "id": e.id, "art": e.art,
             "optionen": Career::ereignis_optionen(&e.art).into_iter().map(|o| json!({"key": o.0, "name": o.1})).collect::<Vec<_>>() }));
         json!({"id": b.id, "autor": konto(c, &k), "text": b.text, "art": b.art, "ton": b.ton,
+            "wichtig": b.wichtig, "optionen": c.x_optionen(b.id).into_iter().map(|o| json!({"key": o.0, "label": o.1})).collect::<Vec<_>>(),
+            "reposts": crate::social::follower_text(b.likes / 7 + 3), "views": crate::social::follower_text(b.likes * 23 + 900),
             "foto": b.foto.as_ref().and_then(|d| c.ingame_bilder.iter().position(|x| &x.datei == d)),
             "foto_url": b.foto.as_ref().and_then(|d| sozial_foto_url(c, d)),
             "ereignis": ereignis,
@@ -1130,11 +1139,33 @@ fn sozial(c: &mut Career) -> Value {
             "spiel": format!("{} – {}", c.world.clubs.get(b.h).map(|v| v.short.as_str()).unwrap_or("?"),
                 c.world.clubs.get(b.a).map(|v| v.short.as_str()).unwrap_or("?")),
             "datum": crate::date::short(b.abs / crate::date::SEASON_DAYS, b.abs % crate::date::SEASON_DAYS)})).collect::<Vec<_>>(),
+        "x": {"kredibilitaet": c.x_kredibilitaet().round(), "delegiert": c.geschehen.delegiert,
+            "trending": c.geschehen.ereignisse.iter().rev().take(5).map(|e| json!({"fakt": e.fakt, "wichtig": e.wichtig, "art": e.art})).collect::<Vec<_>>()},
+        "eigen_optionen": c.x_eigen_optionen().into_iter().map(|o| json!({"key": o.0, "label": o.1, "hinweis": o.2})).collect::<Vec<_>>(),
         "lage": c.social.letzte_lage.map(|l| json!({"tore": l.1, "gegentore": l.2, "derby": l.3,
             "tage": c.abs().saturating_sub(l.0)})),
     })
 }
 
+fn vertrag(c: &mut Career) -> Value {
+    let (klub, gehalt, bis, klauseln) = c.vertrag_stand();
+    json!({"klub": klub, "manager": c.coach, "gehalt": gehalt, "bis": bis, "klauseln": klauseln,
+        "farbe": farbe(c.club().c1),
+        "aktionen": [
+            {"key": "extend", "label": crate::ereignisse::tt("Request extension", "Verlängerung anfragen")},
+            {"key": "clause", "label": crate::ereignisse::tt("Request a clause", "Klausel anfragen")},
+            {"key": "terminate", "label": crate::ereignisse::tt("Terminate / resign", "Auflösen / zurücktreten")}]})
+}
+fn dialog_seite(c: &mut Career) -> Value {
+    match c.dialog_stand() {
+        Some(d) => json!({"art": d.art, "partner": {"name": d.partner, "rolle": d.rolle}, "text": d.text,
+            "meter": {"label": d.meter_label, "wert": d.meter.round()}, "runde": d.runde, "runden": d.runden,
+            "farbe": farbe(d.farbe),
+            "optionen": d.optionen.into_iter().map(|o| json!({"key": o.0, "label": o.1})).collect::<Vec<_>>() }),
+        None => json!({"leer": true, "optionen": [], "text": crate::ereignisse::tt("No conversation open. Start one:", "Kein Gespräch offen. Starten Sie eins:"),
+            "starts": ["agent", "board", "interview_vor", "interview_nach", "job", "presse"]}),
+    }
+}
 pub fn befehl(c: &mut Career, b: &Value) -> Value {
     nummern(c);
     let was = b["befehl"].as_str().unwrap_or("");
@@ -1161,7 +1192,18 @@ pub fn befehl(c: &mut Career, b: &Value) -> Value {
         "sozial_ereignis" => match c.social_ereignis_antworten(b["id"].as_u64().unwrap_or(0), b["wahl"].as_str().unwrap_or("")) { Ok(m) => ok(&m), Err(e) => fehler(&e) },
         "sozial_like" => match c.social_like(b["id"].as_u64().unwrap_or(0)) { Ok(m) => ok(&m), Err(e) => fehler(&e) },
         "sozial_folgen" => match c.social_folgen(b["konto"].as_str().unwrap_or("")) { Ok(m) => ok(&m), Err(e) => fehler(&e) },
-        "sozial_antwort" => match c.social_antworten(b["id"].as_u64().unwrap_or(0), b["text"].as_str().unwrap_or("")) { Ok(m) => ok(&m), Err(e) => fehler(&e) },
+        "sozial_antwort" => fehler(crate::ereignisse::tt("Replies on X are choices now.", "Antworten auf X sind jetzt Entscheidungen.")),
+        "x_wahl" => match c.x_wahl(b["id"].as_u64().unwrap_or(0), b["key"].as_str().unwrap_or("ignore")) { Ok(m) => ok(&m), Err(e) => fehler(&e) },
+        "x_eigen" => match c.x_eigen(b["key"].as_str().unwrap_or("")) { Ok(m) => {
+            // an uploaded/gallery photo rides on the statement post
+            let foto = b["foto_upload"].as_str().filter(|d| d.starts_with("social_uploads/") && !d.contains("..")).map(|d| d.to_string())
+                .or_else(|| b["foto"].as_u64().and_then(|i| c.ingame_bilder.get(i as usize)).map(|x| x.datei.clone()));
+            if let Some(f) = foto { if let Some(post) = c.social.beitraege.iter_mut().find(|x| x.autor == "ich") { post.foto = Some(f); } }
+            ok(&m) }, Err(e) => fehler(&e) },
+        "x_delegieren" => { c.x_delegieren(b["an"].as_bool().unwrap_or(false)); ok(crate::ereignisse::tt("Saved.", "Gespeichert.")) }
+        "dialog_start" => match c.dialog_start(b["art"].as_str().unwrap_or("presse")) { Ok(m) => ok(&m), Err(e) => fehler(&e) },
+        "dialog_wahl" => match c.dialog_wahl(b["key"].as_str().unwrap_or("")) { Ok(m) => ok(&m), Err(e) => fehler(&e) },
+        "vertrag_aktion" => match c.vertrag_aktion(b["key"].as_str().unwrap_or("")) { Ok(m) => ok(&m), Err(e) => fehler(&e) },
         "rueckgaengig" => if c.rueckgaengig() { ok(t("ui.handy.rueckgaengig_ok")) } else { fehler(t("ui.handy.nichts_rueckgaengig")) },
         "speichern" => match c.save_mit_sicherung() { Ok(()) => ok(t("ui.pages.gesichert")), Err(e) => fehler(&e) },
         "post_gelesen" => {
@@ -1788,15 +1830,17 @@ mod tests {
         assert!(so["seite"]["feed"].as_array().is_some_and(|f| !f.is_empty()), "{so}");
         assert!(so["seite"]["ich"]["follower"].is_string() && so["seite"]["verein"]["follower"].is_string());
         assert_eq!(so["seite"]["toene"].as_array().unwrap().len(), 4);
-        assert_eq!(befehl(&mut c, &json!({"befehl": "sozial_post", "text": "", "ton": "dank"}))["ok"], true);
-        let eigen_id = c.social.beitraege[0].id;
-        assert_eq!(c.social.beitraege[0].autor, "ich");
+        assert_eq!(befehl(&mut c, &json!({"befehl": "x_eigen", "key": "rally_fans"}))["ok"], true);
+        let eigen_id = c.social.beitraege.iter().find(|b| b.autor == "ich").unwrap().id;
         assert_eq!(befehl(&mut c, &json!({"befehl": "sozial_like", "id": eigen_id}))["ok"], true);
-        assert!(c.social.beitraege[0].gemocht);
+        assert!(c.social.beitraege.iter().find(|b| b.id == eigen_id).unwrap().gemocht);
         assert_eq!(befehl(&mut c, &json!({"befehl": "sozial_folgen", "konto": "fans"}))["ok"], true);
         assert!(c.social_folgt("fans"));
-        assert_eq!(befehl(&mut c, &json!({"befehl": "sozial_antwort", "id": eigen_id, "text": "Together!"}))["ok"], true);
-        assert_eq!(befehl(&mut c, &json!({"befehl": "sozial_post", "text": "x", "ton": "gibtsnicht"}))["ok"], false);
+        // free replies are gone: X answers are choices, Ignore last
+        assert_eq!(befehl(&mut c, &json!({"befehl": "sozial_antwort", "id": eigen_id, "text": "Together!"}))["ok"], false);
+        let fremd = c.social.beitraege.iter().find(|b| b.autor != "ich").unwrap().id;
+        assert_eq!(c.x_optionen(fremd).last().map(|o| o.0.as_str()), Some("ignore"));
+        assert_eq!(befehl(&mut c, &json!({"befehl": "x_wahl", "id": fremd, "key": "ignore"}))["ok"], true);
         // stage 3: an incident rides on its post and is answered by command;
         // a made-up upload name is refused
         let p0 = c.squad()[0];

@@ -3,6 +3,7 @@ use super::*;
 // ================================================================ Verhandlungen
 pub(super) fn verhandlungen(ui: &mut Ui, v: &mut View, c: &mut Career) {
     tabs(ui, v, &[crate::inhalt::t("chat.laufend"), crate::inhalt::t("chat.abschluss.titel"), crate::inhalt::t("ui.par.dl.tab")]);
+    dialog_knopf(ui, v, c, Rect::new(x0() + cbreite() - 264.0, seite_oben() - 44.0, 260.0, 32.0), "agent", "ui.dialog.agent");
     if v.tab == 2 { deadline_seite(ui, v, c); return; }
     let list: Vec<usize> = (0..c.negs.len()).filter(|&i| (c.negs[i].stage < 2) == (v.tab == 0)).collect();
     let area = Rect::new(x0() + 4.0, seite_oben(), cbreite(), hoehe() - seite_oben() - 16.0);

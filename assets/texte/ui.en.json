@@ -9274,5 +9274,31 @@
  "ui.par.std.freistoss.3": "Short",
  "ui.par.meldung.auslaender": "Foreigners: %1 of at most %2.",
  "ui.par.meldung.nicht_eu": "Non-EU players: at most %1.",
- "ui.par.meldung.heimisch": "Home-trained: %1 (at least %2)."
+ "ui.par.meldung.heimisch": "Home-trained: %1 (at least %2).",
+ "ui": {
+  "dialog": {
+   "agent": "Talk to the agent",
+   "board": "Board meeting",
+   "interview_nach": "Post-match interview",
+   "interview_vor": "Pre-match interview",
+   "presse": "Press conference"
+  },
+  "erklaerung": {
+   "leer": "No match explained yet.",
+   "negativ": "What hurt",
+   "positiv": "What worked",
+   "titel": "Match explanation"
+  },
+  "vertrag": {
+   "unter": "Your contract with the club",
+   "seite": "Contract"
+  },
+  "x": {
+   "delegieren": "Delegate routine answers to staff",
+   "eigen": "Your statement",
+   "eigen_leer": "One statement a day.",
+   "kredibilitaet": "Credibility",
+   "seite": "X"
+  }
+ }
 }

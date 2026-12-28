@@ -914,3 +914,173 @@ pub fn arbeitet(ui: &mut Ui, text: &str, gross: bool) {
     }
     ui.text_semi(text, bx + 72.0, mitte_y + 6.0, if gross { 18.0 } else { 15.0 }, Theme::text());
 }
+
+// ================================================================ Dialog (ereignisse.rs)
+/// A button that starts one of the game's conversations (agent, board, interview_vor, interview_nach, job,
+/// presse); the overlay below takes over as soon as the backend holds a dialog. An error answers as a toast.
+pub fn dialog_knopf(ui: &mut Ui, v: &mut View, c: &mut Career, r: Rect, art: &str, label_key: &str) {
+    if ui.button(r, &ui.fit(crate::inhalt::t(label_key), 15.0, r.w - 20.0), false) {
+        match c.dialog_start(art) {
+            Ok(m) if !m.trim().is_empty() => v.toast(&m, true),
+            Ok(_) => {}
+            Err(e) => v.toast(&e, false),
+        }
+    }
+}
+
+/// The dialog's places on a screen of `w`×`h` with `optionen` answers. Pure, so the fit can be tested:
+/// everything is laid out in a 666×294 room (the phone landscape) and scaled by the smaller of the two
+/// screen ratios, capped so the panel stays a panel on a desktop; at exactly 666×294 it fills the screen.
+pub struct DialogLayout { pub panel: Rect, pub buehne: Rect, pub blase: Rect, pub meter: Rect, pub optionen: Vec<Rect>, pub skala: f32 }
+pub fn dialog_layout(w: f32, h: f32, optionen: usize) -> DialogLayout {
+    let s = (w / 666.0).min(h / 294.0).min(1.75).max(0.1);
+    let (pw, ph) = (666.0 * s, 294.0 * s);
+    let (px, py) = ((w - pw) / 2.0, (h - ph) / 2.0);
+    let r = |x: f32, y: f32, rw: f32, rh: f32| Rect::new(px + x * s, py + y * s, rw * s, rh * s);
+    let n = optionen.max(1);
+    let spalten = if n <= 2 { n } else { 2 };
+    let reihen = n.div_ceil(spalten);
+    let (ox, oy, ow, oh) = (262.0, 208.0, 390.0, 72.0);
+    let bw = (ow - 8.0 * (spalten - 1) as f32) / spalten as f32;
+    let bh = (oh - 8.0 * (reihen - 1) as f32) / reihen as f32;
+    DialogLayout {
+        panel: Rect::new(px, py, pw, ph),
+        buehne: r(14.0, 14.0, 236.0, 266.0),
+        blase: r(262.0, 14.0, 390.0, 146.0),
+        meter: r(262.0, 168.0, 390.0, 32.0),
+        optionen: (0..optionen).map(|i| r(ox + (i % spalten) as f32 * (bw + 8.0), oy + (i / spalten) as f32 * (bh + 8.0), bw, bh)).collect(),
+        skala: s,
+    }
+}
+
+/// The conversation overlay: a flat drawn room with the partner in it, his words in a speech bubble, the
+/// meter of the talk and the answers to pick from (Career::dialog_stand / dialog_wahl). It lies over every
+/// page until the backend ends the dialog; what an answer brought comes back as a toast.
+pub fn dialog_overlay(ui: &mut Ui, v: &mut View, c: &mut Career) {
+    let Some(d) = c.dialog_stand() else { return };
+    let l = dialog_layout(breite(), hoehe(), d.optionen.len());
+    let s = l.skala;
+    draw_rectangle(0.0, 0.0, breite(), hoehe(), Color::new(0.0, 0.0, 0.0, 0.62));
+    rrect(l.panel.x, l.panel.y, l.panel.w, l.panel.h, 14.0 * s, Theme::flaeche());
+    draw_rectangle_lines(l.panel.x, l.panel.y, l.panel.w, l.panel.h, 1.5, alpha(hex(d.farbe), 0.8));
+    dialog_raum(ui, l.buehne, &d.art, &d.partner, hex(d.farbe), s);
+    // the speech bubble, its tail pointing at the partner
+    let b = l.blase;
+    draw_triangle(vec2(b.x + 2.0, b.y + b.h * 0.62), vec2(b.x + 2.0, b.y + b.h * 0.82), vec2(b.x - 16.0 * s, b.y + b.h * 0.78), Theme::erhoehung());
+    rrect(b.x, b.y, b.w, b.h, 12.0 * s, Theme::erhoehung());
+    ui.text_semi(&ui.fit(&d.partner, 17.0 * s, b.w - 150.0 * s), b.x + 16.0 * s, b.y + 28.0 * s, 17.0 * s, Theme::text());
+    ui.text(&ui.fit(&d.rolle, 13.0 * s, b.w - 150.0 * s), b.x + 16.0 * s, b.y + 48.0 * s, 13.0 * s, Theme::text2());
+    if d.runden > 0 {
+        ui.text_right(&crate::tf!("ui.post.runde_von", d.runde, d.runden), b.x + b.w - 16.0 * s, b.y + 28.0 * s, 13.0 * s, Theme::gedaempft());
+    }
+    let schrift = 15.0 * s;
+    let zeilen = ((b.h - 66.0 * s) / (schrift * 1.3)).max(1.0) as usize;
+    for (i, z) in ui.wrap(&d.text, schrift, b.w - 32.0 * s).into_iter().take(zeilen).enumerate() {
+        ui.text(&z, b.x + 16.0 * s, b.y + 74.0 * s + i as f32 * schrift * 1.3, schrift, Theme::text());
+    }
+    // the meter of the talk
+    let m = l.meter;
+    let wert = d.meter.clamp(0.0, 100.0);
+    ui.text(&ui.fit(&d.meter_label, 13.0 * s, 128.0 * s), m.x, m.y + 20.0 * s, 13.0 * s, Theme::text2());
+    ui.bar(m.x + 136.0 * s, m.y + 8.0 * s, m.w - 186.0 * s, 11.0 * s, wert / 100.0,
+        if wert >= 55.0 { Theme::gut() } else if wert >= 30.0 { Theme::achtung() } else { Theme::problem() });
+    ui.text_semi(&format!("{wert:.0}"), m.x + m.w - 38.0 * s, m.y + 20.0 * s, 15.0 * s, Theme::text());
+    // the answers
+    for (r, (key, label)) in l.optionen.iter().zip(&d.optionen) {
+        let hov = ui.hover(*r);
+        rrect(r.x, r.y, r.w, r.h, 8.0 * s, if hov { alpha(hex(d.farbe), 0.85) } else { Theme::knopf() });
+        let fs = (r.h * 0.42).clamp(10.0, 15.0 * s);
+        ui.text_center(&ui.fit(label, fs, r.w - 18.0 * s), r.x + r.w / 2.0, r.y + r.h / 2.0 + fs * 0.36, fs, if hov { crate::ui::on(hex(d.farbe)) } else { Theme::text() });
+        if ui.hit(*r) {
+            match c.dialog_wahl(key) { Ok(m) => v.toast(&m, true), Err(e) => v.toast(&e, false) }
+        }
+    }
+}
+
+/// The room of a conversation, flat macroquad shapes: wall in the partner's colour, window, picture, plant,
+/// floor — and the partner himself, with a microphone for press and interviews, a table for the rest.
+fn dialog_raum(ui: &Ui, r: Rect, art: &str, partner: &str, farbe: Color, s: f32) {
+    let _ = ui;
+    rrect(r.x, r.y, r.w, r.h, 10.0 * s, alpha(farbe, 0.30));
+    draw_rectangle(r.x, r.y + r.h * 0.78, r.w, r.h * 0.22, alpha(BLACK, 0.22));
+    // window with daylight and a picture frame on the wall
+    let fenster = Rect::new(r.x + 18.0 * s, r.y + 20.0 * s, 74.0 * s, 96.0 * s);
+    rrect(fenster.x, fenster.y, fenster.w, fenster.h, 4.0 * s, alpha(hex(0xbfe3f2), 0.9));
+    draw_line(fenster.x + fenster.w / 2.0, fenster.y, fenster.x + fenster.w / 2.0, fenster.y + fenster.h, 3.0 * s, alpha(BLACK, 0.25));
+    draw_line(fenster.x, fenster.y + fenster.h / 2.0, fenster.x + fenster.w, fenster.y + fenster.h / 2.0, 3.0 * s, alpha(BLACK, 0.25));
+    let bild = Rect::new(r.x + r.w - 86.0 * s, r.y + 24.0 * s, 62.0 * s, 46.0 * s);
+    rrect(bild.x, bild.y, bild.w, bild.h, 3.0 * s, hex(0xf7f3e8));
+    draw_rectangle(bild.x + 5.0 * s, bild.y + 5.0 * s, bild.w - 10.0 * s, bild.h - 10.0 * s, alpha(farbe, 0.75));
+    draw_circle(bild.x + bild.w * 0.68, bild.y + bild.h * 0.36, 7.0 * s, hex(0xf2c14e));
+    // plant in the corner
+    let (tx, ty) = (r.x + 34.0 * s, r.y + r.h * 0.78);
+    draw_triangle(vec2(tx - 13.0 * s, ty), vec2(tx + 13.0 * s, ty), vec2(tx + 8.0 * s, ty + 26.0 * s), hex(0x9a5a3c));
+    draw_triangle(vec2(tx - 13.0 * s, ty), vec2(tx + 8.0 * s, ty + 26.0 * s), vec2(tx - 8.0 * s, ty + 26.0 * s), hex(0x9a5a3c));
+    for (dx, dy) in [(-16.0, -34.0), (0.0, -46.0), (16.0, -34.0), (-8.0, -24.0), (9.0, -25.0)] {
+        draw_line(tx, ty - 2.0 * s, tx + dx * s, ty + dy * s, 4.0 * s, hex(0x3e7d4e));
+        draw_circle(tx + dx * s, ty + dy * s, 7.0 * s, hex(0x4c945e));
+    }
+    // the partner: flat figure, hair and skin from his name so he stays himself
+    let hash = partner.bytes().fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
+    let haut = [0xf2c9a4, 0xe0ac82, 0xc68642, 0x8d5524][(hash % 4) as usize];
+    let haar = [0x2b2118, 0x5a4632, 0x9a9a9a, 0xd9c08a, 0x141414][(hash / 4 % 5) as usize];
+    let (cx, boden) = (r.x + r.w * 0.58, r.y + r.h * 0.92);
+    let kopf_r = 27.0 * s;
+    let kopf_y = boden - 148.0 * s;
+    // legs and shoes, jacket, shirt and tie, arms
+    for seite in [-1.0, 1.0] {
+        draw_rectangle(cx + seite * 17.0 * s - 8.0 * s, boden - 62.0 * s, 16.0 * s, 56.0 * s, hex(0x2e3440));
+        rrect(cx + seite * 17.0 * s - 11.0 * s, boden - 9.0 * s, 24.0 * s, 9.0 * s, 4.0 * s, hex(0x171a20));
+        draw_line(cx + seite * 34.0 * s, kopf_y + 44.0 * s, cx + seite * 46.0 * s, boden - 66.0 * s, 13.0 * s, farbe);
+        draw_circle(cx + seite * 47.0 * s, boden - 62.0 * s, 7.0 * s, hex(haut));
+    }
+    rrect(cx - 38.0 * s, kopf_y + 30.0 * s, 76.0 * s, 78.0 * s, 12.0 * s, farbe);
+    draw_triangle(vec2(cx - 13.0 * s, kopf_y + 32.0 * s), vec2(cx + 13.0 * s, kopf_y + 32.0 * s), vec2(cx, kopf_y + 78.0 * s), WHITE);
+    draw_triangle(vec2(cx - 4.0 * s, kopf_y + 40.0 * s), vec2(cx + 4.0 * s, kopf_y + 40.0 * s), vec2(cx, kopf_y + 72.0 * s), alpha(BLACK, 0.55));
+    draw_circle(cx, kopf_y, kopf_r, hex(haut));
+    draw_circle(cx, kopf_y - 7.0 * s, kopf_r * 0.94, hex(haar));
+    draw_circle(cx, kopf_y + 4.0 * s, kopf_r * 0.88, hex(haut));
+    for seite in [-1.0, 1.0] { draw_circle(cx + seite * 9.0 * s, kopf_y + 2.0 * s, 2.4 * s, hex(0x22252a)); }
+    draw_line(cx - 6.0 * s, kopf_y + 13.0 * s, cx + 6.0 * s, kopf_y + 13.0 * s, 2.0 * s, hex(0x8a5a44));
+    // press and interviews get a microphone, the others a table between you
+    if matches!(art, "presse" | "interview_vor" | "interview_nach") {
+        let (mx, my) = (cx + 52.0 * s, kopf_y + 34.0 * s);
+        draw_line(mx + 16.0 * s, my + 44.0 * s, mx, my, 5.0 * s, hex(0x22252a));
+        draw_circle(mx, my, 11.0 * s, hex(0x3a4152));
+        draw_circle_lines(mx, my, 11.0 * s, 2.0 * s, alpha(WHITE, 0.5));
+        rrect(mx - 13.0 * s, my + 12.0 * s, 26.0 * s, 16.0 * s, 3.0 * s, farbe);
+    } else {
+        let tisch = Rect::new(r.x + 14.0 * s, boden - 44.0 * s, r.w - 28.0 * s, 12.0 * s);
+        rrect(tisch.x, tisch.y, tisch.w, tisch.h, 4.0 * s, hex(0x6e4f35));
+        for dx in [10.0, tisch.w / s - 18.0] { draw_rectangle(tisch.x + dx * s, tisch.y + tisch.h, 8.0 * s, 34.0 * s, hex(0x543c28)); }
+        rrect(cx - 52.0 * s, tisch.y - 7.0 * s, 34.0 * s, 7.0 * s, 2.0 * s, hex(0xf7f3e8));
+        draw_circle(cx + 44.0 * s, tisch.y - 5.0 * s, 6.0 * s, WHITE);
+    }
+}
+
+#[cfg(test)]
+mod dialog_t {
+    use super::*;
+    /// The dialog fits the phone landscape 666×294 exactly, and every place of it stays inside the panel
+    /// (and the panel inside the screen) at that size and larger, for one to six answers.
+    #[test]
+    fn dialog_passt_in_666x294() {
+        for (w, h) in [(666.0, 294.0), (1332.0, 588.0), (1920.0, 1080.0), (900.0, 294.0)] {
+            for n in 1..=6 {
+                let l = super::dialog_layout(w, h, n);
+                assert!(l.panel.x >= 0.0 && l.panel.y >= 0.0 && l.panel.x + l.panel.w <= w + 0.01 && l.panel.y + l.panel.h <= h + 0.01, "{w}x{h} n={n}");
+                let drinnen = |r: &Rect| r.x >= l.panel.x && r.y >= l.panel.y && r.x + r.w <= l.panel.x + l.panel.w + 0.01 && r.y + r.h <= l.panel.y + l.panel.h + 0.01;
+                assert!(drinnen(&l.buehne) && drinnen(&l.blase) && drinnen(&l.meter), "{w}x{h} n={n}");
+                assert_eq!(l.optionen.len(), n);
+                for (i, a) in l.optionen.iter().enumerate() {
+                    assert!(drinnen(a) && a.w > 0.0 && a.h > 0.0, "{w}x{h} n={n} option {i}");
+                    for b in &l.optionen[..i] {
+                        assert!(a.x + a.w <= b.x + 0.01 || b.x + b.w <= a.x + 0.01 || a.y + a.h <= b.y + 0.01 || b.y + b.h <= a.y + 0.01, "{w}x{h} n={n}: options overlap");
+                    }
+                }
+            }
+        }
+        let l = super::dialog_layout(666.0, 294.0, 4);
+        assert_eq!((l.panel.x, l.panel.y, l.panel.w, l.panel.h), (0.0, 0.0, 666.0, 294.0));
+    }
+}

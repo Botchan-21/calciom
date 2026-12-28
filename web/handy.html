@@ -242,6 +242,97 @@ svg.ik { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-wid
   #meldung { left: calc(78px + env(safe-area-inset-left)); bottom: 16px; }
   .zurueck { display: none; }
 }
+
+/* X (formerly Social Media): black/white, initial avatars, pill option buttons.
+   No free-text composer or replies any more: every action is a chosen option. */
+.x-wrap { background: #000; color: #fff; border: 1px solid #2f3336; border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; }
+.x-wrap h2 { color: #fff; font-size: 16px; margin-bottom: 6px; }
+.x-kopf { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.x-logo { font-size: 28px; font-weight: 800; line-height: 1; }
+.x-ava { width: 38px; height: 38px; border-radius: 50%; background: #fff; color: #000; display: grid; place-items: center; font-weight: 800; font-size: 13px; flex: none; }
+.x-ava.gross { width: 52px; height: 52px; font-size: 17px; }
+.x-handle { color: #71767b; font-size: 12px; }
+.x-check { width: 15px; height: 15px; vertical-align: -2px; }
+.x-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+.x-profil { display: flex; gap: 10px; align-items: center; min-width: 0; }
+.x-trend { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.x-trend span { border: 1px solid #2f3336; border-radius: 999px; padding: 3px 10px; font-size: 12px; }
+.x-trend b { color: #71767b; font-weight: 400; }
+.x-toggle, .x-dialog-knopf { background: #000; color: #fff; border: 1px solid #536471; border-radius: 999px; min-height: 32px; padding: 4px 12px; text-transform: none; }
+.x-toggle[aria-pressed="true"] { background: #fff; color: #000; border-color: #fff; }
+.x-folgen { background: #fff; color: #000; border-radius: 999px; min-height: 30px; padding: 3px 12px; text-transform: none; flex: none; }
+.x-folgen.folgt { background: #000; color: #fff; border: 1px solid #536471; }
+.x-eigen { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 6px; margin-top: 6px; }
+.x-eigen button { text-align: left; background: #16181c; color: #fff; border: 1px solid #2f3336; border-radius: 10px; min-height: 42px; text-transform: none; letter-spacing: 0; }
+.x-eigen .hinweis { display: block; color: #71767b; font-size: 11px; margin-top: 2px; }
+.x-post { border-top: 1px solid #2f3336; padding: 10px 2px; }
+.x-post:first-of-type { border-top: 0; }
+.x-post.wichtig { border-left: 3px solid #ffd400; padding-left: 8px; background: rgba(255,212,0,.06); }
+.x-wichtig { color: #ffd400; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; }
+.x-text { margin: 6px 0; white-space: pre-wrap; }
+.x-foto { width: 100%; aspect-ratio: 16/9; object-fit: cover; border-radius: 12px; border: 1px solid #2f3336; }
+.x-meta { display: flex; gap: 18px; color: #71767b; font-size: 12px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+.x-meta button { background: none; color: #71767b; min-height: 28px; padding: 2px 4px; text-transform: none; }
+.x-meta button.an { color: #f91880; }
+.x-opts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.x-opts button { background: #000; color: #fff; border: 1px solid #536471; border-radius: 999px; min-height: 32px; padding: 4px 12px; text-transform: none; letter-spacing: 0; }
+.x-opts button.haupt { background: #fff; color: #000; border-color: #fff; }
+.x-opts button.ignore { color: #71767b; }
+.x-kommentar { color: #c7cbd1; font-size: 12px; margin: 4px 0 0 48px; }
+.x-kred .balken { background: #2f3336; }
+.x-kred .balken i { background: #fff; }
+@media (max-width: 639px) { .x-grid2 { grid-template-columns: 1fr; } }
+/* Manager contract page */
+.vertrag-doc { display: flex; gap: 14px; align-items: center; }
+.vertrag-svg { flex: none; width: 140px; max-width: 36%; height: auto; }
+.vertrag-fakten { flex: 1; min-width: 0; }
+/* Match explanation: two lists side by side */
+.erk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.erk-grid h3 { margin: 0 0 2px; font-size: 13px; }
+.erk-grid ul { margin: 2px 0; padding-left: 16px; font-size: 12px; }
+.erk-pos h3 { color: var(--gut); } .erk-neg h3 { color: var(--problem); }
+/* Dialogue scene: full-screen room illustration + speech bubble + choices.
+   Sized to fit a 666x294 landscape phone without scrolling: in landscape the
+   rail (62) + header (36) + tabs (32) leave main 604x226, i.e. 588x214 of
+   content; the grid below is height:100% of that, fonts/buttons are small,
+   the bubble text is clamped to 3 lines and the options sit in two columns.
+   Worst-case height: padding 16 + head 18 + gaps 15 + bubble 63 + meter 13
+   + two option rows 81 = 206 of the 214 available. */
+.dlg { height: min(74dvh, 540px); display: grid; grid-template-columns: minmax(0, 42%) minmax(0, 1fr);
+  gap: 10px; border-radius: 12px; overflow: hidden; background: #111; color: #fff; border: 1px solid var(--linie); }
+.dlg-szene { position: relative; min-height: 0; min-width: 0; }
+.dlg-szene svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.dlg-rechts { display: flex; flex-direction: column; gap: 6px; padding: 10px 10px 10px 0; min-height: 0; min-width: 0; }
+.dlg-kopf { display: flex; align-items: baseline; gap: 8px; font-size: 13px; min-width: 0; }
+.dlg-kopf b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.dlg-kopf .rolle { color: #c7cbd1; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dlg-runde { margin-left: auto; color: #c7cbd1; font-size: 11px; white-space: nowrap; }
+.dlg-x { background: none; color: #fff; min-height: 18px; padding: 0 4px; font-size: 14px; line-height: 1; flex: none; }
+.dlg-blase { position: relative; margin-left: 7px; background: #fff; color: #111; border-radius: 12px;
+  padding: 8px 10px; font-size: 13px; line-height: 1.35; min-height: 0; }
+.dlg-blase:before { content: ''; position: absolute; left: -6px; top: 16px; border: 6px solid transparent; border-right-color: #fff; border-left: 0; }
+.dlg-blase p { margin: 0; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+.dlg-meter { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #e8eaed; }
+.dlg-meter .balken { flex: 1; background: #333; height: 6px; margin: 0; }
+.dlg-meter .balken i { background: linear-gradient(90deg, #2eb872, #ffd400); }
+.dlg-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: auto; }
+.dlg-opts button { min-height: 34px; font-size: 12px; line-height: 1.2; padding: 5px 8px; background: #fff; color: #000;
+  border-radius: 8px; text-transform: none; letter-spacing: 0; text-align: left; }
+@media (orientation: landscape) and (min-width: 640px) {
+  .dlg { height: 100%; grid-template-columns: 240px minmax(0, 1fr); gap: 8px; }
+  .dlg-rechts { gap: 5px; padding: 8px 8px 8px 0; }
+  .dlg-kopf { font-size: 12px; }
+  .dlg-blase { font-size: 12px; padding: 7px 9px; }
+  .dlg-blase p { -webkit-line-clamp: 3; }
+  .dlg-opts { gap: 5px; }
+  .dlg-opts button { min-height: 26px; max-height: 38px; overflow: hidden; font-size: 11px; padding: 3px 7px; }
+}
+@media (orientation: portrait) {
+  .dlg { grid-template-columns: 1fr; grid-template-rows: 36% minmax(0, 1fr); height: min(76dvh, 560px); }
+  .dlg-rechts { padding: 0 10px 10px; }
+  .dlg-blase { margin-left: 0; }
+  .dlg-blase:before { left: 22px; top: -6px; border: 6px solid transparent; border-bottom-color: #fff; border-top: 0; }
+}
 </style>
 </head>
 <body>
@@ -267,7 +358,7 @@ svg.ik { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-wid
 </nav>
 <script>
 let seite = 'zentrale', kopf = null, auswahl = null, offen = {}, verlauf = [];
-const UI_VERSION = '5.4';
+const UI_VERSION = '6.0';
 let installAngebot = null, listeLimit = {};
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installAngebot = e; });
 function manifestSetzen(vid) {
@@ -305,16 +396,26 @@ async function holen(name) {
   $('punkt').classList.remove('weg');
   return r.json();
 }
-async function befehl(b, knopf) {
-  if (knopf) { if (knopf.classList.contains('laeuft')) return; knopf.classList.add('laeuft'); knopf.dataset.t = knopf.textContent; knopf.textContent = 'working …'; }
+async function befehl(b, knopf, ohneLaden) {
+  if (knopf) { if (knopf.classList.contains('laeuft')) return false; knopf.classList.add('laeuft'); knopf.dataset.t = knopf.textContent; knopf.textContent = 'working …'; }
+  let ok = false;
   try {
     const r = await fetch('/api/befehl', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
     const a = await r.json();
-    if (a.ergebnis) { if (knopf) { knopf.classList.remove('laeuft'); knopf.textContent = knopf.dataset.t; } ablauf(a.ergebnis); return; }
+    if (a.ergebnis) { if (knopf) { knopf.classList.remove('laeuft'); knopf.textContent = knopf.dataset.t; } ablauf(a.ergebnis); return true; }
     melde(a.meldung || a.fehler);
+    ok = a.ok !== false && !a.fehler; // errors come back as {ok:false, meldung}
   } catch (e) { $('punkt').classList.add('weg'); melde('PC unreachable'); }
   if (knopf) { knopf.classList.remove('laeuft'); knopf.textContent = knopf.dataset.t; }
-  laden();
+  if (!ohneLaden) laden();
+  return ok;
+}
+// Start a dialogue scene, then open it. befehl() normally reloads the current
+// page; skip that reload and navigate only once the start command has landed,
+// so the two fetches cannot race and render the old page as the dialogue.
+async function dialogStart(art, knopf) {
+  if (await befehl({ befehl: 'dialog_start', art }, knopf, true)) zeige('dialog');
+  else laden();
 }
 function weiter(k) { if (kopf && kopf.spiel_heute) { zeige('spieltag'); return; } befehl({ befehl: 'tag_weiter' }, k); }
 function zeige(s) { if (s !== seite) verlauf.push(seite); seite = s; auswahl = null; laden(); window.scrollTo(0, 0); }
@@ -346,8 +447,8 @@ async function laden() {
   const haupt = ['zentrale', 'post', 'kader', 'taktik'].includes(seite) ? seite : 'mehr';
   document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('an', b.dataset.s === haupt));
   const s = d.seite; let h = '';
-  if (kopf.presse) h += presse(kopf.presse);
-  if (!['zentrale', 'post', 'kader', 'taktik', 'mehr'].includes(seite)) h += '<button class="zurueck" onclick="zurueck()">‹ Back</button>';
+  if (kopf.presse && seite !== 'dialog') h += presse(kopf.presse); // the dialogue is a full-screen scene
+  if (!['zentrale', 'post', 'kader', 'taktik', 'mehr', 'dialog'].includes(seite)) h += '<button class="zurueck" onclick="zurueck()">‹ Back</button>';
   if (s && s.nur_pc) h += '<div class="karte"><h2>Not found</h2><p>This page does not exist. Go back and pick another one from the menu.</p></div>';
   else if (seite === 'zentrale') h += zentrale(s);
   else if (seite === 'post') h += post(s);
@@ -357,6 +458,8 @@ async function laden() {
   else if (seite === 'instruksi') h += instruksiSeite(s);
   else if (seite === 'setpiece') h += setpieceSeite(s);
   else if (seite === 'sosial') h += sosialSeite(s);
+  else if (seite === 'vertrag') h += vertragSeite(s);
+  else if (seite === 'dialog') h += dialogSeite(s);
   else if (seite === 'mehr') h += mehr(s);
   else if (seite === 'markt') h += markt(s);
   else if (seite === 'training') h += training(s);
@@ -409,7 +512,7 @@ async function laden() {
   const inhalt = $('inhalt');
   const posisi = {};
   inhalt.querySelectorAll('[data-g]').forEach((e) => posisi[e.dataset.g] = e.scrollTop);
-  inhalt.classList.toggle('pas', lanskap() && ['zentrale', 'kader', 'taktik'].includes(seite) && !(kopf && kopf.presse));
+  inhalt.classList.toggle('pas', lanskap() && ['zentrale', 'kader', 'taktik', 'dialog'].includes(seite) && !(kopf && kopf.presse && seite !== 'dialog'));
   inhalt.innerHTML = h;
   inhalt.querySelectorAll('[data-g]').forEach((e) => e.scrollTop = posisi[e.dataset.g] || 0);
 }
@@ -479,14 +582,17 @@ function setpieceSeite(s) {
     <div class="knoepfe"><button class="haupt" onclick="befehl({befehl:'vorlage_speichern'},this)">Save current as template</button></div></div>`;
   return h;
 }
-// News/Manager > Social Media (stage 2): the real feed from social.rs —
-// club, players, fans/ultras, journalists, league, rival managers and you.
-// Posting (tone + gallery photo), liking, following and replying move fans,
-// morale, media and board on the laptop engine.
-let soTon = 'motivation', soFoto = null, soUploadFoto = null, soUploadVorschau = null;
-// Upload a photo from the phone gallery (stage 3): shrunk to at most 1600px
-// JPEG on the phone (which also strips EXIF), sent raw to the paired upload
-// route; the laptop stores it in the career folder and answers its name.
+// News/Manager > X (formerly Social Media): black/white feed from social.rs.
+// There is no free-text composer and no free reply any more — the manager
+// picks from prepared options: b.optionen per post (x_wahl, Ignore last) and
+// s.eigen_optionen for his own post (x_eigen). A phone photo can still be
+// uploaded; it is attached to the next own-post option he picks. Old data
+// without the new fields (s.x, optionen, eigen_optionen, reposts/views)
+// renders with empty/zero defaults.
+let soFoto = null, soUploadFoto = null, soUploadVorschau = null;
+// Upload a photo from the phone gallery: shrunk to at most 1600px JPEG on the
+// phone (which also strips EXIF), sent raw to the paired upload route; the
+// laptop stores it in the career folder and answers its name.
 async function soHochladen(input) {
   const datei = input.files && input.files[0];
   if (!datei) return;
@@ -506,64 +612,206 @@ async function soHochladen(input) {
       soUploadFoto = a.foto; soFoto = null;
       if (soUploadVorschau) URL.revokeObjectURL(soUploadVorschau);
       soUploadVorschau = URL.createObjectURL(blob);
-      melde('Photo ready — it goes with your post.');
+      melde('Photo ready — it is attached to your next post option.');
     } else melde(a.fehler || 'Upload failed.');
   } catch (e) { melde('PC unreachable'); }
   input.value = '';
   laden();
 }
-function soAvatar(a, gross) {
-  const ini = esc((a.name || '?').split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase());
-  if (a.art === 'spieler' && a.fid) return `<img class="foto" loading="lazy" src="/img/spieler/${a.fid}" onerror="this.outerHTML='<span class=so-ava style=background:${a.farbe}>${ini}</span>'">`;
-  if ((a.art === 'verein' || a.art === 'fans' || a.art === 'ultras') && a.vid) return `<img class="foto" loading="lazy" style="object-fit:contain" src="/img/verein/${a.vid}" onerror="this.outerHTML='<span class=so-ava style=background:${a.farbe}>${ini}</span>'">`;
-  return `<span class="so-ava" style="background:${a.farbe}${gross ? ';width:52px;height:52px;font-size:19px' : ''}">${ini}</span>`;
+function xAvatar(a, gross) {
+  const ini = esc(((a && a.name) || '?').split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase());
+  return `<span class="x-ava${gross ? ' gross' : ''}">${ini}</span>`;
 }
-function soFolgenKnopf(a) {
-  if (!a.id || a.id === 'ich') return '';
-  return `<button style="min-height:34px;padding:4px 10px" class="${a.folgt ? '' : 'haupt'}" onclick="befehl({befehl:'sozial_folgen',konto:'${a.id}'},this)">${a.folgt ? 'Following' : 'Follow'}</button>`;
+function xCheck(a) {
+  if (!a || !(a.verifiziert || a.verified)) return '';
+  return ' <svg class="x-check" viewBox="0 0 24 24" aria-label="Verified"><path fill="#1d9bf0" d="M12 1.7l2.5 2 3.2-.3 1 3 3 1.2-1.2 3 1.2 3-3 1.2-1 3-3.2-.3-2.5 2-2.5-2-3.2.3-1-3-3-1.2L3.5 9.6l-1.2-3 3-1.2 1-3 3.2.3z"/><path fill="#000" d="M10.6 15.6l-3-3 1.4-1.4 1.6 1.6 4.4-4.4 1.4 1.4z"/></svg>';
+}
+function xFolgenKnopf(a) {
+  if (!a || !a.id || a.id === 'ich') return '';
+  return `<button class="x-folgen${a.folgt ? ' folgt' : ''}" onclick="befehl({befehl:'sozial_folgen',konto:'${a.id}'},this)">${a.folgt ? 'Following' : 'Follow'}</button>`;
+}
+function xWahl(id, key, knopf) { befehl({ befehl: 'x_wahl', id, key }, knopf); }
+function xEigen(key, knopf) {
+  const b = { befehl: 'x_eigen', key };
+  if (soFoto !== null) b.foto = soFoto;
+  if (soUploadFoto) b.foto_upload = soUploadFoto;
+  soFoto = null; soUploadFoto = null;
+  if (soUploadVorschau) { URL.revokeObjectURL(soUploadVorschau); soUploadVorschau = null; }
+  befehl(b, knopf);
 }
 function sosialSeite(s) {
-  const profil = (x, titel) => `<div class="karte"><h2>${titel}</h2>
-    <div style="display:flex;gap:12px;align-items:center">${soAvatar(x, true)}
-      <div style="flex:1;min-width:0"><b>${esc(x.name)}</b><div class="klein">@${esc(x.handle)}</div>
-      <div class="klein"><b>${esc(x.follower)}</b> followers · ${x.beitraege} posts${x.id === 'ich' ? ` · following ${x.folgt_zahl}` : ''}</div></div></div>
-    ${x.fotos && x.fotos.length ? `<div class="so-grid">${x.fotos.map((u) => `<img src="${u}" loading="lazy" onerror="this.remove()">`).join('')}</div>` : ''}</div>`;
-  let h = profil(s.ich, 'Your profile') + profil(s.verein, 'Club profile');
-  const lage = s.lage && s.lage.tage <= 3 ? `<div class="klein">Last match: ${s.lage.tore}:${s.lage.gegentore}${s.lage.derby ? ' (derby)' : ''} — your tone will be read against it.</div>` : '';
-  h += `<div class="karte span2"><h2>Post as ${esc(s.ich.name)}</h2>${lage}
-    <textarea id="so-text" class="feld" rows="2" maxlength="280" placeholder="Write to your followers… (empty = the tone's words)"></textarea>
-    <div class="seg">${s.toene.map((x) => `<button class="${x.key === soTon ? 'an' : ''}" onclick="soTon='${x.key}';laden()">${esc(x.name)}</button>`).join('')}</div>
-    ${s.galerie.length ? `<div class="klein" style="margin-top:8px">Photo from the match gallery (tap to pick, tap again to clear):</div>
-    <div class="so-grid">${s.galerie.map((g) => `<img src="/img/galerie/${g.i}" title="${esc(g.spiel)} · ${esc(g.datum)}" loading="lazy" class="${soFoto === g.i ? 'gewaehlt' : ''}" onclick="soFoto=soFoto===${g.i}?null:${g.i};laden()" onerror="this.remove()">`).join('')}</div>`
-    : '<div class="klein" style="margin-top:8px">No match-gallery photos yet — play a match in FL27 and they appear here.</div>'}
-    <div class="klein" style="margin-top:8px">…or a photo from this phone (stored on the laptop, shown on the desktop too):</div>
+  s = s || {};
+  const x = s.x || {}, feed = s.feed || [], konten = s.konten || [], eigen = s.eigen_optionen || [];
+  const ich = s.ich || {}, verein = s.verein || {};
+  const delegiert = !!x.delegiert;
+  const profil = (p, titel) => `<div class="x-profil">${xAvatar(p, true)}
+    <div style="flex:1;min-width:0"><div class="x-handle">${titel}</div><b>${esc(p.name || '—')}</b>${xCheck(p)}
+    <div class="x-handle">@${esc(p.handle || '')}</div>
+    <div class="x-handle"><b style="color:#fff">${esc(p.follower ?? '—')}</b> followers · ${p.beitraege ?? 0} posts${p.id === 'ich' && p.folgt_zahl !== undefined ? ` · following ${p.folgt_zahl}` : ''}</div></div></div>`;
+  const trend = (x.trending || []).map((tr) => {
+    if (typeof tr === 'string') return `<span>${esc(tr.startsWith('#') ? tr : '#' + tr)}</span>`;
+    if (!tr) return '';
+    if (tr.fakt) return `<span>${tr.wichtig ? '★ ' : ''}${esc(tr.fakt)}</span>`;
+    const tag = tr.tag || tr.label || tr.text || tr.name || '';
+    const zahl = tr.anzahl ?? tr.posts ?? tr.beitraege;
+    return tag ? `<span>${esc(tag.startsWith('#') ? tag : '#' + tag)}${zahl !== undefined ? ` <b>${esc(zahl)}</b>` : ''}</span>` : '';
+  }).join('');
+  let kred = '';
+  const kredWert = x.kredibilitas ?? x.kredibilitaet;
+  if (kredWert !== undefined && kredWert !== null) {
+    const k = kredWert;
+    const wert = typeof k === 'number' ? k : (typeof k === 'object' ? k.wert : undefined);
+    const label = typeof k === 'object' ? (k.label || k.text) : (typeof k === 'string' ? k : undefined);
+    kred = `<div class="x-kred" style="margin-top:8px"><span class="x-handle">Credibility</span> <b>${esc(label ?? wert ?? '—')}</b>${label && wert !== undefined ? ` <span class="x-handle">(${esc(wert)})</span>` : ''}
+      ${typeof wert === 'number' ? `<div class="balken"><i style="width:${Math.max(0, Math.min(100, wert))}%"></i></div>` : ''}</div>`;
+  }
+  let h = `<div class="x-wrap span2">
+    <div class="x-kopf"><span class="x-logo">𝕏</span>
+      <div style="flex:1;min-width:120px"><b>X</b><div class="x-handle">Your timeline — pick a response, no typing needed.</div></div>
+      <button class="x-toggle" aria-pressed="${delegiert}" onclick="befehl({befehl:'x_delegieren',an:${!delegiert}},this)">Staff delegation ${delegiert ? 'on' : 'off'}</button>
+      <button class="x-dialog-knopf" onclick="dialogStart('presse',this)">Press dialogue</button></div>
+    <div class="x-grid2">${profil(ich, 'Your profile')}${profil(verein, 'Club profile')}</div>
+    ${trend ? `<div style="margin-top:8px"><span class="x-handle">Trending</span><div class="x-trend">${trend}</div></div>` : ''}
+    ${kred}</div>`;
+  const lage = s.lage && s.lage.tage <= 3 ? `<div class="x-handle">Last match: ${s.lage.tore}:${s.lage.gegentore}${s.lage.derby ? ' (derby)' : ''} — your post will be read against it.</div>` : '';
+  h += `<div class="x-wrap span2"><h2>Post as @${esc(ich.handle || '')}</h2>${lage}
+    ${eigen.length ? `<div class="x-eigen">${eigen.map((o) => `<button onclick="xEigen(${esc(JSON.stringify(o.key ?? ''))},this)">${esc(o.label || o.key || '')}${o.hinweis ? `<span class="hinweis">${esc(o.hinweis)}</span>` : ''}</button>`).join('')}</div>`
+      : '<div class="x-handle">No post options right now — the next occasion will bring some.</div>'}
+    ${(s.galerie || []).length ? `<div class="x-handle" style="margin-top:8px">Attach a match-gallery photo to your next post (tap to pick, tap again to clear):</div>
+    <div class="so-grid">${s.galerie.map((g) => `<img src="/img/galerie/${g.i}" title="${esc(g.spiel)} · ${esc(g.datum)}" loading="lazy" class="${soFoto === g.i ? 'gewaehlt' : ''}" onclick="soFoto=soFoto===${g.i}?null:${g.i};laden()" onerror="this.remove()">`).join('')}</div>` : ''}
     <div class="knoepfe" style="align-items:center">
-      <label class="haupt" style="display:inline-flex;align-items:center;min-height:38px;padding:4px 14px;cursor:pointer">Choose photo<input type="file" accept="image/jpeg,image/png,image/webp" style="display:none" onchange="soHochladen(this)"></label>
-      ${soUploadFoto ? `<img src="${soUploadVorschau}" style="height:38px;border-radius:4px" onerror="this.remove()"><button onclick="soUploadFoto=null;soUploadVorschau=null;laden()">Remove photo</button>` : ''}
-    </div>
-    <div class="knoepfe"><button class="haupt" onclick="befehl({befehl:'sozial_post',text:document.getElementById('so-text').value,ton:soTon,foto:soFoto,foto_upload:soUploadFoto},this);soFoto=null;soUploadFoto=null;soUploadVorschau=null">Post</button></div></div>`;
-  h += `<div class="karte span2"><h2>Feed</h2>` + (s.feed.length ? s.feed.map((b) => `
-    <div class="so-post">
-      <div style="display:flex;gap:10px;align-items:center">${soAvatar(b.autor)}
-        <div style="flex:1;min-width:0"><b>${esc(b.autor.name)}</b> <span class="klein">@${esc(b.autor.handle)} · ${esc(b.datum)}</span>
-        ${b.ton ? `<span class="bald-pille">${esc(b.ton)}</span>` : ''}</div>${soFolgenKnopf(b.autor)}</div>
-      <p style="margin:8px 0">${esc(b.text)}</p>
-      ${b.foto_url ? `<img src="${b.foto_url}" loading="lazy" style="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:4px" onerror="this.remove()">` : ''}
-      ${b.ereignis ? `<div style="margin:8px 0 0 44px"><div class="klein"><b>Needs your response</b></div>
-        <div class="knoepfe">${b.ereignis.optionen.map((o, i) => `<button style="min-height:38px" class="${i === 0 ? 'haupt' : ''}" onclick="befehl({befehl:'sozial_ereignis',id:${b.ereignis.id},wahl:'${o.key}'},this)">${esc(o.name)}</button>`).join('')}</div></div>` : ''}
-      <div class="knoepfe" style="margin-top:6px">
-        <button style="min-height:36px" class="${b.gemocht ? 'haupt' : ''}" onclick="befehl({befehl:'sozial_like',id:${b.id}},this)">${b.gemocht ? '♥' : '♡'} ${esc(b.likes)}</button>
-        <span class="klein" style="align-self:center">${b.kommentare.length} comments</span></div>
-      ${b.kommentare.map((k) => `<div class="klein" style="margin:4px 0 0 44px"><b>${esc(k.autor.name)}</b> ${esc(k.text)}</div>`).join('')}
-      <div style="display:flex;gap:6px;margin:8px 0 0 44px">
-        <input id="so-antwort-${b.id}" class="feld" style="font-size:15px;letter-spacing:0;text-align:left;padding:8px" maxlength="200" placeholder="Reply…">
-        <button style="min-height:38px" onclick="befehl({befehl:'sozial_antwort',id:${b.id},text:document.getElementById('so-antwort-${b.id}').value},this)">Reply</button></div>
-    </div>`).join('') : '<p>No posts yet.</p>') + `</div>`;
-  h += `<div class="karte span2"><h2>Accounts</h2>${s.konten.map((a) => `
-    <div class="zeile"><span style="display:flex;gap:10px;align-items:center;min-width:0">${soAvatar(a)}
-      <span><b>${esc(a.name)}</b><br><span class="klein">@${esc(a.handle)} · ${esc(a.follower)} followers</span></span></span>
-      ${soFolgenKnopf(a)}</div>`).join('')}</div>`;
+      <label class="x-toggle" style="display:inline-flex;align-items:center;cursor:pointer">Attach photo from this phone<input type="file" accept="image/jpeg,image/png,image/webp" style="display:none" onchange="soHochladen(this)"></label>
+      ${soUploadFoto ? `<img src="${soUploadVorschau}" style="height:34px;border-radius:6px" onerror="this.remove()"><span class="x-handle">goes with your next post option</span><button class="x-toggle" onclick="soUploadFoto=null;soUploadVorschau=null;laden()">Remove photo</button>` : ''}
+    </div></div>`;
+  h += `<div class="x-wrap span2"><h2>Timeline</h2>` + (feed.length ? feed.map((b) => {
+    const autor = b.autor || {};
+    // Options from the engine, Ignore always last (appended if missing).
+    let opts = (b.optionen || []).slice();
+    const ig = opts.findIndex((o) => String(o.key).toLowerCase() === 'ignore' || String(o.label).toLowerCase() === 'ignore');
+    if (opts.length && ig < 0) opts.push({ key: 'ignore', label: 'Ignore' });
+    else if (ig >= 0 && ig !== opts.length - 1) opts.push(opts.splice(ig, 1)[0]);
+    const optKnoepfe = opts.length
+      ? `<div class="x-opts">${opts.map((o, i) => `<button class="${i === opts.length - 1 ? 'ignore' : i === 0 ? 'haupt' : ''}" onclick="xWahl(${esc(JSON.stringify(b.id ?? null))},${esc(JSON.stringify(o.key ?? ''))},this)">${esc(o.label || o.key || '')}</button>`).join('')}</div>`
+      : b.ereignis ? `<div class="x-opts">${(b.ereignis.optionen || []).map((o, i) => `<button class="${i === 0 ? 'haupt' : ''}" onclick="befehl({befehl:'sozial_ereignis',id:${b.ereignis.id},wahl:'${o.key}'},this)">${esc(o.name || o.label || o.key)}</button>`).join('')}</div>` : '';
+    const kommentare = b.kommentare || [];
+    return `<div class="x-post${b.wichtig ? ' wichtig' : ''}">
+      <div style="display:flex;gap:10px;align-items:center">${xAvatar(autor)}
+        <div style="flex:1;min-width:0"><b>${esc(autor.name || '—')}</b>${xCheck({ verifiziert: autor.verifiziert || b.verifiziert })}
+        <span class="x-handle">@${esc(autor.handle || '')}${b.datum ? ' · ' + esc(b.datum) : ''}</span>
+        ${b.wichtig ? ' <span class="x-wichtig">★ Important</span>' : ''}${b.ton ? ` <span class="x-handle">· ${esc(b.ton)}</span>` : ''}</div>${xFolgenKnopf(autor)}</div>
+      <p class="x-text">${esc(b.text || '')}</p>
+      ${b.foto_url ? `<img class="x-foto" src="${b.foto_url}" loading="lazy" onerror="this.remove()">` : ''}
+      <div class="x-meta">
+        <button class="${b.gemocht ? 'an' : ''}" onclick="befehl({befehl:'sozial_like',id:${b.id}},this)">${b.gemocht ? '♥' : '♡'} ${esc(b.likes ?? 0)}</button>
+        <span>↻ ${esc(b.reposts ?? b.repost ?? b.retweets ?? 0)}</span>
+        <span>👁 ${esc(b.views ?? b.ansichten ?? b.aufrufe ?? '—')}</span>
+        <span>💬 ${kommentare.length}</span></div>
+      ${kommentare.map((k) => `<div class="x-kommentar"><b>${esc((k.autor || {}).name || '')}</b>${xCheck(k.autor)} ${esc(k.text || '')}</div>`).join('')}
+      ${optKnoepfe}
+    </div>`;
+  }).join('') : '<p>No posts yet.</p>') + `</div>`;
+  if (konten.length) h += `<div class="x-wrap span2"><h2>Accounts</h2>${konten.map((a) => `
+    <div class="x-post" style="display:flex;gap:10px;align-items:center">${xAvatar(a)}
+      <div style="flex:1;min-width:0"><b>${esc(a.name || '—')}</b>${xCheck(a)}<div class="x-handle">@${esc(a.handle || '')} · ${esc(a.follower ?? '—')} followers</div></div>
+      ${xFolgenKnopf(a)}</div>`).join('')}</div>`;
   return h;
+}
+// Small shared helpers for the new pages: colours only as hex (no CSS
+// injection through a style attribute), text from a string or an object.
+const farbeOk = (f, d) => /^#[0-9a-f]{3,8}$/i.test(f || '') ? f : d;
+const textVon = (v) => typeof v === 'string' ? v : (v && (v.text || v.label || v.name)) || '';
+// Match explanation (spieltag/analyse): what worked, what hurt, the scenario.
+function erklaerungKarte(s) {
+  const e = s && s.erklaerung;
+  if (!e) return '';
+  const pos = e.positiv || [], neg = e.negativ || [];
+  if (!pos.length && !neg.length && !e.szenario) return '';
+  const liste = (a) => `<ul>${a.map((v) => `<li>${esc(textVon(v) || v)}</li>`).join('') || '<li>—</li>'}</ul>`;
+  return `<div class="karte span2"><h2>Why it went that way</h2>
+    <div class="erk-grid"><div class="erk-pos"><h3>✓ What worked</h3>${liste(pos)}</div>
+    <div class="erk-neg"><h3>✕ What hurt</h3>${liste(neg)}</div></div>
+    ${e.szenario ? `<div class="klein" style="margin-top:6px"><b>Scenario:</b> ${esc(textVon(e.szenario))}</div>` : ''}</div>`;
+}
+function vertragAktion(key, knopf) { befehl({ befehl: 'vertrag_aktion', key }, knopf); }
+// Home > Contract: the manager's own contract as a document.
+function vertragSeite(s) {
+  s = s || {};
+  const klub = s.klub || s.verein || s.club || (kopf && kopf.verein) || '—';
+  const manager = s.manajer || s.manager || s.name || '—';
+  const klauseln = s.klauseln || [], aktionen = s.aktionen || [];
+  const svg = `<svg class="vertrag-svg" viewBox="0 0 160 200" role="img" aria-label="Contract document">
+    <rect x="18" y="8" width="112" height="178" rx="4" fill="#fff" stroke="#101014" stroke-width="3"/>
+    <path d="M130 8v26h-26z" fill="#e4dfd6" stroke="#101014" stroke-width="3"/>
+    <rect x="32" y="30" width="62" height="9" fill="#101014"/>
+    <rect x="32" y="52" width="84" height="5" fill="#c9c2b4"/><rect x="32" y="64" width="84" height="5" fill="#c9c2b4"/>
+    <rect x="32" y="76" width="70" height="5" fill="#c9c2b4"/><rect x="32" y="92" width="84" height="5" fill="#c9c2b4"/>
+    <rect x="32" y="104" width="58" height="5" fill="#c9c2b4"/>
+    <path d="M32 152c10-14 16 4 24-8 6-9 12 6 20-2 6-6 10 2 16-4" fill="none" stroke="#0a6ecb" stroke-width="3" stroke-linecap="round"/>
+    <rect x="32" y="160" width="62" height="3" fill="#101014"/>
+    <circle cx="112" cy="152" r="17" fill="#d92323" stroke="#101014" stroke-width="3"/>
+    <path d="M112 142l3 6.5 7 .8-5.2 4.8 1.4 7-6.2-3.5-6.2 3.5 1.4-7L102 149.3l7-.8z" fill="#fff"/>
+    <path d="M128 186l22-34 7 5-16 32-13 4z" fill="#101014"/><path d="M150 152l7 5-4 7-7-5z" fill="#d92323"/></svg>`;
+  let h = `<div class="karte span2"><div class="vertrag-doc">${svg}
+    <div class="vertrag-fakten"><h2>Manager contract</h2>
+    <div class="zeile"><span>Club</span><b>${esc(klub)}</b></div>
+    <div class="zeile"><span>Manager</span><b>${esc(manager)}</b></div>
+    <div class="zeile"><span>Wage</span><b>${esc(s.gehalt ?? '—')}</b></div>
+    <div class="zeile"><span>Contract until</span><b>${esc(s.bis ?? s.vertrag_bis ?? '—')}</b></div></div></div></div>`;
+  h += `<div class="karte"><h2>Clauses</h2>${klauseln.map((k) => `<div class="zeile"><span>${esc(textVon(k) || k)}</span>${k && typeof k === 'object' && k.wert !== undefined ? `<b>${esc(k.wert)}</b>` : ''}</div>`).join('') || '<div class="klein">No special clauses.</div>'}</div>`;
+  h += `<div class="karte"><h2>Actions</h2>${aktionen.length
+    ? `<div class="knoepfe">${aktionen.map((a, i) => `<button class="${i === 0 ? 'haupt' : ''}" onclick="vertragAktion(${esc(JSON.stringify(a.key ?? ''))},this)">${esc(a.label || a.key || '')}</button>`).join('')}</div>`
+    : '<div class="klein">Nothing to decide right now.</div>'}</div>`;
+  return h;
+}
+function dialogWahl(key, knopf) { befehl({ befehl: 'dialog_wahl', key }, knopf); }
+// Dialogue scene: flat SVG room in s.farbe, the partner, a speech bubble, a
+// meter and the choices. Fits 666x294 landscape without scrolling (see .dlg).
+function dialogSeite(s) {
+  s = s || {};
+  const partner = s.partner || {}, meter = s.meter || null, optionen = s.optionen || [];
+  const artName = { presse: 'Press', board: 'Board', interview: 'Interview', interview_vor: 'Interview',
+    interview_nach: 'Interview', agent: 'Agent', job: 'Job talk' }[s.art] || s.art || '';
+  const starts = s.starts || [];
+  const startName = (a) => ({ agent: 'Talk to an agent', board: 'Talk to the board', interview_vor: 'Pre-match interview',
+    interview_nach: 'Post-match interview', job: 'Job talk', presse: 'Press dialogue' }[a] || a);
+  const farbe = farbeOk(s.farbe, '#2b3a55');
+  const wert = meter ? Math.max(0, Math.min(100, Number(meter.wert) || 0)) : 0;
+  const ini = esc((partner.name || '?').split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase());
+  const szene = `<svg viewBox="0 0 240 214" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Dialogue scene">
+    <rect width="240" height="214" fill="${farbe}"/>
+    <rect y="150" width="240" height="64" fill="rgba(0,0,0,.35)"/>
+    <rect y="146" width="240" height="5" fill="rgba(255,255,255,.25)"/>
+    <rect x="14" y="18" width="58" height="72" fill="#dfeaf2"/><rect x="14" y="18" width="58" height="72" fill="none" stroke="rgba(0,0,0,.45)" stroke-width="5"/>
+    <path d="M43 18v72M14 54h58" stroke="rgba(0,0,0,.45)" stroke-width="4"/>
+    <circle cx="30" cy="34" r="8" fill="#ffd400"/>
+    <rect x="182" y="20" width="44" height="34" fill="#fff" stroke="rgba(0,0,0,.45)" stroke-width="4"/>
+    <circle cx="204" cy="37" r="11" fill="none" stroke="#d92323" stroke-width="3"/><path d="M204 26v22M193 37h22" stroke="#d92323" stroke-width="2"/>
+    <path d="M212 150v-34M212 128c-12-2-16-12-14-22 10 2 14 10 14 22zm0-6c2-12 10-18 20-18-2 10-8 16-20 18z" stroke="#2eb872" stroke-width="5" fill="#2eb872"/>
+    <rect x="202" y="146" width="22" height="18" fill="#8a4b2a"/>
+    <ellipse cx="122" cy="202" rx="76" ry="9" fill="rgba(0,0,0,.3)"/>
+    <path d="M84 214c2-34 16-52 38-52s36 18 38 52z" fill="#101014"/>
+    <path d="M108 166l14 20 14-20-6-6h-16z" fill="#fff"/><path d="M118 164h8l-2 26-2 8-2-8z" fill="#d92323"/>
+    <circle cx="122" cy="128" r="30" fill="#e8b48c"/>
+    <path d="M92 126c0-24 14-36 30-36s30 12 30 36c-8-14-16-18-30-18s-22 4-30 18z" fill="#2b2118"/>
+    <circle cx="111" cy="130" r="3" fill="#101014"/><circle cx="133" cy="130" r="3" fill="#101014"/>
+    <path d="M112 144c6 5 14 5 20 0" fill="none" stroke="#101014" stroke-width="3" stroke-linecap="round"/>
+    <rect x="52" y="188" width="140" height="10" rx="2" fill="#5a3a22"/><rect x="62" y="198" width="8" height="16" fill="#3d2716"/><rect x="174" y="198" width="8" height="16" fill="#3d2716"/>
+    <rect x="96" y="176" width="52" height="13" rx="2" fill="#fff"/><text x="122" y="186" font-size="9" font-family="sans-serif" font-weight="bold" text-anchor="middle" fill="#101014">${ini}</text>
+  </svg>`;
+  return `<div class="dlg span2"><div class="dlg-szene">${szene}</div>
+    <div class="dlg-rechts">
+      <div class="dlg-kopf"><b>${esc(partner.name || 'Dialogue')}</b>
+        <span class="rolle">${esc([partner.rolle, s.titel || artName].filter(Boolean).join(' · '))}</span>
+        ${s.runden ? `<span class="dlg-runde">Round ${esc(s.runde ?? 1)}/${esc(s.runden)}</span>` : ''}
+        <button class="dlg-x" aria-label="Close dialogue" onclick="zurueck()">✕</button></div>
+      <div class="dlg-blase"><p>${esc(s.text || 'No dialogue is open right now.')}</p></div>
+      ${meter ? `<div class="dlg-meter"><span>${esc(meter.label || 'Mood')}</span> <b>${wert}</b>
+        <div class="balken"><i style="width:${wert}%"></i></div></div>` : ''}
+      <div class="dlg-opts"${Math.max(optionen.length, starts.length) > 4 ? ' style="grid-template-columns:repeat(3,1fr)"' : ''}>${optionen.length
+        ? optionen.map((o) => `<button onclick="dialogWahl(${esc(JSON.stringify(o.key ?? ''))},this)">${esc(o.label || o.key || '')}</button>`).join('')
+        : starts.length ? starts.map((a) => `<button onclick="dialogStart(${esc(JSON.stringify(a))},this)">${esc(startName(a))}</button>`).join('')
+        : '<button onclick="zurueck()">Back</button>'}</div>
+    </div></div>`;
 }
 function presse(p) {
   // The laptop press card (presse.rs press_card) on the phone: journalist with
@@ -668,48 +916,48 @@ function taktik(s) {
 }
 function zeileT(p, platz) { return `<div class="zeile ${auswahl === p.p ? 'gewaehlt' : ''}" onclick="tippen(${p.p})"><div><span class="pos">${esc(platz)}</span>${esc(p.name)}${p.verletzt ? ' ✚' : ''}<div class="klein">${esc(p.pos)} · Fitness ${p.fitness}</div></div><span class="pill">${p.staerke}</span></div>`; }
 function tippen(p) { if (auswahl === null) { auswahl = p; laden(); } else if (auswahl === p) { auswahl = null; laden(); } else { const a = auswahl; auswahl = null; befehl({ befehl: 'tauschen', a, b: p }); } }
-// UI v4 menu (Gote's landscape edit): eight groups on the rail instead of the ten
-// Windows menus. Every old page is mapped into a group, none is lost: Office splits
-// into News/Home, Squad+Tactics+Training+Youth live under Club (twelve drawer
-// submenus), Club splits into Board/Transfer, Competitions+World merge into
-// Competition. Social Media has two doors (News and Manager), one page.
+// UI v4 menu (Gote's landscape edit), restructured: eight groups on the rail.
+// Home collects the manager's own pages (Hub, promises, calendar, contract,
+// history, analysis, search, club world); the Club drawer has only six
+// submenus (Player/Tactics/Planning/Staff/Training/Medical), with Opponent
+// under Tactics and the Second team under Player, so no page is lost. Board
+// no longer carries History and Competition's World no longer carries
+// Search/Club World. X has two doors (News and Manager), one page.
 // The portrait More page renders the same MENUE, so both always match.
 const MENUE = [
   ['News', [
     ['Inbox', [['Inbox', 'post']]],
     ['Media', [['Press', 'medien'], ['Newspaper', 'zeitung']]],
-    ['Social Media', [['Social Media', 'sosial']]],
+    ['X', [['X', 'sosial']]],
   ]],
   ['Home', [
     ['Hub', [['Hub', 'zentrale']]],
     ['My promises', [['My promises', 'zusagen']]],
     ['Calendar', [['Calendar', 'kalender']]],
+    ['Contract', [['Contract', 'vertrag']]],
+    ['History', [['Club history', 'geschichte'], ['Gallery', 'galerie']]],
+    ['Analysis', [['Analysis', 'analyse']]],
+    ['Search', [['Search', 'suche:alle,0,0,0,0']]],
+    ['Club World', [['Club World', 'vereinswelt']]],
   ]],
   ['Club', [
-    ['Players', [['Squad', 'kader'], ['Dressing room', 'kabine'], ['Kit', 'kit']]],
-    ['Planning', [['Squad planning', 'planung'], ['Registration', 'registrierung'], ['Compare players', 'scouting']]],
-    ['Line-up', [['Line-up', 'taktik']]],
-    ['Style', [['Style', 'gaya']]],
-    ['Instruction & FL27', [['Instruction & FL27', 'instruksi']]],
-    ['Set Pieces & Templates', [['Set Pieces & Templates', 'setpiece']]],
-    ['Opponent', [['Match preparation', 'spieltag']]],
-    ['Analysis', [['Analysis', 'analyse']]],
-    ['Staff', [['Coaching staff', 'personal'], ['Staff market', 'personal'], ['Responsibilities', 'personal']]],
+    ['Player', [['Squad', 'kader'], ['Dressing Room', 'kabine'], ['Academy', 'akademie'], ['Youth Network', 'jugendnetz'], ['Partnership', 'partner'], ['Kit', 'kit'], ['Second team', 'zweite']]],
+    ['Tactics', [['Line-up', 'taktik'], ['Style', 'gaya'], ['Instructions & FL27', 'instruksi'], ['Set Pieces & Templates', 'setpiece'], ['Opponent', 'spieltag']]],
+    ['Planning', [['Squad Planning', 'planung'], ['Squad Registration', 'registrierung'], ['Player Comparison', 'scouting']]],
+    ['Staff', [['Staff', 'personal']]],
     ['Training', [['Training', 'training']]],
-    ['Medical', [['Medical centre', 'medizin']]],
-    ['Youth', [['Academy', 'akademie'], ['Youth network', 'jugendnetz'], ['Partnerships', 'partner'], ['Second team', 'zweite']]],
+    ['Medical', [['Medical', 'medizin']]],
   ]],
   ['Manager', [
     ['Profile', [['Manager profile', 'manager']]],
     ['Skill Tree', [['Skill Tree', 'skilltree']]],
     ['Private life', [['Private life', 'privat']]],
     ['Career record', [['Career record', 'manager'], ['Diary', 'tagebuch']]],
-    ['Social Media', [['Social Media', 'sosial']]],
+    ['X', [['X', 'sosial']]],
   ]],
   ['Board', [
     ['Board', [['Board', 'vorstand'], ['Fans & mood', 'fans']]],
     ['Stadium', [['Stadium & facilities', 'stadion']]],
-    ['History', [['Club history', 'geschichte'], ['Gallery', 'galerie']]],
   ]],
   ['Transfer', [
     ['Transfer Market', [['Transfer market', 'markt']]],
@@ -724,7 +972,7 @@ const MENUE = [
     ['Rankings', [['Rankings', 'ranglisten'], ['Club stats', 'vstat']]],
     ['Awards', [['Awards', 'awards']]],
     ['Coefficient', [['Coefficients', 'koeffizienten']]],
-    ['World', [['Clubs & players', 'suche:alle,0,0,0,0'], ['Club world', 'vereinswelt'], ['National teams', 'national'], ['NT competitions', 'nt_wettbewerbe'], ['U21 competitions', 'u21wettbewerbe']]],
+    ['World', [['National teams', 'national'], ['NT competitions', 'nt_wettbewerbe'], ['U21 competitions', 'u21wettbewerbe']]],
   ]],
   ['Settings', [
     ['Settings', [['Settings', 'einstellungen']]],
@@ -747,10 +995,11 @@ const IKON = { news: 'M4 5h16v14H4zM4 7l8 6 8-6', home: 'M3 11l9-8 9 8M6 10v10h1
   yt: 'M12 3l3 6 6 1-4 4 1 7-6-3-6 3 1-7-4-4 6-1z' };
 const ikon = (k) => `<svg class="ik" viewBox="0 0 24 24"><path d="${IKON[k]}"/></svg>`;
 const RAIL_IKON = ['news', 'home', 'club', 'man', 'board', 'tr', 'comp', 'set'];
-const LACI_IKON = ['man', 'pl', 'lu', 'st', 'ins', 'sp', 'op', 'an', 'sf', 'tn', 'md', 'yt'];
+const LACI_IKON = ['man', 'lu', 'pl', 'sf', 'tn', 'md']; // Player, Tactics, Planning, Staff, Training, Medical
 const lanskap = () => matchMedia('(orientation: landscape) and (min-width: 640px)').matches;
-// Where we are in the menu. Some pages live in two groups (Social Media, Scouting,
+// Where we are in the menu. Some pages live in two groups (X, Scouting,
 // Calendar, Manager); the group the coach came from wins, so the rail does not jump.
+// Pages outside the menu (the dialogue scene) keep the group they came from.
 let grup = 1, sub = 0, laci = false;
 function menuOrt() {
   const ziel = seite.startsWith('spieler:') ? 'kader' : seite === 'ffp' ? 'finanzen' : seite.split(':')[0];
@@ -1133,7 +1382,7 @@ function training(s) {
 }
 function spieltag(s) {
   const fl = kopf.fl27 || {};
-  if (!s.spiel) return '<div class="karte"><h2>Matchday</h2><p>No match left this season.</p></div>';
+  if (!s.spiel) return erklaerungKarte(s) + '<div class="karte"><h2>Matchday</h2><p>No match left this season.</p><div class="knoepfe"><button onclick="dialogStart(\'interview_nach\',this)">Interview dialogue</button></div></div>';
   const m = s.spiel;
   const heimName = m.heim ? m.eigen : m.gegner, gastName = m.heim ? m.gegner : m.eigen;
   let h = `<div class="karte"><h2>${esc(m.wettbewerb)}</h2>
@@ -1145,9 +1394,11 @@ function spieltag(s) {
     <div class="zeile"><span>Team strength</span><span>${m.heim ? m.staerke_eigen + ' : ' + m.staerke_gegner : m.staerke_gegner + ' : ' + m.staerke_eigen}</span></div>
     <div class="zeile"><span>League position</span><span>${m.platz_eigen ? m.platz_eigen + '.' : '–'} vs ${m.platz_gegner ? m.platz_gegner + '.' : '–'}</span></div>
     <div class="zeile"><span>Your formation</span><span>${esc(m.formation)}</span></div>
-    <div class="zeile"><span>Opposition coach</span><span>${esc(m.trainer_gegner)}</span></div></div>`;
+    <div class="zeile"><span>Opposition coach</span><span>${esc(m.trainer_gegner)}</span></div>
+    <div class="knoepfe"><button onclick="dialogStart('${s.erklaerung ? 'interview_nach' : 'interview_vor'}',this)">Interview dialogue</button></div></div>`;
   if (s.derby) h = `<div class="hero-rot"><div class="klein" style="color:#ffd7db">${esc(s.derby.name).toUpperCase()} · HEAT ${s.derby.hitze} · FANS ${s.fans} · BOARD ${s.vorstand}</div><div class="gross" style="font-size:40px">DERBY DAY</div><p>Pressure doubled: the fans and the board will remember this one for weeks. Tifo in the home end.</p></div>` + h;
   h += pepKarte(s);
+  h += erklaerungKarte(s);
   if (m.gefaehrlich.length) h += `<div class="karte"><h2>Danger men</h2>${m.gefaehrlich.map((p) => `<div class="zeile tippbar" onclick="spielerOeffnen(${p.p})"><img class="foto" loading="lazy" src="/img/spieler/${p.fid}" onerror="this.style.visibility='hidden'"><div style="flex:1"><span class="pos">${esc(p.pos)}</span>${esc(p.name)}<div class="klein">${p.tore} goals · ${p.vorlagen} assists</div></div><span class="pill">${p.staerke}</span></div>`).join('')}</div>`;
   if (!m.heute) return h + `<div class="karte"><p>The match is in ${m.tage} days. Prepare your team in the meantime.</p>
     <div class="knoepfe"><button onclick="zeige('taktik')">Check the line-up</button><button onclick="zeige('kalender')">Calendar</button></div></div>`;
@@ -1445,7 +1696,8 @@ function linieSvg(werte, farbe) {
   return `<svg viewBox="0 0 300 64" style="width:100%;height:64px"><polyline points="${punkte}" fill="none" stroke="${farbe}" stroke-width="3"/>${werte.map((v, i) => `<circle cx="${werte.length === 1 ? 150 : 8 + i * (284 / (werte.length - 1))}" cy="${y(v)}" r="4" fill="${farbe}"/>`).join('')}</svg>`;
 }
 function vorstandSeite(s) {
-  let h = `<div class="hero-rot"><div class="klein" style="color:#ffd7db">BOARD CONFIDENCE</div><div class="gross">${s.vertrauen} · ${esc(s.wort)}</div>${balken(s.vertrauen)}<p>Dismissal risk ${s.risiko}% · Position ${s.platz} · Goal: ${esc(s.ziel_wort)} (position ${s.ziel})</p></div>`;
+  let h = `<div class="hero-rot"><div class="klein" style="color:#ffd7db">BOARD CONFIDENCE</div><div class="gross">${s.vertrauen} · ${esc(s.wort)}</div>${balken(s.vertrauen)}<p>Dismissal risk ${s.risiko}% · Position ${s.platz} · Goal: ${esc(s.ziel_wort)} (position ${s.ziel})</p>
+    <div class="knoepfe"><button onclick="dialogStart('board',this)">Talk to the board</button></div></div>`;
   if (s.ultimatum) h += `<div class="karte" style="border-top-color:var(--rot)"><h2>Ultimatum</h2><p><b>${s.ultimatum.punkte} of ${s.ultimatum.ziel} points</b> from ${s.ultimatum.spiele} matches (${s.ultimatum.gespielt} played) · ${s.ultimatum.tage} days left. Miss it and you are out.</p></div>`;
   if (s.sitzung) h += `<div class="karte"><h2>Board meeting</h2><p>The board wants to hear where this is going.</p><div class="knoepfe">
     <button class="haupt" onclick="befehl({befehl:'sitzung',wahl:0},this)">Present a confident plan</button>
@@ -1494,7 +1746,8 @@ function stadionSeite(s) {
   return h;
 }
 function analyseSeite(s) {
-  let h = `<div class="karte"><h2>Data hub</h2><div class="zeile"><span>Season</span><span>${s.bilanz.s}W ${s.bilanz.u}D ${s.bilanz.n}L</span></div>
+  let h = erklaerungKarte(s);
+  h += `<div class="karte"><h2>Data hub</h2><div class="zeile"><span>Season</span><span>${s.bilanz.s}W ${s.bilanz.u}D ${s.bilanz.n}L</span></div>
     ${linieSvg(s.trend.map((x) => x.tore - x.gegentore), 'var(--rot)')}
     <div class="klein">Goal difference, last ${s.trend.length} matches: ${s.trend.map((x) => `${x.tore}:${x.gegentore} ${esc(x.gegner)}`).join(' · ')}</div></div>`;
   if (s.letztes) { const l = s.letztes; h += `<div class="karte"><h2>Last match vs ${esc(l.gegner)} · ${l.tore}:${l.gegentore}</h2>

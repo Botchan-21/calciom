@@ -200,6 +200,7 @@ mod platzhalter;
 mod zusagen;
 mod saisonrueckblick;
 mod social;
+mod ereignisse;
 
 use game::Career;
 use macroquad::prelude::*;
@@ -291,7 +292,8 @@ fn stage_text(v: &View) -> (&'static str, &'static str, &'static str) {
         Page::Vorbereitung => (crate::inhalt::t("bereich.spieltag"), crate::inhalt::t("gl.vorb.kicker"), crate::inhalt::t("ui.main.wie_gehen_wir_das_naechste")),
         Page::Analyse => (crate::inhalt::t("bereich.spieltag"), crate::inhalt::t("menu.analyse.titel"), crate::inhalt::t("ui.main.was_lief_im_letzten_spiel")),
         Page::Zeitung => (crate::inhalt::t("ui.pages.medien"), crate::inhalt::t("md.pool.typ.zeitung"), crate::inhalt::t("ui.main.was_steht_in_der_zeitung")),
-        Page::Sozial => (crate::inhalt::t("ui.pages.medien"), crate::inhalt::t("ui.soc.seite"), crate::inhalt::t("ui.soc.unter")),
+        Page::Sozial => (crate::inhalt::t("ui.pages.medien"), crate::inhalt::t("ui.x.seite"), crate::inhalt::t("ui.soc.unter")),
+        Page::Vertrag => (crate::inhalt::t("ui.par.menu.home"), crate::inhalt::t("reiter.vertrag"), crate::inhalt::t("ui.vertrag.unter")),
         Page::Fans => (crate::inhalt::t("ui.pages.medien"), crate::inhalt::t("menu.fans_und_stimmung.titel"), crate::inhalt::t("ui.main.was_denken_die_fans")),
         Page::Ranglisten => (crate::inhalt::t("ticker.kat.welt"), crate::inhalt::t("ux.abschnitt.rankings"), crate::inhalt::t("ui.main.wer_ist_der_beste")),
         Page::Awards => (crate::inhalt::t("ui.award.seite"), crate::inhalt::t("ui.preis.ballon_seite"), crate::inhalt::t("ui.award.unter")),
@@ -2098,7 +2100,8 @@ impl App {
         clear_background(Theme::grund());
         if c.feature("atmosphaere") && !Theme::oled() { atmosphaere::zeichnen(Theme::grund(), Theme::verein(), 0.35, 1.0); } // roh
         // the shoulder buttons of the controller belong to a window that lies over the page
-        let verdeckt = v.modal != Modal::None || v.kontext.is_some() || v.verein_kontext.is_some() || v.ds_frage > 0 || !c.feiern.is_empty() || !c.auslosungen.is_empty();
+        let dialog_offen = c.dialog_stand().is_some();
+        let verdeckt = dialog_offen || v.modal != Modal::None || v.kontext.is_some() || v.verein_kontext.is_some() || v.ds_frage > 0 || !c.feiern.is_empty() || !c.auslosungen.is_empty();
         // the question before a release: the frame always starts on Cancel
         if matches!(v.modal, Modal::Entlassen(_)) { ui.fokus_seite("entlassen".into(), pages::entlassen_start()); } // roh
         else { ui.fokus_seite(if verdeckt { crate::id("fenster").to_string() } else { format!("{:?}/{}", v.page, v.tab) }, vec2(pages::x0() + 24.0, pages::KOPF_H + 70.0)); } // roh
@@ -2128,7 +2131,7 @@ impl App {
             if vorschau || (v.ds_frage == 0 && !c.direktstart && !c.ds_nicht_erinnern && pages::direktstart_file().exists() && std::env::var("CALCIOM_PAGE").is_err() && !cfg!(test)) { v.ds_frage = 4; }
         }
         let feier_offen = !c.feiern.is_empty() || !c.auslosungen.is_empty();
-        let modal_open = v.modal != Modal::None || feier_offen || v.ds_frage > 0 || challenge_ende;
+        let modal_open = dialog_offen || v.modal != Modal::None || feier_offen || v.ds_frage > 0 || challenge_ende;
         // an open right-click menu takes the clicks like a window (but without darkening the page)
         let kontext_offen = v.kontext.is_some() || v.verein_kontext.is_some();
         let eingabe = (modal_open || kontext_offen || v.laci_offen).then(|| ui.eingabe_sperren());
@@ -2171,6 +2174,8 @@ impl App {
             pages::direktstart_frage(ui, v, c);
         } else if challenge_ende {
             challenge_ende_zeichnen(ui, v, c);
+        } else if dialog_offen {
+            pages::dialog_overlay(ui, v, c);
         } else if feier_offen {
             if c.feiern.is_empty() { pages::auslosung_overlay(ui, v, c); } else { pages::feier_overlay(ui, v, c); }
         } else if modal_open {
@@ -2409,7 +2414,7 @@ impl App {
             name = crate::inhalt::t(schluessel);
             v.reiter_merk.insert(h.0, v.page);
             v.reiter_merk.insert(schluessel, v.page);
-            // Club's twelve submenus live in the drawer (as on the phone); the head carries its button and,
+            // Club's six submenus live in the drawer (as on the phone); the head carries its button and,
             // on the line-up page, the four inner tabs the drawer doors open
             if g == 2 {
                 laci_knopf = Some(if v.page == Page::Aufstellung {
@@ -2464,16 +2469,18 @@ impl App {
         let mut x = x0() + 4.0;
         let um = pages::umschalter(v.page, c);
         // the club page walks its own eight tabs first and leaves over their ends (welt.rs)
-        if v.page != Page::Vereine { if let Some(i) = ui.pad.naechster_reiter(controller::LT, controller::RT, um.iter().position(|x| x.0 == v.page).unwrap_or(0), um.len()) { ziel = Some((Some(um[i].0), 0)); } }
-        for (p, l) in um {
-            let (z, sel) = (zaehler(p, c), p == v.page);
+        // Tactics holds the line-up page four times (its doors): the n-th door opens inner tab n
+        let tuer_tab = |um: &[(Page, &'static str)], i: usize| if um[i].0 == Page::Aufstellung { um[..i].iter().filter(|x| x.0 == Page::Aufstellung).count() } else { 0 };
+        if v.page != Page::Vereine { if let Some(i) = ui.pad.naechster_reiter(controller::LT, controller::RT, um.iter().position(|x| x.0 == v.page).unwrap_or(0), um.len()) { ziel = Some((Some(um[i].0), tuer_tab(&um, i))); } }
+        for (i, (p, l)) in um.iter().copied().enumerate() {
+            let (z, sel) = (zaehler(p, c), p == v.page && (p != Page::Aufstellung || tuer_tab(&um, i) == v.tab));
             let b = ui.measure_semi(l, 16.0) + 24.0 + if z > 0 { 24.0 } else { 0.0 };
             let q = Rect::new(x, pages::KOPF_H + 14.0, b, 34.0);
             let h = ui.hover(q);
             if sel { draw_rectangle(q.x + 4.0, q.y + q.h - 3.0, q.w - 8.0, 3.0, Theme::verein()); }
             ui.text_semi(l, q.x + 12.0, q.y + 22.0, 16.0, if sel || h { Theme::text() } else { Theme::text2() });
             if z > 0 { ui.text(&z.to_string(), q.x + q.w - 26.0, q.y + 22.0, 14.0, Theme::text2()); }
-            if ui.hit(q) && !sel { ziel = Some((Some(p), 0)); }
+            if ui.hit(q) && !sel { ziel = Some((Some(p), tuer_tab(&um, i))); }
             x += b;
         }
         if let Some((p, t)) = ziel {
@@ -2520,8 +2527,8 @@ impl App {
         if ui.hit(r) || taste { if g == 2 { v.laci_offen = !v.laci_offen; } else { v.laci_offen = false; v.go(ziel); } }
     }
 
-    /// The Club drawer: the twelve submenus beside the menu bar, as on the phone. A click on a submenu opens its
-    /// page last used there (the four line-up doors open their inner tab); a click beside the drawer or Esc closes it.
+    /// The Club drawer: the six submenus beside the menu bar, as on the phone. A click on a submenu opens its
+    /// page last used there (Tactics holds the four line-up doors in its switch); a click beside it or Esc closes it.
     fn laci(ui: &mut Ui, v: &mut View, c: &Career) {
         let panel = Rect::new(pages::leiste_breite(), 0.0, 320.0, hoehe());
         draw_rectangle(panel.x + panel.w, 0.0, breite() - panel.x - panel.w, hoehe(), Color::new(0.0, 0.0, 0.0, 0.35));
@@ -2532,7 +2539,7 @@ impl App {
         ui.title(&ui.fit(&name, 22.0, panel.w - 40.0), panel.x + 20.0, 48.0, 22.0, Theme::text());
         ui.text(crate::inhalt::t("ui.par.menu.laci"), panel.x + 20.0, 72.0, 14.0, Theme::text2());
         let offen = haupt_von(v.page).filter(|x| x.0 == 2).map(|x| x.1);
-        let zh = ((hoehe() - 104.0) / 12.0).min(52.0);
+        let zh = ((hoehe() - 104.0) / MENU[2].1.len() as f32).min(52.0);
         for (i, h) in MENU[2].1.iter().enumerate() {
             let r = Rect::new(panel.x + 10.0, 92.0 + i as f32 * zh, panel.w - 20.0, zh - 6.0);
             let ziel = reiter_ziel(v, *h, c);
@@ -2928,7 +2935,7 @@ async fn main() {
         if std::env::var("CALCIOM_SAISONENDE").is_ok() { let c = app.career.as_mut().unwrap(); c.world.day = crate::date::SEASON_DAYS - 1; let _ = c.end_day(); }
         if std::env::var("CALCIOM_BIS_SPIELTAG").is_ok() { let c = app.career.as_mut().unwrap(); for _ in 0..14 { if c.today_match().is_some() { break; } let _ = c.end_day(); } }
         app.career.as_mut().unwrap().rueckblick.oeffnen = false;
-        let p = match pg.as_str() { "rueckblick" => Page::Saisonrueckblick, "zustaendig" => Page::Zustaendig, "kit" => Page::Kits, "posteingang" => Page::Posteingang, "kalender" => Page::Kalender, "awards" => Page::Awards, "privat" => Page::Privat, "uefa" => Page::Uefa, "spielplan" => Page::Spielplan, "trainerbaum" => Page::TrainerBaum, "vereinsstatistik" => Page::Vereinsstatistik, "kadermeldung" => Page::Kadermeldung, "thebest" => Page::TheBest, "ligapreise" => Page::LigaPreise, "kader" => Page::Kader, "aufstellung" => Page::Aufstellung, "training" => Page::Training, "medizin" => Page::Medizin, "praesidium" => Page::Praesidium, "finanzen" => Page::Finanzen, "trainer" => Page::Trainer, "transfermarkt" => Page::Transfermarkt, "verhandlungen" => Page::Verhandlungen, "scouting" => Page::Scouting, "akademie" => Page::Akademie, "tabellen" => Page::Tabellen, "presse" => Page::Presse, "spieltag" => Page::Spieltag, "kabine" => Page::Kabine, "optionen" => Page::Optionen, "ziele" => Page::Ziele, "manager" => Page::Manager, "stadion" => Page::Stadion, "personalmarkt" => Page::Personalmarkt, "geschichte" => Page::Geschichte, "tagebuch" => Page::Tagebuch, "klima" => Page::Klima, "marken" => Page::Marken, "kaderplanung" => Page::Kaderplanung, "vergleich" => Page::Vergleich, "vorbereitung" => Page::Vorbereitung, "analyse" => Page::Analyse, "zeitung" => Page::Zeitung, "fans" => Page::Fans, "ranglisten" => Page::Ranglisten, "vereine" => Page::Vereine, "vereinswelt" => Page::Vereinswelt, "portal" => Page::Portal, "handbuch" => Page::Handbuch, "regeln" => Page::Regeln, "profi" => Page::Profi, "spielerprofil" => Page::Spielerprofil, "zentrale" => Page::Zentrale, "kooperationen" => Page::Kooperationen, "zweite" => Page::ZweiteMannschaft, "jugendnetz" => Page::Jugendnetz, "merkliste" => Page::Merkliste, "trainerteam" => Page::Trainerteam, "nationalteams" => Page::Nationalteams, "ntwettbewerbe" => Page::NtWettbewerbe, "u21" => Page::U21Teams, "u21wettbewerbe" => Page::U21Wettbewerbe, "spiele" => Page::Spiele, "bilanz" => Page::Bilanz, "zusagen" => Page::Zusagen, "galerie" => Page::Galerie, "sozial" => Page::Sozial, _ => Page::Zentrale };
+        let p = match pg.as_str() { "rueckblick" => Page::Saisonrueckblick, "zustaendig" => Page::Zustaendig, "kit" => Page::Kits, "posteingang" => Page::Posteingang, "kalender" => Page::Kalender, "awards" => Page::Awards, "privat" => Page::Privat, "uefa" => Page::Uefa, "spielplan" => Page::Spielplan, "trainerbaum" => Page::TrainerBaum, "vereinsstatistik" => Page::Vereinsstatistik, "kadermeldung" => Page::Kadermeldung, "thebest" => Page::TheBest, "ligapreise" => Page::LigaPreise, "kader" => Page::Kader, "aufstellung" => Page::Aufstellung, "training" => Page::Training, "medizin" => Page::Medizin, "praesidium" => Page::Praesidium, "finanzen" => Page::Finanzen, "trainer" => Page::Trainer, "transfermarkt" => Page::Transfermarkt, "verhandlungen" => Page::Verhandlungen, "scouting" => Page::Scouting, "akademie" => Page::Akademie, "tabellen" => Page::Tabellen, "presse" => Page::Presse, "spieltag" => Page::Spieltag, "kabine" => Page::Kabine, "optionen" => Page::Optionen, "ziele" => Page::Ziele, "manager" => Page::Manager, "stadion" => Page::Stadion, "personalmarkt" => Page::Personalmarkt, "geschichte" => Page::Geschichte, "tagebuch" => Page::Tagebuch, "klima" => Page::Klima, "marken" => Page::Marken, "kaderplanung" => Page::Kaderplanung, "vergleich" => Page::Vergleich, "vorbereitung" => Page::Vorbereitung, "analyse" => Page::Analyse, "zeitung" => Page::Zeitung, "fans" => Page::Fans, "ranglisten" => Page::Ranglisten, "vereine" => Page::Vereine, "vereinswelt" => Page::Vereinswelt, "portal" => Page::Portal, "handbuch" => Page::Handbuch, "regeln" => Page::Regeln, "profi" => Page::Profi, "spielerprofil" => Page::Spielerprofil, "zentrale" => Page::Zentrale, "kooperationen" => Page::Kooperationen, "zweite" => Page::ZweiteMannschaft, "jugendnetz" => Page::Jugendnetz, "merkliste" => Page::Merkliste, "trainerteam" => Page::Trainerteam, "nationalteams" => Page::Nationalteams, "ntwettbewerbe" => Page::NtWettbewerbe, "u21" => Page::U21Teams, "u21wettbewerbe" => Page::U21Wettbewerbe, "spiele" => Page::Spiele, "bilanz" => Page::Bilanz, "zusagen" => Page::Zusagen, "galerie" => Page::Galerie, "sozial" => Page::Sozial, "vertrag" => Page::Vertrag, _ => Page::Zentrale };
         app.v.go(p);
         // CALCIOM_ZUSAGEN=1: a few promises for the page "My promises"
         if std::env::var_os("CALCIOM_ZUSAGEN").is_some() {

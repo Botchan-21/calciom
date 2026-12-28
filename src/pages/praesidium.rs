@@ -24,6 +24,7 @@ pub(super) fn praesidium(ui: &mut Ui, v: &mut View, c: &mut Career) {
         let punkte: i32 = seit.iter().take(n).map(|x| match x.1 { 'S' => 3, 'U' => 1, _ => 0 }).sum();
         ui.text_center(&crate::tf!("ui.par.board.ultimatum", punkte, ziel, seit.len().min(n), n), cx, cy + 90.0, 15.0, Theme::text2());
     }
+    dialog_knopf(ui, v, c, Rect::new(r.x + r.w / 2.0 - 130.0, r.y + r.h - 46.0, 260.0, 34.0), "board", "ui.dialog.board");
     let r2 = Rect::new(x0() + 438.0, y, cbreite() - 434.0, 160.0);
     ui.card_titled(r2, crate::inhalt::t("zentrale.k.ziel"), Theme::gold());
     ui.title(&c.club().goal_kind, r2.x + 14.0, r2.y + 70.0, 34.0, Theme::text());

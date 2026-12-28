@@ -1,8 +1,9 @@
 use super::*;
 
-/// Social Media (World › Media): the same feed and engine as the phone
-/// (social.rs) — your and the club's profile, posting with a tone and a
-/// gallery photo, liking, following, replying.
+/// X (News › X): the same feed and engine as the phone (social.rs), but no free writing — every post carries
+/// the answers the game offers for it (Career::x_optionen, the last one is always ignore), your own post is
+/// picked from the ideas of the day (x_eigen_optionen), and credibility plus the assistant delegation stand
+/// over the feed. Liking, following and photos stay as they were.
 pub(super) fn sozial_seite(ui: &mut Ui, v: &mut View, c: &mut Career) {
     use crate::inhalt::t;
     c.social_an();
@@ -10,50 +11,60 @@ pub(super) fn sozial_seite(ui: &mut Ui, v: &mut View, c: &mut Career) {
     let feed_w = (ganz.w * 0.62).max(420.0);
     let seite_w = ganz.w - feed_w - 14.0;
 
-    // composer: text, tone, gallery photo, post
-    let comp = Rect::new(ganz.x, ganz.y, feed_w, 148.0);
-    ui.card(comp);
+    // your account, your credibility, and whether the assistant posts for you
+    let kopf = Rect::new(ganz.x, ganz.y, feed_w, 118.0);
+    ui.card(kopf);
     let ich = c.social_konto("ich").cloned().unwrap_or_default();
-    avatar(ui, comp.x + 16.0, comp.y + 16.0, 20.0, &ich);
-    ui.text_semi(&ich.name, comp.x + 48.0, comp.y + 24.0, 17.0, Theme::text());
+    // the X itself, drawn: two strokes in a dark roundel
+    draw_circle(kopf.x + 34.0, kopf.y + 34.0, 20.0, hex(0x0b0e14));
+    for (a, b) in [((-8.0, -9.0), (8.0, 9.0)), ((8.0, -9.0), (-8.0, 9.0))] {
+        draw_line(kopf.x + 34.0 + a.0, kopf.y + 34.0 + a.1, kopf.x + 34.0 + b.0, kopf.y + 34.0 + b.1, 3.5, WHITE);
+    }
+    ui.title(t("ui.x.seite"), kopf.x + 66.0, kopf.y + 42.0, 28.0, Theme::text());
+    avatar(ui, kopf.x + 16.0, kopf.y + 64.0, 18.0, &ich);
+    ui.text_semi(&ich.name, kopf.x + 62.0, kopf.y + 76.0, 16.0, Theme::text());
     ui.text(&format!("@{} · {} {} · {}", ich.handle, crate::social::follower_text(ich.follower), t("ui.soc.follower"),
         crate::tf!("ui.par.soc.zahlen", c.social.beitraege.iter().filter(|b| b.autor == "ich").count(), c.social.folgt.len())),
-        comp.x + 48.0, comp.y + 44.0, 13.0, Theme::text2());
+        kopf.x + 62.0, kopf.y + 96.0, 13.0, Theme::text2());
     if let Some(l) = c.social.letzte_lage {
         let derby = if l.3 { t("ui.par.soc.derby") } else { "" };
         ui.text_right(&crate::tf!("ui.par.soc.lage", l.1, l.2, derby, c.abs().saturating_sub(l.0)),
-            comp.x + comp.w - 16.0, comp.y + 44.0, 13.0, Theme::gedaempft());
+            kopf.x + kopf.w - 16.0, kopf.y + 96.0, 13.0, Theme::gedaempft());
     }
-    let feld = Rect::new(comp.x + 16.0, comp.y + 56.0, comp.w - 32.0, 36.0);
-    if ui.hit(feld) { v.so_fokus = true; v.so_antwort.0 = None; }
-    if ui.input_max(feld, &mut v.so_text, v.so_fokus, t("ui.soc.platzhalter"), 280) { v.so_fokus = false; }
-    let toene: Vec<&str> = crate::social::TOENE.iter().map(|x| t(&format!("ui.soc.ton.{x}"))).collect();
-    if let Some(i) = ui.segment(Rect::new(comp.x + 16.0, comp.y + 100.0, comp.w - 180.0, 32.0), &toene, v.so_ton) { v.so_ton = i; }
-    // gallery photo picker: cycle through the newest pictures
-    let foto_label = match v.so_foto.and_then(|i| c.ingame_bilder.get(i)) {
-        Some(b) => format!("{}: {} – {}", t("ui.soc.galerie_foto"),
-            c.world.clubs.get(b.h).map(|x| x.short.as_str()).unwrap_or("?"),
-            c.world.clubs.get(b.a).map(|x| x.short.as_str()).unwrap_or("?")),
-        None => t("ui.soc.kein_foto").to_string(),
-    };
-    if ui.button(Rect::new(comp.x + comp.w - 332.0, comp.y + 100.0, 196.0, 32.0), &ui.fit(&foto_label, 14.0, 184.0), false) {
-        v.so_foto = match v.so_foto {
-            None if !c.ingame_bilder.is_empty() => Some(c.ingame_bilder.len() - 1),
-            Some(0) => None,
-            Some(i) => Some(i - 1),
-            None => None,
-        };
+    // credibility as a meter (0…100), delegation as its switch
+    let kred = c.x_kredibilitaet().clamp(0.0, 100.0);
+    let kx = kopf.x + kopf.w - 356.0;
+    ui.text(t("ui.x.kredibilitaet"), kx, kopf.y + 30.0, 13.0, Theme::text2());
+    ui.bar(kx, kopf.y + 38.0, 190.0, 10.0, kred / 100.0, if kred >= 55.0 { Theme::gut() } else if kred >= 30.0 { Theme::achtung() } else { Theme::problem() });
+    ui.text_semi(&format!("{kred:.0}"), kx + 198.0, kopf.y + 48.0, 15.0, Theme::text());
+    let deleg = format!("{}: {}", t("ui.x.delegieren"), t(if v.x_delegiert { "ui.features.an" } else { "ui.features.aus" }));
+    if ui.button(Rect::new(kopf.x + kopf.w - 356.0, kopf.y + 56.0, 340.0, 30.0), &ui.fit(&deleg, 14.0, 324.0), v.x_delegiert) {
+        v.x_delegiert = !v.x_delegiert;
+        c.x_delegieren(v.x_delegiert);
     }
-    if ui.button(Rect::new(comp.x + comp.w - 128.0, comp.y + 100.0, 112.0, 32.0), t("ui.soc.posten"), true) {
-        let ton = crate::social::TOENE[v.so_ton.min(3)];
-        match c.social_posten(&v.so_text.clone(), ton, v.so_foto) {
-            Ok(m) => { v.so_text.clear(); v.so_foto = None; v.toast = Some((m, get_time() as f32, true)); }
-            Err(e) => v.toast = Some((e, get_time() as f32, false)),
+
+    // your own post: the statements of the day, picked, not typed (key, label, what it would bring)
+    let eigen = c.x_eigen_optionen();
+    let eigen_reihen = eigen.len().div_ceil(2);
+    let eigen_h = 44.0 + if eigen.is_empty() { 30.0 } else { eigen_reihen as f32 * 56.0 + 4.0 };
+    let ep = Rect::new(ganz.x, ganz.y + 130.0, feed_w, eigen_h);
+    ui.card_titled(ep, t("ui.x.eigen"), Theme::text());
+    if eigen.is_empty() { ui.text(t("ui.x.eigen_leer"), ep.x + 16.0, ep.y + 64.0, 14.0, Theme::text2()); }
+    for (i, (key, label, hinweis)) in eigen.iter().enumerate() {
+        let bw = (ep.w - 32.0) / 2.0;
+        let r = Rect::new(ep.x + 12.0 + (i % 2) as f32 * (bw + 8.0), ep.y + 44.0 + (i / 2) as f32 * 56.0, bw, 48.0);
+        rrect(r.x, r.y, r.w, r.h, 8.0, if ui.hover(r) { Theme::ueberlagerung() } else { Theme::erhoehung() });
+        ui.text_semi(&ui.fit(label, 15.0, r.w - 28.0), r.x + 14.0, r.y + 21.0, 15.0, Theme::text());
+        if !hinweis.is_empty() && hinweis != label {
+            ui.text(&ui.fit(hinweis, 12.5, r.w - 28.0), r.x + 14.0, r.y + 39.0, 12.5, Theme::text2());
+        }
+        if ui.hit(r) {
+            match c.x_eigen(key) { Ok(m) => v.toast(&m, true), Err(e) => v.toast(&e, false) }
         }
     }
 
-    // feed
-    let ra = Rect::new(ganz.x, ganz.y + 160.0, feed_w, ganz.h - 160.0);
+    // feed: every post with the answers offered for it
+    let ra = Rect::new(ganz.x, ep.y + ep.h + 12.0, feed_w, (ganz.y + ganz.h - ep.y - ep.h - 12.0).max(80.0));
     let sr = bereich(ui, v, ra);
     let mut y = ra.y - sr;
     if c.social.beitraege.is_empty() { ui.empty(ra, t("ui.soc.feed_leer")); }
@@ -62,9 +73,10 @@ pub(super) fn sozial_seite(ui: &mut Ui, v: &mut View, c: &mut Career) {
         let k = c.social_konto(&b.autor).cloned().unwrap_or_default();
         let zeilen = ui.wrap(&b.text, 15.0, ra.w - 92.0);
         let foto_h = if b.foto.is_some() { (ra.w - 92.0) * 9.0 / 16.0 + 8.0 } else { 0.0 };
-        let ereignis = c.social.ereignisse.iter().find(|e| e.beitrag == b.id && !e.erledigt).cloned();
-        let h = 64.0 + zeilen.len() as f32 * 20.0 + foto_h + b.kommentare.len() as f32 * 20.0 + 76.0
-            + if ereignis.is_some() { 76.0 } else { 0.0 };
+        let optionen = c.x_optionen(b.id);
+        let reihen = optionen_reihen(ui, &optionen, ra.w - 92.0);
+        let h = 64.0 + zeilen.len() as f32 * 20.0 + foto_h + 42.0
+            + reihen.len() as f32 * 38.0 + b.kommentare.len() as f32 * 20.0 + 14.0;
         let r = Rect::new(ra.x, y, ra.w, h);
         y += h + 12.0;
         if r.y + r.h < ra.y || r.y > ra.y + ra.h { continue; }
@@ -76,7 +88,7 @@ pub(super) fn sozial_seite(ui: &mut Ui, v: &mut View, c: &mut Career) {
         if k.id != "ich" && !k.id.is_empty() {
             let folgt = c.social_folgt(&k.id);
             if ui.button(Rect::new(r.x + r.w - 124.0, r.y + 12.0, 108.0, 30.0), t(if folgt { "ui.soc.entfolgen" } else { "ui.soc.folgen" }), !folgt) {
-                match c.social_folgen(&k.id) { Ok(m) => v.toast = Some((m, get_time() as f32, true)), Err(e) => v.toast = Some((e, get_time() as f32, false)) }
+                match c.social_folgen(&k.id) { Ok(m) => v.toast(&m, true), Err(e) => v.toast(&e, false) }
             }
         }
         let mut ty = r.y + 66.0;
@@ -92,46 +104,26 @@ pub(super) fn sozial_seite(ui: &mut Ui, v: &mut View, c: &mut Career) {
         }
         let like = format!("{} {}", if b.gemocht { "♥" } else { "♡" }, crate::social::follower_text(b.likes));
         if ui.button(Rect::new(r.x + 62.0, ty + 4.0, 110.0, 30.0), &like, b.gemocht) {
-            match c.social_like(b.id) { Ok(m) => v.toast = Some((m, get_time() as f32, true)), Err(e) => v.toast = Some((e, get_time() as f32, false)) }
+            match c.social_like(b.id) { Ok(m) => v.toast(&m, true), Err(e) => v.toast(&e, false) }
         }
         ty += 42.0;
-        // an open incident (stage 3): answer it right under the post
-        if let Some(ev) = &ereignis {
-            ui.text_semi(t("ui.soc.ev.offen"), r.x + 62.0, ty + 6.0, 14.0, Theme::text());
-            ty += 24.0;
-            let optionen = Career::ereignis_optionen(&ev.art);
-            let bw = (r.w - 92.0 - (optionen.len() - 1) as f32 * 8.0) / optionen.len() as f32;
-            for (i, (key, label)) in optionen.iter().enumerate() {
-                if ui.button(Rect::new(r.x + 62.0 + i as f32 * (bw + 8.0), ty, bw, 32.0), &ui.fit(label, 13.0, bw - 12.0), i == 0) {
-                    match c.social_ereignis_antworten(ev.id, key) {
-                        Ok(m) => v.toast = Some((m, get_time() as f32, true)),
-                        Err(e) => v.toast = Some((e, get_time() as f32, false)),
-                    }
+        // the offered answers (the last one is ignore): a row of buttons, wrapping when they do not fit
+        for reihe in &reihen {
+            let mut ox = r.x + 62.0;
+            for &i in reihe {
+                let (key, label) = &optionen[i];
+                let bw = (ui.measure_semi(label, 13.0) + 28.0).min(r.w - 92.0);
+                if ui.button(Rect::new(ox, ty, bw, 32.0), &ui.fit(label, 13.0, bw - 14.0), false) {
+                    match c.x_wahl(b.id, key) { Ok(m) => v.toast(&m, true), Err(e) => v.toast(&e, false) }
                 }
+                ox += bw + 8.0;
             }
-            ty += 44.0;
+            ty += 38.0;
         }
         for kom in &b.kommentare {
             let ak = c.social_konto(&kom.autor).cloned().unwrap_or_default();
-            ui.text(&ui.fit(&format!("{}  {}", ak.name, kom.text), 13.0, r.w - 92.0), r.x + 62.0, ty, 13.0, Theme::text2());
+            ui.text(&ui.fit(&format!("{}  {}", ak.name, kom.text), 13.0, r.w - 92.0), r.x + 62.0, ty + 6.0, 13.0, Theme::text2());
             ty += 20.0;
-        }
-        let antwort_feld = Rect::new(r.x + 62.0, ty + 2.0, r.w - 200.0, 30.0);
-        if ui.hit(antwort_feld) { v.so_antwort.0 = Some(b.id); v.so_fokus = false; }
-        let offen = v.so_antwort.0 == Some(b.id);
-        let mut text = if offen { v.so_antwort.1.clone() } else { String::new() };
-        if ui.input_max(antwort_feld, &mut text, offen, t("ui.soc.antwort_platzhalter"), 200) {
-            match c.social_antworten(b.id, &text) {
-                Ok(m) => { v.so_antwort = (None, String::new()); v.toast = Some((m, get_time() as f32, true)); }
-                Err(e) => v.toast = Some((e, get_time() as f32, false)),
-            }
-        } else if offen { v.so_antwort.1 = text; }
-        if ui.button(Rect::new(r.x + r.w - 124.0, ty + 2.0, 108.0, 30.0), t("ui.soc.antworten"), false) {
-            let text = if offen { v.so_antwort.1.clone() } else { String::new() };
-            match c.social_antworten(b.id, &text) {
-                Ok(m) => { v.so_antwort = (None, String::new()); v.toast = Some((m, get_time() as f32, true)); }
-                Err(e) => v.toast = Some((e, get_time() as f32, false)),
-            }
         }
     }
     bereich_ende(ra, sr, y);
@@ -173,11 +165,24 @@ pub(super) fn sozial_seite(ui: &mut Ui, v: &mut View, c: &mut Career) {
         ui.text(&format!("@{} · {}", k.handle, crate::social::follower_text(k.follower)), r.x + 58.0, ky + 33.0, 12.0, Theme::text2());
         let folgt = c.social_folgt(&k.id);
         if ui.button(Rect::new(r.x + r.w - 124.0, ky + 4.0, 108.0, 30.0), t(if folgt { "ui.soc.entfolgen" } else { "ui.soc.folgen" }), !folgt) {
-            match c.social_folgen(&k.id) { Ok(m) => v.toast = Some((m, get_time() as f32, true)), Err(e) => v.toast = Some((e, get_time() as f32, false)) }
+            match c.social_folgen(&k.id) { Ok(m) => v.toast(&m, true), Err(e) => v.toast(&e, false) }
         }
         ky += 52.0;
     }
     bereich_ende(sa, sr2, ky + 12.0);
+}
+
+/// The answer buttons of a post in rows of at most `maxw`: indices per row, measured as drawn.
+fn optionen_reihen(ui: &Ui, optionen: &[(String, String)], maxw: f32) -> Vec<Vec<usize>> {
+    let mut reihen: Vec<Vec<usize>> = vec![];
+    let mut breite = 0.0;
+    for (i, (_, label)) in optionen.iter().enumerate() {
+        let bw = (ui.measure_semi(label, 13.0) + 28.0).min(maxw);
+        if reihen.is_empty() || breite + bw > maxw { reihen.push(vec![]); breite = 0.0; }
+        reihen.last_mut().unwrap().push(i);
+        breite += bw + 8.0;
+    }
+    reihen
 }
 
 /// Round initial badge in the account colour (players/clubs keep their own

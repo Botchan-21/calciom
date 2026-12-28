@@ -223,12 +223,26 @@ impl Career {
         gross.sort_by(|&a, &b| self.world.clubs[b].rep.partial_cmp(&self.world.clubs[a].rep).unwrap_or(std::cmp::Ordering::Equal));
         for g in gross { if g != self.own && !gegner.contains(&g) { gegner.push(g); } }
         let gegner: Vec<usize> = gegner.into_iter().filter(|&g| g != self.own && g < self.world.clubs.len()).take(4).collect();
-        for g in gegner {
+        for g in gegner.clone() {
             let c = &self.world.clubs[g];
             if c.manager.is_empty() { continue; }
             let (name, kurz, rep, farbe) = (c.manager.clone(), c.short.clone(), c.rep, c.c1);
             let f = ((rep / 10.0).powi(3) * 350.0) as u64 + 1500;
             self.konto_setzen(Konto { id: format!("trainer:{g}"), art: "trainer".into(), name: name.clone(), handle: format!("{}{}", slug(&name), slug(&kurz)), spieler: None, verein: Some(g), follower: f, farbe });
+        }
+        // X (stage 4): pundit, transfer insider, super-agent, media outlet, rival clubs
+        let x_konten = vec![
+            Konto { id: "pundit".into(), art: "pundit".into(), name: "The Pundit".into(), handle: "thepundit".into(), spieler: None, verein: None, follower: 2_400_000, farbe: 0x1d9bf0 },
+            Konto { id: "insider".into(), art: "insider".into(), name: "Transfer Insider".into(), handle: "transferinsider".into(), spieler: None, verein: None, follower: 8_900_000, farbe: 0x111111 },
+            Konto { id: "agent".into(), art: "agent".into(), name: "Super Agent".into(), handle: "superagent".into(), spieler: None, verein: None, follower: 640_000, farbe: 0x7c3aed },
+            Konto { id: "media".into(), art: "media".into(), name: "Football Daily".into(), handle: "footballdaily".into(), spieler: None, verein: None, follower: 5_100_000, farbe: 0xc8102e },
+        ];
+        for k in x_konten { self.konto_setzen(k); }
+        for g in gegner.iter().take(3) {
+            let c = &self.world.clubs[*g];
+            let (name, kurz, rep, farbe) = (c.name.clone(), c.short.clone(), c.rep, c.c1);
+            let f = ((rep / 10.0).powi(3) * 900.0) as u64 + 4000;
+            self.konto_setzen(Konto { id: format!("verein:{g}"), art: "verein".into(), name, handle: slug(&kurz), spieler: None, verein: Some(*g), follower: f, farbe });
         }
         if self.social.meilensteine.is_empty() {
             // milestones already standing in an old save are marked, not posted
@@ -373,6 +387,15 @@ impl Career {
         self.social.letzte_lage = Some((self.abs(), gf, ga, derby));
         self.social.ergebnisse_gesehen = self.results.len();
         if freundschaft { return; }
+        let erk = self.spiel_erklaeren(res, derby);
+        if self.tag_zaehlen() {
+            let kopf = erk.positiv.first().cloned().unwrap_or_default();
+            self.beitrag("media", format!("📰 {} — {}", erk.szenario, kopf), None, "spiel", derby);
+        }
+        if self.tag_zaehlen() {
+            let neg = erk.negativ.first().cloned().unwrap_or_default();
+            self.beitrag("pundit", format!("{} {}", erk.szenario, neg), None, "spiel", false);
+        }
         let salz = format!("{}:{opp}", self.abs());
         let (verein, gegner) = (self.club().name.clone(), self.world.clubs[opp].name.clone());
         let ergebnis = format!("{gf}:{ga}");
@@ -511,6 +534,12 @@ impl Career {
             let name = self.world.players.get(p).map(|x| x.name.clone()).unwrap_or_default();
             let text = crate::tf!(&variante("ui.soc.geruecht", &salz), name, self.club().name.clone());
             self.beitrag(&format!("journalist:{j}"), text, None, "geruecht", false);
+            if self.tag_zaehlen() {
+                let echt = self.me.geruechte.iter().rev().find(|g| g.0 == p).map(|g| g.2).unwrap_or(false);
+                let text = if echt { format!("🚨 {} — talks are real. More soon. ⏳", name) }
+                    else { format!("{} — nothing concrete. Agents at work, as always.", name) };
+                self.beitrag("insider", text, None, "geruecht", echt);
+            }
             // sometimes the rumour catches fire and heats his market (stage 3)
             if hash(&["viral", &salz, &p.to_string()]) < 0.45 {
                 let faktor = 0.05 + hash(&["viral-staerke", &salz]) * 0.07;
@@ -549,6 +578,7 @@ impl Career {
         let drift = ((self.fans_eff() - 50.0) + (self.media - 50.0)) / 100.0 * 0.001;
         self.follower_wachsen(drift, "alltag");
         self.social_ereignisse_tick();
+        self.x_delegation_tick();
     }
 
     fn social_alltag(&mut self, salz: &str) {
@@ -909,6 +939,7 @@ impl Career {
 
     /// One reckless post of yours is remembered; the third within a month
     /// brings the board's warning (inbox, board confidence, a club post).
+    pub fn social_sembrono_pub(&mut self) { self.social_sembrono(); }
     fn social_sembrono(&mut self) {
         let abs = self.abs();
         self.social.sembrono.retain(|&d| abs < d + 30);

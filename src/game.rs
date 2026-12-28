@@ -974,6 +974,9 @@ pub struct Career {
     /// Social Media feed (social.rs); old saves start empty and seed on use.
     #[serde(default)]
     pub social: crate::social::Social,
+    /// One event engine (ereignisse.rs): facts, choices, credibility, dialog.
+    #[serde(default)]
+    pub geschehen: crate::ereignisse::Geschehen,
 }
 
 /// Where an own match takes place: a league (index) or a cup/European competition (index into World::cups).
@@ -1071,7 +1074,7 @@ impl Career {
             ticket: 1, merch: 1, fans: 60.0, media: 50.0, warned: false, ultimatum: None, ultimatum_ab: None, lockruf_bis: 0, bleibt_bis: 0, bitten: vec![], gehalt_plus: 0.0, ruhe_bis: 0, verhandlungstempo: if cfg!(test) { 0 } else { TEMPO_NEU }, infra_topf: None, stab_alt: vec![], gala: vec![], preise: vec![], preis_kand: vec![], preis_kand_saison: 0, thema_wettbewerb: false, privat: Default::default(), meldungen: vec![], start_stamina: false, direktstart: false, schnellstart: false, salz: if cfg!(test) { String::new() } else { format!("{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos())) }, fl27_trotzdem: false, fl27_neustart: false, spielminuten: 0, trikotwahl: None, wetter_wahl: 0, tageszeit_wahl: 0, schwierigkeit: 0, anpfiff_fest: false, drama: 0, tempo: tempo_standard(), vfristen: vec![], wm: Default::default(), ds_nicht_erinnern: false, ohne_ki_vorvertraege: false, ohne_ki_klauseln: false, ki_transfers: 0, boykott_bis: 0, marktwert_aera: 0, datenpakete: vec![], auslosungen: vec![], auslosung_gesehen: vec![], fired: false,
             mgr_rep: (world.clubs[own].rep * 0.6 + 10.0).min(80.0), mgr_wage: (rev * 0.004).max(120000.0), mgr_money: 0.0, mgr_since: 0,
             book: vec![], balance_hist: vec![world.clubs[own].balance], youth: Default::default(), history: vec![],
-            transfer_budget: 0.0, echt: vec![], szenario: None, last_result: None, press: None, hard_streak: 0, results: vec![], fl27_erlaubt: false, fl27_bestaetigt: false, fl27_spiele: vec![], fl27_cpk: String::new(), fl27_welt: String::new(), mensch: Default::default(), wi: Default::default(), me: Default::default(), stab: vec![], stab_abwerbung_zuletzt: 0, std: Default::default(), mgr: Default::default(), mst: Default::default(), social: Default::default(), gespraech_termine: vec![],
+            transfer_budget: 0.0, echt: vec![], szenario: None, last_result: None, press: None, hard_streak: 0, results: vec![], fl27_erlaubt: false, fl27_bestaetigt: false, fl27_spiele: vec![], fl27_cpk: String::new(), fl27_welt: String::new(), mensch: Default::default(), wi: Default::default(), me: Default::default(), stab: vec![], stab_abwerbung_zuletzt: 0, std: Default::default(), mgr: Default::default(), mst: Default::default(), social: Default::default(), geschehen: Default::default(), gespraech_termine: vec![],
             world,
         };
         crate::world::WERT_AERA.store(100, std::sync::atomic::Ordering::Relaxed); // a new career starts with the game's values
@@ -3121,7 +3124,7 @@ impl Career {
         self.msg(4, crate::inhalt::t("zentrale.k.medien"), &crate::tf!("ui.echo.titel", nm), &z.join(crate::id("\n")), Action::None);
         self.meldung_art(crate::pages::Art::Presse, vec![p]);
     }
-    pub fn sell(&mut self, p: usize, to: usize, fee: f64) { self.ffp_verkauf(p, fee); self.abgeben(p, to, fee, None); }
+    pub fn sell(&mut self, p: usize, to: usize, fee: f64) { self.verkauf_gedaechtnis(p); self.ffp_verkauf(p, fee); self.abgeben(p, to, fee, None); }
     /// `fuer`: he goes in exchange for that player, so the news names him and no fee of 0.
     fn abgeben(&mut self, p: usize, to: usize, fee: f64, fuer: Option<usize>) {
         self.world.abloese.insert(p, fee);
