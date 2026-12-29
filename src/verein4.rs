@@ -10,6 +10,8 @@ use crate::mensch::zufall;
 use crate::world::money;
 use serde::{Deserialize, Serialize};
 
+fn minus_eins() -> i32 { -1 }
+
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
 #[serde(default)]
 pub struct Snapshot {
@@ -34,6 +36,9 @@ pub struct Verein4 {
     pub uebernahme: u8,
     pub uebernahme_bis: u32,
     pub uebernahme_name: String,
+    /// Owner kind of the running takeover (wirtschaft Investor typ), -1 none.
+    #[serde(default = "minus_eins")]
+    pub uebernahme_typ: i32,
     /// The owner's ambition once a takeover is done: 0 frugal, 1 steady, 2 ambitious.
     pub owner_ambition: u8,
     /// Big-match ticket surcharge in percent (-20…50), applied in stadionbetrieb heimspiel_heute.
@@ -143,6 +148,7 @@ impl Career {
     /// and then. Cheap and deterministic; called from end_day.
     pub fn b4_tag(&mut self) {
         let abs = self.abs();
+        self.akteure_tag(); // fan segments, protest, owner behaviour (akteure.rs)
         if !self.fired && !self.v4.sitzung_offen && abs > self.v4.sitzung_zuletzt + 90 && self.world.day > 20 {
             self.v4.sitzung_offen = true;
             self.msg(5, t("meldung.absender.praesident"), t("ui.b4.sitzung.betreff"), t("ui.b4.sitzung.text"), Action::None);
@@ -150,15 +156,28 @@ impl Career {
         // takeover of the own club
         if self.v4.uebernahme > 0 && abs >= self.v4.uebernahme_bis {
             if self.v4.uebernahme == 1 {
+                // even the rumour stage can die: price, politics, your resistance
+                let wurf = zufall(&["b4_takeover_dd", &self.v4.uebernahme_name, &abs.to_string()]);
+                if wurf > self.takeover_chance() + 0.25 {
+                    self.uebernahme_scheitern();
+                    return;
+                }
                 self.v4.uebernahme = 2;
                 self.v4.uebernahme_bis = abs + 21;
                 self.welt_status("takeover", "due_diligence");
                 self.news(&crate::tf!("ui.b4.uebernahme.dd", self.club().name.clone()), &crate::tf!("ui.b4.uebernahme.dd_text", self.v4.uebernahme_name.clone()));
                 self.msg(5, t("meldung.absender.praesident"), t("ui.b4.uebernahme.betreff"), &crate::tf!("ui.b4.uebernahme.dd_text", self.v4.uebernahme_name.clone()), Action::None);
             } else {
-                self.b4_uebernahme_abschluss();
+                // due diligence ends: the deal can still collapse (akteure.rs chance)
+                let wurf = zufall(&["b4_takeover_ende", &self.v4.uebernahme_name, &abs.to_string()]);
+                if wurf > self.takeover_chance() {
+                    self.uebernahme_scheitern();
+                } else {
+                    self.b4_uebernahme_abschluss();
+                }
             }
-        } else if self.v4.uebernahme == 0 && self.wi.investor.is_none() && !self.fired && self.world.day % 30 == 0 {
+        } else if self.v4.uebernahme == 0 && self.wi.investor.is_none() && !self.fired && self.world.day % 30 == 0
+            && (self.geschehen.uebernahme_geplatzt == 0 || abs.saturating_sub(self.geschehen.uebernahme_geplatzt) >= 180) {
             let z = zufall(&["b4_takeover", &self.club().name, &(abs / 30).to_string()]);
             let chance = if self.club().balance < 0.0 { 0.05 } else { 0.012 };
             if z < chance {
@@ -167,11 +186,27 @@ impl Career {
                 self.v4.uebernahme = 1;
                 self.v4.uebernahme_bis = abs + 28;
                 self.v4.uebernahme_name = name.clone();
+                // who they are is fixed from the first rumour (0 state fund,
+                // 1 private equity, 2 Asian group, 3 local entrepreneur)
+                self.v4.uebernahme_typ = (zufall(&["b4_owner_typ", &name]) * 4.0) as i32 % 4;
+                self.geschehen.uebernahme_haltung.clear();
                 self.news(&crate::tf!("ui.b4.uebernahme.geruecht", self.club().name.clone()), &crate::tf!("ui.b4.uebernahme.geruecht_text", name.clone()));
                 // one open takeover event, settled when it completes (or not)
                 let fakt = format!("{name} {} {}", crate::ereignisse::tt("is circling", "kreist um"), self.club().name);
-                let id = self.welt_ereignis("takeover", 0, 2, None, Some(self.own), fakt);
+                let id = self.welt_ereignis("takeover", 0, 2, None, Some(self.own), fakt.clone());
                 self.kanal_reaktion(id, &["media", "fans", "board"], (-2.0, 2.0, 0.0));
+                // your stance is a real choice, remembered against the event
+                self.msg(5, crate::ereignisse::tt("Board", "Vorstand"),
+                    crate::ereignisse::tt("A takeover is circling — your stance?", "Eine Übernahme kreist — Ihre Haltung?"),
+                    &format!("{fakt} {}", crate::ereignisse::tt(
+                        "Nothing is signed. What you say now will be remembered either way.",
+                        "Nichts ist unterschrieben. Was Sie jetzt sagen, wird so oder so erinnert.")),
+                    Action::Wahl { art: "takeover".into(), bezug: vec![], optionen: vec![
+                        ("welcome".into(), crate::ereignisse::tt("Welcome the investor", "Investor begrüßen").into()),
+                        ("resist".into(), crate::ereignisse::tt("Resist in public", "Öffentlich widersprechen").into()),
+                        ("lobby".into(), crate::ereignisse::tt("Lobby the board quietly", "Leise beim Vorstand werben").into()),
+                        ("calm".into(), crate::ereignisse::tt("Calm the fans", "Fans beruhigen").into()),
+                    ] });
             }
         }
         // an AI club changes owner (the investor shopping tour itself lives in weltgeschehen.rs)
@@ -198,19 +233,27 @@ impl Career {
     fn b4_uebernahme_abschluss(&mut self) {
         let name = std::mem::take(&mut self.v4.uebernahme_name);
         self.v4.uebernahme = 0;
-        let z = zufall(&["b4_owner_art", &name, &self.world.season.to_string()]);
-        let ambition: u8 = if z < 0.3 { 0 } else if z < 0.7 { 1 } else { 2 };
+        let typ = if self.v4.uebernahme_typ >= 0 { self.v4.uebernahme_typ as u8 } else { 3 };
+        self.v4.uebernahme_typ = -1;
+        self.geschehen.uebernahme_haltung.clear();
+        // ambition follows the owner kind: state fund spends, private equity
+        // extracts, Asian group builds the brand, local stays steady
+        let ambition: u8 = match typ { 0 => 2, 1 => 0, 2 => 1, _ => 1 };
         self.v4.owner_ambition = ambition;
         let umsatz = self.umsatz_prognose();
         // the injection is capped so FFP stays a real wall: a club already sanctioned gets less
         let anteil: f64 = [0.05, 0.18, 0.4][ambition as usize];
         let kappe = if self.wi.ffp.stufe > 0 { 0.12 } else { 0.45 };
         let summe = crate::world::round_money(umsatz * anteil.min(kappe));
-        self.wi.investor = Some(crate::wirtschaft::Investor { name: name.clone(), typ: ambition, summe, anteil: 100, seit: self.abs() });
+        self.wi.investor = Some(crate::wirtschaft::Investor { name: name.clone(), typ, summe, anteil: 100, seit: self.abs() });
         if summe > 0.0 { self.book(t("ui.b4.uebernahme.buchung"), summe); self.transfer_budget += summe * 0.6; }
-        // a new board, and an ambitious owner raises the target
+        // a new board of NEW people (generation bump), old memories leave
+        // with the old board; an ambitious owner raises the target
+        self.geschehen.board_generation += 1;
+        self.geschehen.board_mem.clear();
         self.praesidium.clear();
         self.praesidium_an();
+        self.board_mem_an();
         if ambition == 2 { self.world.clubs[self.own].goal_pos = self.club().goal_pos.saturating_sub(2).max(1); }
         if ambition == 0 { self.world.clubs[self.own].goal_pos += 1; }
         self.welt_aufloesen_art("takeover", 1, "abgeschlossen");

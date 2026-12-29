@@ -770,13 +770,22 @@ function dialogSeite(s) {
   s = s || {};
   const partner = s.partner || {}, meter = s.meter || null, optionen = s.optionen || [];
   const artName = { presse: 'Press', board: 'Board', interview: 'Interview', interview_vor: 'Interview',
-    interview_nach: 'Interview', agent: 'Agent', job: 'Job talk' }[s.art] || s.art || '';
+    interview_nach: 'Interview', agent: 'Agent', job: 'Job talk', spieler: 'Player talk', rivale: 'Rival manager' }[s.art] || s.art || '';
   const starts = s.starts || [];
-  const startName = (a) => ({ agent: 'Talk to an agent', board: 'Talk to the board', interview_vor: 'Pre-match interview',
+  const startName = (a) => ({ agent: 'Talk to an agent', board: 'Talk to the board', spieler: 'Talk to a player',
+    rivale: 'Face the rival manager', interview_vor: 'Pre-match interview',
     interview_nach: 'Post-match interview', job: 'Job talk', presse: 'Press dialogue' }[a] || a);
   const farbe = farbeOk(s.farbe, '#2b3a55');
   const wert = meter ? Math.max(0, Math.min(100, Number(meter.wert) || 0)) : 0;
   const ini = esc((partner.name || '?').split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase());
+  // the face follows the meter (ausdruck from the backend, per round)
+  const gesicht = {
+    begeistert: '<path d="M104 122l12-3M140 122l-12-3" stroke="#101014" stroke-width="3" stroke-linecap="round"/><path d="M110 142c7 8 17 8 24 0" fill="none" stroke="#101014" stroke-width="3.5" stroke-linecap="round"/>',
+    offen: '<path d="M105 123l11-2M139 123l-11-2" stroke="#101014" stroke-width="3" stroke-linecap="round"/><path d="M112 144c6 5 14 5 20 0" fill="none" stroke="#101014" stroke-width="3" stroke-linecap="round"/>',
+    neutral: '<path d="M105 124h11M128 124h11" stroke="#101014" stroke-width="3" stroke-linecap="round"/><path d="M113 146h18" fill="none" stroke="#101014" stroke-width="3" stroke-linecap="round"/>',
+    angespannt: '<path d="M105 121l11 4M139 121l-11 4" stroke="#101014" stroke-width="3" stroke-linecap="round"/><path d="M112 148c6-4 14-4 20 0" fill="none" stroke="#101014" stroke-width="3" stroke-linecap="round"/><path d="M92 186l60-22M152 186l-60-22" stroke="#101014" stroke-width="9" stroke-linecap="round"/>',
+    wuetend: '<path d="M104 119l12 6M140 119l-12 6" stroke="#101014" stroke-width="3.5" stroke-linecap="round"/><path d="M111 150c7-6 15-6 22 0" fill="none" stroke="#101014" stroke-width="3.5" stroke-linecap="round"/><path d="M92 186l60-22M152 186l-60-22" stroke="#101014" stroke-width="9" stroke-linecap="round"/>',
+  }[s.ausdruck] || '<path d="M112 144c6 5 14 5 20 0" fill="none" stroke="#101014" stroke-width="3" stroke-linecap="round"/>';
   const szene = `<svg viewBox="0 0 240 214" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Dialogue scene">
     <rect width="240" height="214" fill="${farbe}"/>
     <rect y="150" width="240" height="64" fill="rgba(0,0,0,.35)"/>
@@ -794,7 +803,7 @@ function dialogSeite(s) {
     <circle cx="122" cy="128" r="30" fill="#e8b48c"/>
     <path d="M92 126c0-24 14-36 30-36s30 12 30 36c-8-14-16-18-30-18s-22 4-30 18z" fill="#2b2118"/>
     <circle cx="111" cy="130" r="3" fill="#101014"/><circle cx="133" cy="130" r="3" fill="#101014"/>
-    <path d="M112 144c6 5 14 5 20 0" fill="none" stroke="#101014" stroke-width="3" stroke-linecap="round"/>
+    ${gesicht}
     <rect x="52" y="188" width="140" height="10" rx="2" fill="#5a3a22"/><rect x="62" y="198" width="8" height="16" fill="#3d2716"/><rect x="174" y="198" width="8" height="16" fill="#3d2716"/>
     <rect x="96" y="176" width="52" height="13" rx="2" fill="#fff"/><text x="122" y="186" font-size="9" font-family="sans-serif" font-weight="bold" text-anchor="middle" fill="#101014">${ini}</text>
   </svg>`;
@@ -1566,6 +1575,7 @@ function fansSeite(s) {
     <div class="zeile"><span>From fan actions</span><span>+${s.aktion}</span></div>
     ${s.protest > 0 ? `<p style="color:var(--problem)">📣 ${esc(s.protest_wort)} — the stands are turning.</p>` : '<p class="klein">No protests. The stands are with you.</p>'}
     ${s.letzte.length ? `<div class="zeile"><span>Recent</span><span>${s.letzte.map((x) => (x.tore > x.gegentore ? 'W' : x.tore < x.gegentore ? 'L' : 'D')).join(' ')}</span></div>` : ''}</div>`;
+  if ((s.segmente || []).length) h += `<div class="karte"><h2>The stands, in three voices</h2>${s.segmente.map((g) => `<div class="zeile"><div style="flex:1"><b>${esc(g.label)}</b>${g.erinnerung ? `<div class="klein">Remembers: ${esc(g.erinnerung)}</div>` : ''}</div><span class="pill">${g.stimmung}</span></div><div class="balken"><i style="width:${g.stimmung}%"></i></div>`).join('')}</div>`;
   h += `<div class="karte"><h2>Fan actions</h2>${s.aktionen.map((a) => `<div class="zeile"><div style="flex:1">${esc(a.name)}
     <div class="klein">${esc(a.kosten)} · fans +${a.fans} · media +${a.medien}${a.frei_in > 0 ? ' · again in ' + a.frei_in + ' days' : ''}</div></div>
     <button ${a.frei_in > 0 ? 'disabled' : ''} onclick="befehl({befehl:'fanaktion',i:${a.i}},this)">Do it</button></div>`).join('')}</div>`;
@@ -1703,9 +1713,9 @@ function vorstandSeite(s) {
     <button class="haupt" onclick="befehl({befehl:'sitzung',wahl:0},this)">Present a confident plan</button>
     <button onclick="befehl({befehl:'sitzung',wahl:1},this)">Ask for patience</button>
     <button onclick="befehl({befehl:'sitzung',wahl:2},this)">Blame the squad</button></div></div>`;
-  if (s.uebernahme) h += `<div class="artikel"><div class="artikel-kopf"><span>TAKEOVER</span><span>${s.uebernahme === 1 ? 'RUMOUR' : 'DUE DILIGENCE'}</span></div><div class="artikel-titel">${esc(s.uebernahme_name)} circling the club</div><p>${s.uebernahme === 1 ? 'The papers are full of it. The club declines to comment.' : 'The books are open. A decision is expected within weeks.'}</p></div>`;
+  if (s.uebernahme) h += `<div class="artikel"><div class="artikel-kopf"><span>TAKEOVER</span><span>${s.uebernahme === 1 ? 'RUMOUR' : 'DUE DILIGENCE'}</span></div><div class="artikel-titel">${esc(s.uebernahme_name)} circling the club</div><p>${s.uebernahme === 1 ? 'The papers are full of it. The club declines to comment.' : 'The books are open. A decision is expected within weeks.'} It can still collapse — completion chance ${s.uebernahme_chance ?? '—'}%${s.uebernahme_haltung ? ' · your stance: ' + esc(s.uebernahme_haltung) : ' · your stance is asked in the inbox'}.</p></div>`;
   if (s.owner) h += `<div class="karte"><h2>Owner</h2><div class="zeile"><span>${esc(s.owner.name)}</span><span>${esc(s.owner.summe)} · ${s.owner.anteil}%</span></div><div class="klein">Ambition: ${esc(s.owner.ambition)}</div></div>`;
-  h += `<div class="karte"><h2>The board</h2>${s.personen.map((p) => `<div class="zeile"><div><b>${esc(p.name)}</b><div class="klein">${esc(p.rolle)} · ${esc(p.haltung)}</div></div><span class="pill">${p.stimmung}</span></div>${balken(p.stimmung)}`).join('')}</div>`;
+  h += `<div class="karte"><h2>The board</h2>${s.personen.map((p) => `<div class="zeile"><div style="flex:1"><b>${esc(p.name)}</b><div class="klein">${esc(p.rolle)} · ${esc(p.haltung)} · stance toward you ${p.sikap > 0 ? '+' : ''}${p.sikap ?? 0}${p.erinnerung ? `<br>Remembers: ${esc(p.erinnerung)}` : ''}</div></div><span class="pill">${p.stimmung}</span></div>${balken(p.stimmung)}`).join('')}</div>`;
   if (s.nebenziele.length) h += `<div class="karte"><h2>Season targets</h2>${s.nebenziele.map((z) => `<div class="zeile"><span>${z.ok ? '✓' : '○'} ${esc(z.name)}</span><span class="klein">${esc(z.stand)}</span></div>`).join('')}</div>`;
   h += `<div class="karte"><h2>Requests to the board</h2><div class="knoepfe">
     <button onclick="befehl({befehl:'vorstand_bitte',art:0},this)">Transfer funds</button>

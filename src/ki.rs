@@ -60,7 +60,7 @@ impl Career {
         if n > 0.0 { self.mensch.teamgeist = (self.mensch.teamgeist - 0.2 * 2.0 * n).max(0.0); self.grund(crate::inhalt::t("bereich.mannschaft"), crate::inhalt::t("charakter.teamgeist"), -0.4 * n, crate::inhalt::t("ui.ki.unzufriedene_im_spielerrat")); }
     }
     /// The board's vision (laufbahn.toml bewerbung.persona), fixed per club.
-    pub fn vision(&self) -> &'static str { VISIONEN[(zufall(&["2026", crate::id("vision"), &self.club().id.to_string()]) * 4.0) as usize % 4] }
+    pub fn vision(&self) -> &'static str { self.klub_persoenlichkeit(self.own).persona }
     /// Own decision for §20: the vision changes the board's measure: ehrgeizig expects one place more, geduldig sets the
     /// ultimatum 5 points lower, sparsam passes 10 % less of the surplus on, traditionell likes promoted youth (+2).
     pub fn vision_ziel(&self, z: usize) -> usize { if self.vision() == crate::id("ehrgeizig") { z.saturating_sub(1).max(1) } else { z } }

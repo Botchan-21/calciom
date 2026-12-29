@@ -845,6 +845,7 @@ fn fans(c: &Career) -> Value {
     json!({"fans": c.fans_eff().round(), "basis": c.fans.round(), "transfer": c.me.fan_transfer.round(),
         "wirtschaft": c.me.fan_wirtschaft.round(), "aktion": c.me.fan_aktion.round(),
         "protest": stufe, "protest_wort": c.protest_wort(stufe),
+        "segmente": c.fan_seg_stand().into_iter().map(|(k, label, mood, mem)| json!({"key": k, "label": label, "stimmung": mood.round(), "erinnerung": mem})).collect::<Vec<_>>(),
         "aktionen": aktionen, "rivalen": rivalen,
         "derby": c.derby_naechstes().map(|(opp, name, hitze, tage)| json!({"gegner": c.world.clubs[opp].name, "name": name, "hitze": hitze.round(), "tage": tage})),
         "letzte": c.spiele.iter().rev().take(5).map(|s| json!({"gegner": c.world.clubs[s.gegner].short, "tore": s.tore, "gegentore": s.gegentore, "heim": s.heim})).collect::<Vec<_>>()})
@@ -902,9 +903,12 @@ fn national(c: &Career) -> Value {
 // ---- Batch 4 (club & career) pages ----
 fn vorstand(c: &mut Career) -> Value {
     c.praesidium_an();
-    let personen: Vec<Value> = c.praesidium.clone().iter().map(|p| json!({
-        "name": p.name, "rolle": t(&format!("ui.pr.rolle.{}", p.rolle)),
-        "haltung": t(&format!("ui.pr.haltung.{}", p.haltung)), "stimmung": c.person_stimmung(p).round() })).collect();
+    let personen: Vec<Value> = c.board_stand().into_iter().map(|(name, rolle, haltung, sikap, mem)| {
+        let p = c.praesidium.iter().find(|x| x.name == name).cloned();
+        json!({ "name": name, "rolle": t(&format!("ui.pr.rolle.{rolle}")),
+            "haltung": t(&format!("ui.pr.haltung.{haltung}")),
+            "stimmung": p.as_ref().map(|p| c.person_stimmung(p).round()).unwrap_or(50.0),
+            "sikap": sikap.round(), "erinnerung": mem }) }).collect();
     let season = c.world.season;
     let neben: Vec<Value> = c.nebenziele.iter().filter(|z| z.season == season).map(|z| {
         let (ok, stand) = c.nebenziel_stand(&z.key);
@@ -925,6 +929,8 @@ fn vorstand(c: &mut Career) -> Value {
         "personen": personen, "nebenziele": neben, "ultimatum": ultimatum,
         "sitzung": c.v4.sitzung_offen,
         "uebernahme": c.v4.uebernahme, "uebernahme_name": c.v4.uebernahme_name,
+        "uebernahme_haltung": c.geschehen.uebernahme_haltung,
+        "uebernahme_chance": if c.v4.uebernahme > 0 { (c.takeover_chance() * 100.0).round() } else { 0.0 },
         "owner": c.wi.investor.as_ref().map(|i| json!({"name": i.name, "summe": money(i.summe), "anteil": i.anteil, "ambition": t(&format!("ui.b4.owner.{}", c.v4.owner_ambition)) })),
         "gruende": c.mensch.gruende.iter().rev().filter(|g| g.bezug == "Präsidium").take(8)
             .map(|g| json!({"text": g.grund, "wert": g.wert.round() })).collect::<Vec<_>>(),
@@ -1161,12 +1167,12 @@ fn vertrag(c: &mut Career) -> Value {
 }
 fn dialog_seite(c: &mut Career) -> Value {
     match c.dialog_stand() {
-        Some(d) => json!({"art": d.art, "partner": {"name": d.partner, "rolle": d.rolle}, "text": d.text,
+        Some(d) => json!({"art": d.art, "ausdruck": d.ausdruck, "partner": {"name": d.partner, "rolle": d.rolle}, "text": d.text,
             "meter": {"label": d.meter_label, "wert": d.meter.round()}, "runde": d.runde, "runden": d.runden,
             "farbe": farbe(d.farbe),
             "optionen": d.optionen.into_iter().map(|o| json!({"key": o.0, "label": o.1})).collect::<Vec<_>>() }),
         None => json!({"leer": true, "optionen": [], "text": crate::ereignisse::tt("No conversation open. Start one:", "Kein Gespräch offen. Starten Sie eins:"),
-            "starts": ["agent", "board", "interview_vor", "interview_nach", "job", "presse"]}),
+            "starts": ["agent", "board", "spieler", "rivale", "interview_vor", "interview_nach", "job", "presse"]}),
     }
 }
 pub fn befehl(c: &mut Career, b: &Value) -> Value {

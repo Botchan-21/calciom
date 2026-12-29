@@ -963,7 +963,7 @@ pub fn dialog_overlay(ui: &mut Ui, v: &mut View, c: &mut Career) {
     draw_rectangle(0.0, 0.0, breite(), hoehe(), Color::new(0.0, 0.0, 0.0, 0.62));
     rrect(l.panel.x, l.panel.y, l.panel.w, l.panel.h, 14.0 * s, Theme::flaeche());
     draw_rectangle_lines(l.panel.x, l.panel.y, l.panel.w, l.panel.h, 1.5, alpha(hex(d.farbe), 0.8));
-    dialog_raum(ui, l.buehne, &d.art, &d.partner, hex(d.farbe), s);
+    dialog_raum(ui, l.buehne, &d.art, &d.partner, hex(d.farbe), s, &d.ausdruck);
     // the speech bubble, its tail pointing at the partner
     let b = l.blase;
     draw_triangle(vec2(b.x + 2.0, b.y + b.h * 0.62), vec2(b.x + 2.0, b.y + b.h * 0.82), vec2(b.x - 16.0 * s, b.y + b.h * 0.78), Theme::erhoehung());
@@ -999,7 +999,7 @@ pub fn dialog_overlay(ui: &mut Ui, v: &mut View, c: &mut Career) {
 
 /// The room of a conversation, flat macroquad shapes: wall in the partner's colour, window, picture, plant,
 /// floor — and the partner himself, with a microphone for press and interviews, a table for the rest.
-fn dialog_raum(ui: &Ui, r: Rect, art: &str, partner: &str, farbe: Color, s: f32) {
+fn dialog_raum(ui: &Ui, r: Rect, art: &str, partner: &str, farbe: Color, s: f32, ausdruck: &str) {
     let _ = ui;
     rrect(r.x, r.y, r.w, r.h, 10.0 * s, alpha(farbe, 0.30));
     draw_rectangle(r.x, r.y + r.h * 0.78, r.w, r.h * 0.22, alpha(BLACK, 0.22));
@@ -1041,7 +1041,26 @@ fn dialog_raum(ui: &Ui, r: Rect, art: &str, partner: &str, farbe: Color, s: f32)
     draw_circle(cx, kopf_y - 7.0 * s, kopf_r * 0.94, hex(haar));
     draw_circle(cx, kopf_y + 4.0 * s, kopf_r * 0.88, hex(haut));
     for seite in [-1.0, 1.0] { draw_circle(cx + seite * 9.0 * s, kopf_y + 2.0 * s, 2.4 * s, hex(0x22252a)); }
-    draw_line(cx - 6.0 * s, kopf_y + 13.0 * s, cx + 6.0 * s, kopf_y + 13.0 * s, 2.0 * s, hex(0x8a5a44));
+    // the face follows the meter: brows angle in, the mouth turns
+    let (braue, mund) = match ausdruck {
+        "begeistert" => (-3.0, 6.0), "offen" => (-1.5, 3.5), "neutral" => (0.0, 0.0),
+        "angespannt" => (3.0, -3.0), _ => (5.0, -6.0), // wuetend
+    };
+    for seite in [-1.0, 1.0] {
+        draw_line(cx + seite * 14.0 * s, kopf_y - 6.0 * s - braue * s * 0.4,
+                  cx + seite * 4.0 * s, kopf_y - 6.0 * s + braue * s, 2.6 * s, hex(haar));
+    }
+    // mouth as a shallow arc of segments (smile / flat / frown by meter)
+    for i in 0..6 {
+        let (x0, x1) = (-7.0 + i as f32 * 2.4, -7.0 + (i + 1) as f32 * 2.4);
+        let y = |x: f32| kopf_y + 13.0 * s + mund * s * (1.0 - (x / 7.0).powi(2));
+        draw_line(cx + x0 * s, y(x0), cx + x1 * s, y(x1), 2.2 * s, hex(0x8a5a44));
+    }
+    if matches!(ausdruck, "wuetend" | "angespannt") {
+        // arms crossed: two diagonal bars over the jacket
+        draw_line(cx - 30.0 * s, kopf_y + 52.0 * s, cx + 30.0 * s, kopf_y + 78.0 * s, 11.0 * s, farbe);
+        draw_line(cx + 30.0 * s, kopf_y + 52.0 * s, cx - 30.0 * s, kopf_y + 78.0 * s, 11.0 * s, alpha(farbe, 0.85));
+    }
     // press and interviews get a microphone, the others a table between you
     if matches!(art, "presse" | "interview_vor" | "interview_nach") {
         let (mx, my) = (cx + 52.0 * s, kopf_y + 34.0 * s);

@@ -39,12 +39,14 @@ impl Career {
         let nat = self.world.land_nat(self.league());
         let namen: Vec<&String> = self.world.players.iter().filter(|p| p.db && p.nat == nat).map(|p| &p.name).take(300).collect();
         let haltungen = wert("praesidium", "personen.haltungen").as_array().unwrap().iter().filter_map(|x| x.as_str()).collect::<Vec<_>>();
+        let gen = self.geschehen.board_generation;
         self.praesidium = (0..3u8).map(|r| {
-            let s = format!("praesidium:{cid}:{r}");
+            // generation in the seed: after a takeover the new board is new people
+            let s = if gen == 0 { format!("praesidium:{cid}:{r}") } else { format!("praesidium:{cid}:{gen}:{r}") };
             let vor = namen.get((zufall(&[&s, "v"]) * namen.len().max(1) as f32) as usize).and_then(|n| n.split_whitespace().next()).unwrap_or("Klaus"); // roh
             let nach = namen.get((zufall(&[&s, "n"]) * namen.len().max(1) as f32) as usize).and_then(|n| n.split_whitespace().last()).unwrap_or("Becker"); // roh
             // the president carries the club's vision, the others draw their own
-            let haltung = if r == 0 { self.vision().to_string() } else { haltungen[(zufall(&[&s, crate::id("h")]) * haltungen.len() as f32) as usize % haltungen.len()].to_string() };
+            let haltung = if r == 0 { self.board_haltung_von(self.own).to_string() } else { haltungen[(zufall(&[&s, crate::id("h")]) * haltungen.len() as f32) as usize % haltungen.len()].to_string() };
             Person { name: format!("{vor} {nach}"), rolle: r, haltung }
         }).collect();
         self.praesidium_verein = cid;
@@ -53,6 +55,8 @@ impl Career {
     /// The club's real president, sporting director and finance director where vereinsfuehrung.toml knows them
     /// (also for saves whose board was invented before, Fabian 24.11.).
     fn praesidium_echt(&mut self) {
+        // a takeover installed its own people: the real-life office holders are gone
+        if self.geschehen.board_generation > 0 { return; }
         let (club, cid) = (self.club().name.clone(), self.club().id);
         for p in self.praesidium.iter_mut() {
             let r = p.rolle.min(2) as usize;
@@ -79,6 +83,8 @@ impl Career {
             "fanpraesident" => (self.fans - 50.0) / 5.0,
             _ => 0.0,
         };
+        // his personal memory of you (akteure.rs) colours the mood
+        m += self.board_sikap(&p.name) * 0.5;
         m.clamp(0.0, 100.0)
     }
     /// The side goals of a new season: two from the catalogue, drawn by the stances of the board.

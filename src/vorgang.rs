@@ -147,7 +147,7 @@ impl Career {
             // or answers a crisis in the coach's name: those expire unanswered,
             // so delegation can never create a denial (or any story choice)
             Action::Wahl { art, .. } if matches!(art.split(':').next(),
-                Some("geruecht" | "nachfrage" | "krise" | "ffp" | "boykott"))
+                Some("geruecht" | "nachfrage" | "krise" | "ffp" | "boykott" | "takeover" | "fans_protest"))
                 || art.starts_with("wv:investor") => {
                 let k = self.msg_platz(id, i);
                 let m = &mut self.inbox[k];

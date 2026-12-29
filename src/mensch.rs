@@ -1128,6 +1128,8 @@ impl Career {
             "jobverh" => self.job_antwort(key),
             "mv" => self.versammlung_antwort(sub, key),
             "krise" => self.krise_antwort(key),
+            "takeover" => self.takeover_haltung_wahl(key),
+            "fans_protest" => self.fans_protest_antwort(key),
             "vziel" => self.ziele_antwort(sub, key),
             _ => String::new(),
         }

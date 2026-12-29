@@ -366,7 +366,7 @@ impl Career {
             }
         }
     }
-    pub fn persona_von(&self, c: usize) -> &'static str { PERSONA[(zufall(&["2026", crate::id("persona"), &self.world.clubs[c].id.to_string()]) * 4.0) as usize % 4] }
+    pub fn persona_von(&self, c: usize) -> &'static str { self.klub_persoenlichkeit(c).persona }
 }
 
 #[cfg(test)]

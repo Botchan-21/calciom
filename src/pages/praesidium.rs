@@ -64,6 +64,10 @@ pub(super) fn praesidium(ui: &mut Ui, v: &mut View, c: &mut Career) {
         ui.bar(r.x + 14.0, r.y + 96.0, r.w - 70.0, 10.0, m / 100.0, col);
         ui.text_right(&format!("{m:.0}"), r.x + r.w - 14.0, r.y + 106.0, 16.0, col);
         ui.text(crate::inhalt::t(&format!("ui.pr.stimmung.{}", if m >= 60.0 { 0 } else if m >= 40.0 { 1 } else { 2 })), r.x + 14.0, r.y + 130.0, 13.0, Theme::text2());
+        // his personal stance toward you + the last fact he remembers (akteure.rs)
+        let sikap = c.board_sikap(&p.name);
+        ui.text_right(&format!("{sikap:+.0}"), r.x + r.w - 14.0, r.y + 130.0, 13.0,
+            if sikap >= 0.0 { Theme::gut() } else { Theme::problem() });
     }
     let rz = Rect::new(x0() + 4.0 + 3.0 * (pw + 12.0), y + 344.0, cbreite() - 3.0 * (pw + 12.0), 140.0);
     ui.card(rz);

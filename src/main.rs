@@ -201,6 +201,7 @@ mod zusagen;
 mod saisonrueckblick;
 mod social;
 mod ereignisse;
+mod akteure;
 
 use game::Career;
 use macroquad::prelude::*;

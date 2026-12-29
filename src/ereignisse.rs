@@ -73,6 +73,22 @@ pub struct Dialog {
     /// medien.rs journalist index fronting a press dialog (-1 = none).
     #[serde(default = "minus_eins")]
     pub journalist: i32,
+    /// The real actor across the table: "agent:<name>" | "board:<name>" |
+    /// "spieler:<idx>" | "journalist:<idx>" | "trainer:<club>" | "job:<club>".
+    #[serde(default)]
+    pub aktor: String,
+    #[serde(default)]
+    pub thema: String,
+    #[serde(default)]
+    pub spieler: Option<usize>,
+    #[serde(default)]
+    pub verein: Option<usize>,
+    /// His personality (agent type / board stance / club persona / journalist style).
+    #[serde(default)]
+    pub persona: String,
+    /// Face of the illustration, from the meter: wuetend|angespannt|neutral|offen|begeistert.
+    #[serde(default)]
+    pub ausdruck: String,
 }
 fn minus_eins() -> i32 { -1 }
 
@@ -115,6 +131,26 @@ pub struct Geschehen {
     /// Anti-repeat rotation per outlet/account + category: (key, used indices).
     #[serde(default)]
     pub text_rotation: Vec<(String, Vec<u8>)>,
+    /// Living actors (akteure.rs): board people + fan segments with memory.
+    #[serde(default)]
+    pub board_mem: Vec<crate::akteure::BoardMem>,
+    #[serde(default)]
+    pub fan_seg: Vec<crate::akteure::FanSeg>,
+    /// Dialog anti-farm cooldown per actor+topic: (key, abs day).
+    #[serde(default)]
+    pub dialog_sperre: Vec<(String, u32)>,
+    /// Bumped by a completed takeover: a new board of new people.
+    #[serde(default)]
+    pub board_generation: u32,
+    /// The manager's stance in a running takeover (welcome|resist|lobby|calm).
+    #[serde(default)]
+    pub uebernahme_haltung: String,
+    #[serde(default)]
+    pub uebernahme_geplatzt: u32,
+    #[serde(default)]
+    pub protest_zuletzt: u32,
+    #[serde(default)]
+    pub owner_zuletzt: u32,
 }
 
 impl Career {
@@ -292,8 +328,14 @@ impl Career {
                         if let Some(p) = e.spieler { m.spieler = vec![p]; }
                     }
                 }
-                "fans" => { if stimmung.0 != 0.0 { self.klima(stimmung.0, 0.0, 0.0, &e.fakt); } }
-                "board" => { if stimmung.2 != 0.0 { self.klima(0.0, 0.0, stimmung.2, &e.fakt); } }
+                "fans" => {
+                    if stimmung.0 != 0.0 { self.klima(stimmung.0, 0.0, 0.0, &e.fakt); }
+                    self.fan_fakt(&e.fakt.clone(), &e.art.clone(), stimmung.0);
+                }
+                "board" => {
+                    if stimmung.2 != 0.0 { self.klima(0.0, 0.0, stimmung.2, &e.fakt); }
+                    self.board_fakt(&e.fakt.clone(), &e.art.clone(), stimmung.2);
+                }
                 "media" => {
                     if stimmung.1 != 0.0 { self.klima(0.0, stimmung.1, 0.0, &e.fakt); }
                     // facts no other writer turns into an article get one
@@ -731,57 +773,191 @@ impl Career {
     }
 
     // ------------------------------------------------------------ dialog
+    /// A conversation with a REAL actor: the star's actual agent (berater.rs),
+    /// the sitting president (praesidium.rs), a medien.rs journalist, the
+    /// unhappiest player, the next opponent's manager, or the sporting
+    /// director of the club whose job is open. Anti-farm: a cooldown per
+    /// actor+topic, and the full press conference only for big occasions.
+    /// The actor remembers your last choice and says so.
     pub fn dialog_start(&mut self, art: &str) -> Result<String, String> {
         self.social_an();
+        if self.geschehen.dialog.is_some() {
+            return Err(tt("A conversation is already open.", "Ein Gespräch ist schon offen.").into());
+        }
         let farbe = self.club().c1;
-        // press dialogs are fronted by a real medien.rs journalist, whose
-        // stance the conversation then moves (one press system, not two)
+        // press gate: the full conference is for big matches / big facts only
+        if art == "presse" {
+            let derby = self.next_match().is_some_and(|f| {
+                let opp = if f.h == self.own { f.a } else { f.h };
+                self.derby_info(opp).is_some()
+            });
+            let gross_fakt = self.geschehen.ereignisse.iter().rev()
+                .any(|e| e.wichtig >= 2 && self.abs().saturating_sub(e.tag) <= 7
+                    && matches!(e.art.as_str(), "takeover" | "krise" | "ffp" | "geruecht" | "protest"));
+            if !self.presse_gross(derby) && !gross_fakt {
+                return Err(tt("No big occasion for a full press conference. A short interview will do.",
+                              "Kein großer Anlass für eine volle Pressekonferenz. Ein kurzes Interview reicht.").into());
+            }
+        }
         let (j_idx, j_name, j_blatt, j_haltung) = if matches!(art, "presse" | "interview_vor" | "interview_nach") {
             let (j, n, b, h) = self.presse_journalist(); (j as i32, n, b, h)
         } else { (-1, String::new(), String::new(), 0.0) };
         let j_meter = (55.0 + j_haltung / 4.0).clamp(15.0, 90.0);
+        let j_stil = if j_idx >= 0 {
+            match self.me.journalisten.get(j_idx as usize).map(|x| x.1).unwrap_or(0) {
+                1 => "boulevard", 2 => "fan-nah", 3 => "kritisch", _ => "serioes",
+            }.to_string()
+        } else { String::new() };
         let j_rolle = |basis: &str| if j_blatt.is_empty() { basis.to_string() } else { format!("{basis} · {j_blatt}") };
-        let (partner, rolle, text, meter_label, meter, ziel) = match art {
+
+        // (partner, rolle, text, meter_label, meter, ziel, aktor, thema, spieler, verein, persona, sperr_tage)
+        let (partner, rolle, text, meter_label, meter, ziel, aktor, thema, spieler, verein, persona, sperre):
+            (String, String, String, String, f32, String, String, String, Option<usize>, Option<usize>, String, u32) = match art {
             "agent" => {
-                let star = self.squad().into_iter().max_by(|&a, &b| self.world.players[a].ovr.partial_cmp(&self.world.players[b].ovr).unwrap_or(std::cmp::Ordering::Equal));
-                let n = star.map(|p| self.world.players[p].name.clone()).unwrap_or_default();
-                (tt("The agent", "Der Berater").into(), format!("{} {n}", tt("Agent of", "Berater von")),
-                 format!("{} {} {}", tt("Coach, my client", "Trainer, mein Klient"), n, tt("is happy here — but happiness has a price. Other clubs are calling.", "ist hier glücklich — aber Glück hat einen Preis. Andere Klubs rufen an.")),
-                 tt("Patience", "Geduld").into(), 62.0, "vertrag".into())
+                // the best player who actually has an agent — that agent, by name
+                let p = self.squad().into_iter()
+                    .filter(|&p| crate::berater::person(&self.world.players[p]).is_some())
+                    .max_by(|&a, &b| self.world.players[a].ovr.partial_cmp(&self.world.players[b].ovr).unwrap_or(std::cmp::Ordering::Equal))
+                    .or_else(|| self.squad().into_iter().max_by(|&a, &b| self.world.players[a].ovr.partial_cmp(&self.world.players[b].ovr).unwrap_or(std::cmp::Ordering::Equal)));
+                let Some(p) = p else { return Err(tt("No player to talk about.", "Kein Spieler für ein Gespräch.").into()) };
+                let pl = self.world.players[p].clone();
+                let (agent, agentur) = crate::berater::person(&pl)
+                    .unwrap_or_else(|| (pl.name.clone(), tt("the player himself", "der Spieler selbst").into()));
+                let typ = crate::berater::TYPEN[crate::berater::typ(&pl)];
+                let rel = self.berater_beziehung(p);
+                let geruecht = self.geschehen.ereignisse.iter().rev()
+                    .any(|e| e.art == "geruecht" && e.spieler == Some(p) && !e.aufgeloest);
+                (agent.clone(),
+                 format!("{} {} · {agentur}", tt("Agent of", "Berater von"), pl.name),
+                 if geruecht {
+                     format!("{} {} {}", tt("Coach, the rumours about", "Trainer, die Gerüchte um"), pl.name,
+                         tt("are not coming from us. But they are not hurting his price either.", "kommen nicht von uns. Aber sie schaden seinem Preis auch nicht."))
+                 } else {
+                     format!("{} {} {}", tt("Coach, my client", "Trainer, mein Klient"), pl.name,
+                         tt("is happy here — but happiness has a price. Other clubs are calling.", "ist hier glücklich — aber Glück hat einen Preis. Andere Klubs rufen an."))
+                 },
+                 tt("Patience", "Geduld").into(),
+                 (58.0 + rel * 9.0 + (pl.morale - 50.0) / 5.0).clamp(10.0, 95.0),
+                 "vertrag".into(), format!("agent:{agent}"), "vertrag".into(), Some(p), None, typ.into(), 14)
             }
             "board" => {
+                self.board_mem_an();
+                let pres = self.board_personen(self.own).into_iter().next()
+                    .unwrap_or(crate::praesidium::Person { name: tt("The president", "Der Präsident").into(), rolle: 0, haltung: "geduldig".into() });
                 let sent = ((self.fans_eff() + self.media) / 2.0).round();
-                (tt("The president", "Der Präsident").into(), tt("Board", "Vorstand").into(),
-                 format!("{} {}%. {}", tt("We read the mood out there — fans and media sit around", "Wir lesen die Stimmung — Fans und Medien liegen bei"), sent,
-                    tt("Convince us the project is on track.", "Überzeugen Sie uns, dass das Projekt auf Kurs ist.")),
-                 tt("Trust", "Vertrauen").into(), self.mensch.vorstand, "vertrauen".into())
+                let letzte = self.geschehen.board_mem.iter().find(|m| m.name == pres.name)
+                    .and_then(|m| m.erinnerungen.last()).map(|e| e.1.clone());
+                (pres.name.clone(),
+                 format!("{} · {}", tt("President", "Präsident"), pres.haltung),
+                 match letzte {
+                     Some(f) => format!("{} {f} {} {}%. {}", tt("We have not forgotten:", "Wir haben nicht vergessen:"),
+                         tt("Fans and media sit around", "Fans und Medien liegen bei"), sent,
+                         tt("Convince us the project is on track.", "Überzeugen Sie uns, dass das Projekt auf Kurs ist.")),
+                     None => format!("{} {}%. {}", tt("We read the mood out there — fans and media sit around", "Wir lesen die Stimmung — Fans und Medien liegen bei"), sent,
+                         tt("Convince us the project is on track.", "Überzeugen Sie uns, dass das Projekt auf Kurs ist.")),
+                 },
+                 tt("Trust", "Vertrauen").into(),
+                 (self.person_stimmung(&pres)).clamp(5.0, 98.0),
+                 "vertrauen".into(), format!("board:{}", pres.name), "vertrauen".into(), None, Some(self.own), pres.haltung.clone(), 14)
+            }
+            "spieler" => {
+                // the player who most needs the talk: unhappiest, else the star
+                self.psyche_an();
+                let p = self.squad().into_iter()
+                    .min_by(|&a, &b| (self.world.players[a].morale + self.world.players[a].ps.bez / 2.0)
+                        .partial_cmp(&(self.world.players[b].morale + self.world.players[b].ps.bez / 2.0)).unwrap_or(std::cmp::Ordering::Equal));
+                let Some(p) = p else { return Err(tt("No player to talk to.", "Kein Spieler für ein Gespräch.").into()) };
+                let pl = self.world.players[p].clone();
+                let persona_wort = crate::world::personas_t()[(pl.persona as usize) % 5].to_string();
+                (pl.name.clone(),
+                 format!("{} · {persona_wort}", pl.pos),
+                 if pl.morale < 45.0 {
+                     tt("Coach, can we talk? I do not feel like part of this any more.", "Trainer, können wir reden? Ich fühle mich nicht mehr als Teil davon.").into()
+                 } else {
+                     tt("You wanted to see me, coach?", "Sie wollten mich sehen, Trainer?").into()
+                 },
+                 tt("Trust", "Vertrauen").into(),
+                 (50.0 + (pl.morale - 50.0) / 2.0 + pl.ps.bez / 3.0).clamp(5.0, 98.0),
+                 "kabine".into(), format!("spieler:{p}"), "vertrauen".into(), Some(p), None,
+                 crate::berater::TYPEN[0].to_string(), 14)
+            }
+            "rivale" => {
+                let Some(f) = self.next_match() else {
+                    return Err(tt("No next opponent to face.", "Kein nächster Gegner.").into());
+                };
+                let opp = if f.h == self.own { f.a } else { f.h };
+                let pers = self.klub_persoenlichkeit(opp);
+                let derby = self.derby_info(opp).is_some();
+                (pers.manager.clone(),
+                 format!("{} {} · {}", tt("Manager of", "Trainer von"), self.world.clubs[opp].name,
+                     crate::verhandlung::charakter_wort(pers.charakter)),
+                 if derby {
+                     tt("Derby week. Your fans, my fans — and one of us goes quiet on Monday.", "Derbywoche. Ihre Fans, meine Fans — und einer von uns wird am Montag still.").into()
+                 } else {
+                     format!("{} {}", tt("We meet soon. I have watched your team —", "Wir treffen uns bald. Ich habe Ihr Team gesehen —"),
+                         tt("and I know exactly where it hurts.", "und ich weiß genau, wo es wehtut."))
+                 },
+                 tt("Respect", "Respekt").into(),
+                 if derby { 38.0 } else { 52.0 },
+                 "rivale".into(), format!("trainer:{opp}"), "duell".into(), None, Some(opp), pers.charakter.into(), 14)
             }
             "interview_vor" => (j_name.clone(), j_rolle(tt("Pre-match interview", "Interview vor dem Spiel")),
                 tt("Big match coming up. Are you feeling the pressure, or is this where you thrive?", "Großes Spiel steht an. Spüren Sie den Druck — oder blühen Sie hier auf?").into(),
-                tt("Composure", "Gelassenheit").into(), j_meter, "presse".into()),
+                tt("Composure", "Gelassenheit").into(), j_meter, "presse".into(),
+                format!("journalist:{j_idx}"), "vor".into(), None, None, j_stil.clone(), 3),
             "interview_nach" => {
                 let sz = self.geschehen.erklaerung.as_ref().map(|e| e.szenario.clone()).unwrap_or_else(|| tt("That match", "Dieses Spiel").into());
                 (j_name.clone(), j_rolle(tt("Post-match interview", "Interview nach dem Spiel")),
                  format!("{sz}. {}", tt("Your verdict, coach — and no clichés, please.", "Ihr Fazit, Trainer — und bitte keine Floskeln.")),
-                 tt("Composure", "Gelassenheit").into(), j_meter, "presse".into())
+                 tt("Composure", "Gelassenheit").into(), j_meter, "presse".into(),
+                 format!("journalist:{j_idx}"), "nach".into(), None, None, j_stil.clone(), 3)
             }
-            "job" => (tt("The sporting director", "Der Sportdirektor").into(), tt("Job interview", "Bewerbungsgespräch").into(),
-                tt("Why you? Sell us your project in one breath.", "Warum Sie? Verkaufen Sie uns Ihr Projekt in einem Atemzug.").into(),
-                tt("Impression", "Eindruck").into(), 50.0, "job".into()),
+            "job" => {
+                // the club whose job is actually open for you, else the biggest
+                // vacant post, else the biggest club that could want you
+                let ziel_klub = self.mgr.bewerbungen.iter().find(|b| b.frei).map(|b| b.club)
+                    .or_else(|| self.mgr.bewerbungen.first().map(|b| b.club))
+                    .or_else(|| (0..self.world.clubs.len()).filter(|&c| c != self.own && self.world.clubs[c].manager == "Interimstrainer")
+                        .max_by(|&a, &b| self.world.clubs[a].rep.partial_cmp(&self.world.clubs[b].rep).unwrap_or(std::cmp::Ordering::Equal)))
+                    .or_else(|| (0..self.world.clubs.len()).filter(|&c| c != self.own)
+                        .max_by(|&a, &b| self.world.clubs[a].rep.partial_cmp(&self.world.clubs[b].rep).unwrap_or(std::cmp::Ordering::Equal)));
+                let Some(c) = ziel_klub else { return Err(tt("No club to talk to.", "Kein Klub für ein Gespräch.").into()) };
+                let pers = self.klub_persoenlichkeit(c);
+                let sd = self.board_personen(c).into_iter().nth(1)
+                    .unwrap_or(crate::praesidium::Person { name: tt("The sporting director", "Der Sportdirektor").into(), rolle: 1, haltung: pers.persona.into() });
+                (sd.name.clone(),
+                 format!("{} {} · {}", tt("Sporting director,", "Sportdirektor,"), self.world.clubs[c].name,
+                     crate::inhalt::t(&format!("tm.persona.{}", pers.persona))),
+                 format!("{} {} {}", tt("Why you? At", "Warum Sie? Bei"), self.world.clubs[c].name,
+                     tt("we do not hire names, we hire a project. Sell us yours in one breath.", "stellen wir keine Namen ein, sondern ein Projekt. Verkaufen Sie uns Ihres in einem Atemzug.")),
+                 tt("Impression", "Eindruck").into(), 50.0, "job".into(),
+                 format!("job:{c}"), "bewerbung".into(), None, Some(c), pers.persona.into(), 14)
+            }
             "presse" => (j_name.clone(), j_rolle(tt("Press conference", "Pressekonferenz")),
                 tt("Coach, the rumours won't stop. Is your best player staying — yes or no?", "Trainer, die Gerüchte hören nicht auf. Bleibt Ihr bester Spieler — ja oder nein?").into(),
-                tt("Control of the room", "Kontrolle im Raum").into(), j_meter, "presse".into()),
+                tt("Control of the room", "Kontrolle im Raum").into(), j_meter, "presse".into(),
+                format!("journalist:{j_idx}"), "presse".into(), None, None, j_stil.clone(), 7),
             _ => return Err(tt("Unknown conversation.", "Unbekanntes Gespräch.").into()),
         };
+        self.dialog_sperre_pruefen(&aktor, &thema, sperre)?;
+        // he remembers your last choice with him — and opens with it
+        let text = match self.dialog_erinnerung(&aktor) {
+            Some(e) => format!("{e} {text}"),
+            None => text,
+        };
         self.geschehen.dialog = Some(Dialog { art: art.into(), partner, rolle, text, meter_label, meter,
-            runde: 1, runden: 3, optionen: dialog_optionen(art, 1), farbe, stimmung: 0.0, ziel, journalist: j_idx });
+            runde: 1, runden: 3, optionen: dialog_optionen(art, 1), farbe, stimmung: 0.0, ziel,
+            journalist: j_idx, aktor, thema, spieler, verein, persona,
+            ausdruck: Self::dialog_ausdruck(meter).into() });
         Ok(tt("The conversation begins.", "Das Gespräch beginnt.").into())
     }
     pub fn dialog_stand(&self) -> Option<Dialog> { self.geschehen.dialog.clone() }
     pub fn dialog_wahl(&mut self, key: &str) -> Result<String, String> {
         let Some(mut d) = self.geschehen.dialog.clone() else { return Err(tt("No conversation open.", "Kein Gespräch offen.").into()) };
         if !d.optionen.iter().any(|o| o.0 == key) { return Err(tt("That answer is not available.", "Diese Antwort gibt es nicht.").into()); }
-        self.wahl_merken("dialog", &format!("{}:{key}", d.art), None, 0);
+        // the choice is remembered against THIS actor and the fact it is about
+        let ereignis = d.spieler.map(|p| self.ereignis_id_fuer("geruecht", Some(p))).unwrap_or(0);
+        self.wahl_merken("dialog", &format!("{}:{key}", d.aktor), d.spieler, ereignis);
         if key == "deny" && matches!(d.art.as_str(), "presse" | "interview_vor" | "interview_nach") {
             // denying it in the press room is a denial like any other: same
             // memory, same single resolution path
@@ -792,7 +968,7 @@ impl Career {
                 }
             }
         }
-        let delta = match key {
+        let mut delta = match key {
             "calm" | "honest" | "project" | "respect" => 12.0,
             "firm" | "ambition" | "deny" => 6.0,
             "joke" => 3.0,
@@ -800,32 +976,80 @@ impl Career {
             "evade" | "ignore" => -8.0,
             _ => 0.0,
         };
+        // personality reads the same words differently
+        delta += match (d.persona.as_str(), key) {
+            ("schlitzohr", "attack") => 6.0,          // a shark respects being called out
+            ("schlitzohr", "calm" | "respect") => -4.0, // and smells weakness in softness
+            ("familie", "respect" | "project") => 5.0,
+            ("familie", "firm" | "attack") => -6.0,
+            ("grossagentur", "ambition") => 5.0,
+            ("serioes", "honest" | "project") => 4.0,
+            ("serioes", "joke" | "evade") => -5.0,
+            ("sparsam", "ambition") => -6.0,          // board/job: ambition sounds like spending
+            ("sparsam", "project" | "honest") => 4.0,
+            ("ehrgeizig", "ambition") => 6.0,
+            ("ehrgeizig", "calm") => -3.0,
+            ("geduldig", "calm" | "project") => 5.0,
+            ("geduldig", "attack" | "firm") => -5.0,
+            ("traditionell", "respect" | "project") => 5.0,
+            ("traditionell", "joke") => -4.0,
+            ("hardliner", "firm") => 4.0,             // rival manager respects a hard line
+            ("hardliner", "attack") => -6.0,
+            ("pragmatiker", "honest" | "calm") => 4.0,
+            ("boulevard", "joke" | "attack") => 4.0,  // tabloid loves a scene
+            ("boulevard", "evade") => -4.0,
+            ("kritisch", "honest") => 6.0,
+            ("kritisch", "evade" | "joke") => -6.0,
+            ("fan-nah", "respect") => 5.0,
+            _ => 0.0,
+        };
         d.meter = (d.meter + delta).clamp(0.0, 100.0);
         d.stimmung += delta;
+        d.ausdruck = Self::dialog_ausdruck(d.meter).into();
         if d.runde >= d.runden {
             self.geschehen.dialog = None;
+            self.dialog_sperre_setzen(&d.aktor, &d.thema);
             let gut = d.meter >= 60.0;
             let (fans, medien, board) = match d.art.as_str() {
-                "board" => (0.0, 0.0, if gut { 4.0 } else { -4.0 }),
+                "board" => (0.0, 0.0, if gut { 3.0 } else { -3.0 }),
                 "agent" => (0.0, if gut { 1.0 } else { -1.0 }, if gut { 1.0 } else { -1.0 }),
-                "job" => (0.0, if gut { 2.0 } else { -1.0 }, 0.0),
+                "job" => (0.0, if gut { 1.5 } else { -1.0 }, 0.0),
+                "spieler" => (0.0, 0.0, 0.0),
+                "rivale" => (if gut { 1.0 } else { -0.5 }, if gut { 1.0 } else { -1.0 }, 0.0),
                 _ => (if gut { 1.5 } else { -1.5 }, if gut { 2.0 } else { -2.0 }, if gut { 1.0 } else { -1.0 }),
             };
             self.klima(fans, medien, board, tt("The conversation", "Das Gespräch"));
             if d.journalist >= 0 { self.journalist_haltung(d.journalist as usize, d.stimmung / 3.0); }
-            if gut { self.kred(3.0); } else { self.kred(-3.0); }
-            let fakt = format!("{}: {}", d.rolle, if gut { tt("ended well.", "endete gut.") } else { tt("ended badly.", "endete schlecht.") });
-            let id = self.welt_ereignis("dialog", 1, 1, None, None, fakt);
-            self.welt_kanal(id, "media");
-            if gut && d.art == "agent" {
-                if let Some(p) = self.squad().into_iter().max_by(|&a, &b| self.world.players[a].ovr.partial_cmp(&self.world.players[b].ovr).unwrap_or(std::cmp::Ordering::Equal)) {
-                    self.beziehung(p, 2.0, tt("Agent talks went well", "Beratergespräch lief gut"));
+            if gut { self.kred(2.0); } else { self.kred(-2.0); }
+            // the actor himself carries the outcome in his own memory
+            match d.art.as_str() {
+                "agent" => if let Some(p) = d.spieler {
+                    self.berater_merken(p, if gut { 0.7 } else { -0.7 });
+                    self.beziehung(p, if gut { 2.0 } else { -2.0 }, tt("Agent talks", "Beratergespräch"));
+                },
+                "board" => {
+                    let fakt = format!("{}: {}", d.partner,
+                        if gut { tt("the talk convinced him.", "das Gespräch überzeugte ihn.") }
+                        else { tt("the talk did not convince him.", "das Gespräch überzeugte ihn nicht.") });
+                    self.board_fakt(&fakt, "dialog", if gut { 2.5 } else { -2.5 });
                 }
+                "spieler" => if let Some(p) = d.spieler {
+                    self.beziehung(p, if gut { 4.0 } else { -4.0 }, tt("The talk", "Das Gespräch"));
+                    self.moral_wirkung(p, if gut { 3.0 } else { -3.0 }, 0, tt("The talk", "Das Gespräch"));
+                },
+                "job" => { self.mgr_rep = (self.mgr_rep + if gut { 1.0 } else { -0.5 }).clamp(5.0, 100.0); }
+                _ => {}
             }
+            let fakt = format!("{} ({}): {}", d.partner, d.rolle,
+                if gut { tt("the conversation ended well.", "das Gespräch endete gut.") }
+                else { tt("the conversation ended badly.", "das Gespräch endete schlecht.") });
+            let id = self.welt_ereignis("dialog", 1, 1, d.spieler, d.verein, fakt);
+            self.welt_aufloesen(id, 1, "gespraech");
+            self.welt_kanal(id, "media");
             return Ok(if gut { tt("That landed well.", "Das kam gut an.").into() } else { tt("That did not land.", "Das kam nicht gut an.").into() });
         }
         d.runde += 1;
-        d.text = dialog_folge(&d.art, d.runde, delta);
+        d.text = dialog_folge(&d.art, d.runde, delta, d.meter, &d.partner);
         d.optionen = dialog_optionen(&d.art, d.runde);
         self.geschehen.dialog = Some(d);
         Ok(tt("They react…", "Sie reagieren…").into())
@@ -1059,31 +1283,49 @@ fn dialog_optionen(art: &str, runde: u8) -> Vec<(String, String)> {
         ("job", 1) => vec![("project", "Pitch the project", "Projekt pitchen"), ("ambition", "Pitch ambition", "Ambition pitchen"), ("joke", "Break the ice", "Eis brechen")],
         ("job", 2) => vec![("honest", "Honest about weaknesses", "Ehrlich zu Schwächen"), ("firm", "Demand control", "Kontrolle fordern"), ("evade", "Dodge the question", "Frage ausweichen")],
         ("job", _) => vec![("respect", "Close with respect", "Respektvoll schließen"), ("ambition", "Close with fire", "Mit Feuer schließen"), ("ignore", "Shrug", "Schultern zucken")],
+        ("spieler", 1) => vec![("respect", "You are part of my plan", "Du bist Teil meines Plans"), ("honest", "Honest: your form must rise", "Ehrlich: Deine Form muss steigen"), ("blame", "Blame his attitude", "Seine Einstellung beschuldigen")],
+        ("spieler", 2) => vec![("project", "Show him his role", "Ihm seine Rolle zeigen"), ("ambition", "Promise him minutes", "Ihm Minuten versprechen"), ("evade", "Change the subject", "Thema wechseln")],
+        ("spieler", _) => vec![("calm", "Shake hands, move on", "Handschlag, weiter"), ("firm", "Final word: earn it", "Letztes Wort: Verdien es dir"), ("ignore", "End the talk", "Gespräch beenden")],
+        ("rivale", 1) => vec![("respect", "Respect, then rivalry", "Respekt, dann Rivalität"), ("firm", "We fear nobody", "Wir fürchten niemanden"), ("joke", "Mind games with a smile", "Psychospiele mit Lächeln")],
+        ("rivale", 2) => vec![("honest", "Honest about his team", "Ehrlich über sein Team"), ("attack", "Attack his style", "Seinen Stil angreifen"), ("evade", "Give nothing away", "Nichts verraten")],
+        ("rivale", _) => vec![("respect", "Shake hands", "Handschlag"), ("firm", "See you on the pitch", "Wir sehen uns auf dem Platz"), ("ignore", "Walk past him", "An ihm vorbeigehen")],
         (_, 1) => vec![("calm", "Stay calm and clear", "Ruhig und klar"), ("honest", "Be honest", "Ehrlich sein"), ("attack", "Attack the question", "Frage angreifen")],
         (_, 2) => vec![("deny", "Deny it flatly", "Klar dementieren"), ("joke", "Deflect with humour", "Mit Humor ablenken"), ("evade", "No comment", "Kein Kommentar")],
         (_, _) => vec![("respect", "Thank them and go", "Danken und gehen"), ("firm", "Last word is mine", "Letztes Wort gehört mir"), ("ignore", "Walk out", "Rausgehen")],
     };
     o.into_iter().map(|(k, en, d)| (k.into(), tt(en, d).into())).collect()
 }
-fn dialog_folge(art: &str, runde: u8, delta: f32) -> String {
+fn dialog_folge(art: &str, runde: u8, delta: f32, meter: f32, partner: &str) -> String {
     let gut = delta > 0.0;
-    match (art, runde, gut) {
-        ("agent", 2, true) => tt("He softens. \"Show me this project of yours, then.\"", "Er wird weicher. „Dann zeigen Sie mir Ihr Projekt.“").into(),
-        ("agent", 2, false) => tt("His smile thins. \"Careful, coach. Phones ring both ways.\"", "Sein Lächeln wird dünn. „Vorsicht, Trainer. Telefone klingeln in beide Richtungen.“").into(),
-        ("agent", _, true) => tt("A handshake is close. One more push.", "Ein Handschlag ist nah. Noch ein Schritt.").into(),
-        ("agent", _, false) => tt("He stands up. \"We will see what the summer brings.\"", "Er steht auf. „Wir sehen, was der Sommer bringt.“").into(),
-        ("board", 2, true) => tt("Nods around the table. \"And what do you need from us?\"", "Nicken am Tisch. „Und was brauchen Sie von uns?“").into(),
-        ("board", 2, false) => tt("Silence. The president folds his arms.", "Stille. Der Präsident verschränkt die Arme.").into(),
-        ("board", _, true) => tt("The room is with you. Close it.", "Der Raum ist bei Ihnen. Schließen Sie es ab.").into(),
-        ("board", _, false) => tt("\"Results, coach. Soon.\" The meeting is nearly over.", "„Ergebnisse, Trainer. Bald.“ Das Treffen ist fast vorbei.").into(),
-        ("job", 2, true) => tt("They lean in. \"And your weaknesses?\"", "Sie lehnen sich vor. „Und Ihre Schwächen?“").into(),
-        ("job", 2, false) => tt("A glance is exchanged. \"Hm. Continue.\"", "Ein Blick wird gewechselt. „Hm. Weiter.“").into(),
-        ("job", _, true) => tt("You can feel it turning. Finish strong.", "Es dreht sich. Stark schließen.").into(),
-        ("job", _, false) => tt("The pen stops moving. One last chance.", "Der Stift hält an. Eine letzte Chance.").into(),
-        (_, 2, true) => tt("The room settles. The next question comes softer.", "Der Raum beruhigt sich. Die nächste Frage kommt weicher.").into(),
-        (_, 2, false) => tt("Cameras click faster. They smell blood.", "Kameras klicken schneller. Sie riechen Blut.").into(),
-        (_, _, true) => tt("You own the room now. Land it.", "Der Raum gehört Ihnen. Landen Sie es.").into(),
-        (_, _, false) => tt("One last question, shouted over the noise.", "Eine letzte Frage, über den Lärm gerufen.").into(),
+    // the reaction follows the meter band, not just the last answer
+    let band = if meter >= 70.0 { 2 } else if meter >= 42.0 { 1 } else { 0 };
+    let name = partner.split_whitespace().next().unwrap_or(partner);
+    match (art, runde, gut, band) {
+        ("agent", 2, true, _) => tt("He softens. \"Show me this project of yours, then.\"", "Er wird weicher. „Dann zeigen Sie mir Ihr Projekt.“").into(),
+        ("agent", 2, false, _) => tt("His smile thins. \"Careful, coach. Phones ring both ways.\"", "Sein Lächeln wird dünn. „Vorsicht, Trainer. Telefone klingeln in beide Richtungen.“").into(),
+        ("agent", _, _, 2) => tt("A handshake is close. One more push.", "Ein Handschlag ist nah. Noch ein Schritt.").into(),
+        ("agent", _, _, 0) => tt("He stands up. \"We will see what the summer brings.\"", "Er steht auf. „Wir sehen, was der Sommer bringt.“").into(),
+        ("board", 2, true, _) => tt("Nods around the table. \"And what do you need from us?\"", "Nicken am Tisch. „Und was brauchen Sie von uns?“").into(),
+        ("board", 2, false, _) => tt("Silence. The president folds his arms.", "Stille. Der Präsident verschränkt die Arme.").into(),
+        ("board", _, _, 2) => tt("The room is with you. Close it.", "Der Raum ist bei Ihnen. Schließen Sie es ab.").into(),
+        ("board", _, _, 0) => tt("\"Results, coach. Soon.\" The meeting is nearly over.", "„Ergebnisse, Trainer. Bald.“ Das Treffen ist fast vorbei.").into(),
+        ("spieler", 2, true, _) => format!("{name} {}", tt("looks up. \"And where do I fit in that?\"", "schaut auf. „Und wo passe ich da hinein?“")),
+        ("spieler", 2, false, _) => format!("{name} {}", tt("stares at the floor. \"Right. I see.\"", "starrt auf den Boden. „Verstehe. Alles klar.“")),
+        ("spieler", _, _, 2) => tt("Shoulders drop, a small nod. He is back with you.", "Die Schultern sinken, ein kleines Nicken. Er ist wieder bei Ihnen.").into(),
+        ("spieler", _, _, 0) => tt("He is already at the door in his head. One last chance.", "Im Kopf ist er schon an der Tür. Eine letzte Chance.").into(),
+        ("rivale", 2, true, _) => tt("A thin smile. \"Careful, coach. Respect is not points.\"", "Ein dünnes Lächeln. „Vorsicht, Trainer. Respekt sind keine Punkte.“").into(),
+        ("rivale", 2, false, _) => tt("His jaw tightens. The cameras love it.", "Sein Kiefer spannt sich. Die Kameras lieben es.").into(),
+        ("rivale", _, _, 2) => tt("He offers a hand. The duel stays on the pitch.", "Er reicht die Hand. Das Duell bleibt auf dem Platz.").into(),
+        ("rivale", _, _, 0) => tt("He turns away. This one is personal now.", "Er dreht sich weg. Das ist jetzt persönlich.").into(),
+        ("job", 2, true, _) => tt("They lean in. \"And your weaknesses?\"", "Sie lehnen sich vor. „Und Ihre Schwächen?“").into(),
+        ("job", 2, false, _) => tt("A glance is exchanged. \"Hm. Continue.\"", "Ein Blick wird gewechselt. „Hm. Weiter.“").into(),
+        ("job", _, _, 2) => tt("You can feel it turning. Finish strong.", "Es dreht sich. Stark schließen.").into(),
+        ("job", _, _, 0) => tt("The pen stops moving. One last chance.", "Der Stift hält an. Eine letzte Chance.").into(),
+        (_, 2, true, _) => tt("The room settles. The next question comes softer.", "Der Raum beruhigt sich. Die nächste Frage kommt weicher.").into(),
+        (_, 2, false, _) => tt("Cameras click faster. They smell blood.", "Kameras klicken schneller. Sie riechen Blut.").into(),
+        (_, _, _, 2) => tt("You own the room now. Land it.", "Der Raum gehört Ihnen. Landen Sie es.").into(),
+        (_, _, _, 0) => tt("One last question, shouted over the noise.", "Eine letzte Frage, über den Lärm gerufen.").into(),
+        _ => tt("They react, and the talk moves on.", "Sie reagieren, und das Gespräch geht weiter.").into(),
     }
 }
 
@@ -1224,6 +1466,58 @@ mod tests {
         // another account has its own bag
         let _ = c.text_wahl("x:pundit:deny", PUNDIT_DENY.len());
         assert!(c.geschehen.text_rotation.iter().any(|x| x.0 == "x:pundit:deny"));
+    }
+    #[test]
+    fn dialog_echte_akteure_cooldown_und_presse_gate() {
+        let mut c = karriere();
+        // agent dialog faces the star's real agent, not "The agent"
+        c.dialog_start("agent").unwrap();
+        let d = c.dialog_stand().unwrap();
+        assert!(d.aktor.starts_with("agent:") && d.spieler.is_some());
+        assert!(!d.partner.is_empty() && d.partner != "The agent" && d.partner != "Der Berater");
+        assert!(!d.ausdruck.is_empty());
+        let partner = d.partner.clone();
+        for _ in 0..3 { let d = c.dialog_stand().unwrap(); c.dialog_wahl(&d.optionen[0].0.clone()).unwrap(); }
+        assert!(c.dialog_stand().is_none());
+        // anti-farm: same actor+topic is locked now
+        assert!(c.dialog_start("agent").is_err(), "cooldown per actor/topic");
+        // choices were remembered against the actor and read back later
+        assert!(c.geschehen.wahlen.iter().any(|w| w.art == "dialog" && w.key.starts_with("agent:")));
+        c.world.day += 15;
+        c.dialog_start("agent").unwrap();
+        let d2 = c.dialog_stand().unwrap();
+        assert_eq!(d2.partner, partner);
+        assert!(d2.text.contains("Last time") || d2.text.contains("Letztes Mal"), "{}", d2.text);
+        for _ in 0..3 { let d = c.dialog_stand().unwrap(); c.dialog_wahl(&d.optionen[0].0.clone()).unwrap(); }
+        // board dialog faces the sitting president by name
+        c.dialog_start("board").unwrap();
+        let d = c.dialog_stand().unwrap();
+        assert!(d.aktor.starts_with("board:"));
+        assert_eq!(d.partner, c.board_personen(c.own)[0].name);
+        for _ in 0..3 { let d = c.dialog_stand().unwrap(); c.dialog_wahl(&d.optionen[0].0.clone()).unwrap(); }
+        assert!(c.dialog_start("board").is_err(), "board talk cannot be farmed");
+        // player + rival manager dialogs exist with real partners
+        c.dialog_start("spieler").unwrap();
+        assert!(c.dialog_stand().unwrap().spieler.is_some());
+        for _ in 0..3 { let d = c.dialog_stand().unwrap(); c.dialog_wahl(&d.optionen[0].0.clone()).unwrap(); }
+        if c.next_match().is_some() {
+            c.dialog_start("rivale").unwrap();
+            let d = c.dialog_stand().unwrap();
+            assert!(d.aktor.starts_with("trainer:") && d.verein.is_some());
+            for _ in 0..3 { let d = c.dialog_stand().unwrap(); c.dialog_wahl(&d.optionen[0].0.clone()).unwrap(); }
+        }
+        // job dialog faces a named sporting director of a real club
+        c.dialog_start("job").unwrap();
+        let d = c.dialog_stand().unwrap();
+        assert!(d.aktor.starts_with("job:") && d.verein.is_some() && !d.persona.is_empty());
+        for _ in 0..3 { let d = c.dialog_stand().unwrap(); c.dialog_wahl(&d.optionen[0].0.clone()).unwrap(); }
+        // full press conference needs a big occasion
+        let mut c2 = karriere();
+        assert!(c2.dialog_start("presse").is_err(), "no big match, no full press conference");
+        c2.fakt_melden("takeover", 2, None, Some(c2.own), "Takeover!".into(), &["media"], (0.0, 0.0, 0.0));
+        assert!(c2.dialog_start("presse").is_ok(), "big fact opens the press room");
+        let d = c2.dialog_stand().unwrap();
+        assert!(d.journalist >= 0 && d.aktor.starts_with("journalist:"));
     }
     #[test]
     fn fakt_melden_kanaele_und_artikel() {

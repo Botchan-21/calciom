@@ -342,6 +342,16 @@ pub(super) fn finanzen(ui: &mut Ui, v: &mut View, c: &mut Career) {
         yy += 86.0;
         for (n, w) in teile { ui.text(n, r.x + 14.0, yy, 18.0, Theme::text2()); ui.title_right(&format!("{:+.1}", w), r.x + r.w - 14.0, yy + 1.0, 22.0, if w >= 0.0 { Theme::gut() } else { Theme::problem() }); draw_rectangle(r.x + 14.0, yy + 15.0, r.w - 28.0, 1.0, Theme::linie()); yy += 42.0; }
         ui.paragraph(crate::inhalt::t("ui.pages.die_grundstimmung_folgt_serien_tabelle"), r.x + 14.0, yy + 10.0, 15.0, r.w - 28.0, Theme::gedaempft());
+        // the stands in three voices (akteure.rs segments, as on the phone)
+        yy += 58.0;
+        for (_key, label, mood, mem) in c.fan_seg_stand() {
+            ui.text_semi(&label, r.x + 14.0, yy, 16.0, Theme::text());
+            ui.bar(r.x + 150.0, yy - 10.0, r.w - 220.0, 10.0, mood / 100.0,
+                if mood >= 55.0 { Theme::gut() } else if mood >= 35.0 { Theme::achtung() } else { Theme::problem() });
+            ui.text_right(&format!("{mood:.0}"), r.x + r.w - 14.0, yy, 16.0, Theme::text());
+            if !mem.is_empty() { ui.text(&ui.fit(&mem, 12.5, r.w - 28.0), r.x + 14.0, yy + 17.0, 12.5, Theme::gedaempft()); }
+            yy += 42.0;
+        }
         let r2 = Rect::new(x0() + cbreite() * 0.5 + 10.0, y, cbreite() * 0.5 - 6.0, hoehe() - y - 118.0);
         ui.card_titled(r2, crate::inhalt::t("ui.medien.fanaktionen"), Theme::gold());
         let abs = c.abs();

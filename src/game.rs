@@ -2352,8 +2352,8 @@ impl Career {
     }
     /// Character of a club at the table: fixed per club (transfers.py club_style: 20 % hart, 20 % locker).
     pub fn club_charakter(&self, c: usize) -> &'static str {
-        let r = (crate::mensch::zufall(&["2026", crate::id("style"), &self.world.clubs[c].id.to_string()]) * 10.0) as u32;
-        if r < 2 { crate::id("hardliner") } else if r >= 8 { crate::id("pragmatiker") } else { crate::id("fair") }
+        // one club personality (akteure.rs): rival manager + board
+        self.klub_persoenlichkeit(c).charakter
     }
     /// Character of a player's side at the table (vdialog.py CHAR_SPIELER by persona).
     pub fn spieler_charakter(&self, p: usize) -> &'static str { [crate::id("fair"), crate::id("hardliner"), crate::id("pragmatiker"), crate::id("fair"), crate::id("pragmatiker")][self.world.players[p].persona as usize % 5] }
