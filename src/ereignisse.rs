@@ -89,6 +89,37 @@ pub struct Dialog {
     /// Face of the illustration, from the meter: wuetend|angespannt|neutral|offen|begeistert.
     #[serde(default)]
     pub ausdruck: String,
+    /// Agent/board talks are offers, not single answers: cards on the table
+    /// plus wage and contract-length sliders (dialog_angebot).
+    #[serde(default)]
+    pub angebot: Option<Angebot>,
+}
+
+/// One card that can be put on the negotiation table.
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct AngebotKarte { pub key: String, pub label: String, pub detail: String }
+
+/// The offer state of an agent/board dialog. ziel_* is what the other side
+/// privately wants; the UI never shows it, only his reaction to the gap.
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct Angebot {
+    pub karten: Vec<AngebotKarte>,
+    pub gewaehlt: Vec<String>,
+    /// Wage change in percent against the current wage (slider).
+    pub gehalt_pct: i32,
+    /// Contract length in years on the table (slider).
+    pub jahre: i32,
+    pub gehalt_label: String,
+    pub ziel_pct: i32,
+    pub ziel_jahre: i32,
+    /// The two cards he keeps mentioning (public: he says it out loud).
+    /// The exact private line ziel_* stays hidden; the UI shows these and
+    /// a qualitative wage demand instead (redesign ask/offer table).
+    pub gefordert: Vec<String>,
+    /// His last verdict score 0..100, for the UI meter hint.
+    pub bewertung: f32,
 }
 fn minus_eins() -> i32 { -1 }
 
@@ -151,6 +182,15 @@ pub struct Geschehen {
     pub protest_zuletzt: u32,
     #[serde(default)]
     pub owner_zuletzt: u32,
+    /// The manager's hand-drawn signature on his contract: strokes of
+    /// normalised points (0..1 across the signature box), the day it was
+    /// signed and the contract end it belongs to. A new deal asks again.
+    #[serde(default)]
+    pub unterschrift: Vec<Vec<(f32, f32)>>,
+    #[serde(default)]
+    pub unterschrift_tag: u32,
+    #[serde(default)]
+    pub unterschrift_bis: u32,
 }
 
 impl Career {
@@ -709,14 +749,75 @@ impl Career {
         o.into_iter().map(|(k, l, h)| (k.into(), l.into(), h.into())).collect()
     }
 
+    /// Which players a statement topic can be about. Empty means the topic
+    /// has no player (rally the fans, dig at a rival) — the UI then shows
+    /// no player picker at all instead of inventing one.
+    pub fn x_eigen_spieler(&self, key: &str) -> Vec<(usize, String, String)> {
+        let zeile = |p: usize, warum: String| (p, self.world.players[p].name.clone(), warum);
+        let eigene: Vec<usize> = self.squad().into_iter()
+            .filter(|&p| self.world.players[p].team == self.own as i32).collect();
+        match key {
+            "deny_rumour" => {
+                let mut out: Vec<(usize, String, String)> = vec![];
+                for e in self.geschehen.ereignisse.iter().rev()
+                    .filter(|e| e.art == "geruecht" && !e.aufgeloest) {
+                    if let Some(p) = e.spieler {
+                        if eigene.contains(&p) && !out.iter().any(|x| x.0 == p) {
+                            out.push(zeile(p, tt("in the rumours", "in den Gerüchten").into()));
+                        }
+                    }
+                }
+                out
+            }
+            "welcome" => {
+                let mut out: Vec<(usize, String, String)> = vec![];
+                for e in self.geschehen.ereignisse.iter().rev()
+                    .filter(|e| e.art == "zugang" && self.abs().saturating_sub(e.tag) <= 45) {
+                    if let Some(p) = e.spieler {
+                        if eigene.contains(&p) && !out.iter().any(|x| x.0 == p) {
+                            out.push(zeile(p, tt("new signing", "Neuzugang").into()));
+                        }
+                    }
+                }
+                out
+            }
+            "praise_player" | "match_view" => {
+                let mut v = eigene.clone();
+                v.sort_by(|&a, &b| {
+                    let wert = |p: usize| self.world.players[p].form + self.world.players[p].ovr / 10.0;
+                    wert(b).partial_cmp(&wert(a)).unwrap_or(std::cmp::Ordering::Equal)
+                });
+                v.into_iter().take(6).map(|p| {
+                    let pl = &self.world.players[p];
+                    zeile(p, format!("{} · {} {}", pl.pos, tt("form", "Form"), pl.form.round()))
+                }).collect()
+            }
+            "clarify_injury" => eigene.into_iter()
+                .filter(|&p| self.world.players[p].inj > 0)
+                .map(|p| zeile(p, format!("{} {}d", tt("out", "fehlt"), self.world.players[p].inj)))
+                .collect(),
+            _ => vec![],
+        }
+    }
+
     pub fn x_eigen(&mut self, key: &str) -> Result<String, String> {
+        self.x_eigen_mit(key, None)
+    }
+
+    /// Own post about a chosen player (None = the topic's obvious man, or
+    /// nobody when the topic has no player).
+    pub fn x_eigen_mit(&mut self, key: &str, gewaehlt: Option<usize>) -> Result<String, String> {
         self.social_an();
         let abs = self.abs();
         if self.geschehen.x_eigen_zuletzt == abs + 1 {
             return Err(tt("One statement a day is enough.", "Eine Stellungnahme am Tag reicht.").into());
         }
         let verein = self.club().name.clone();
-        let star = self.squad().into_iter().max_by(|&a, &b| self.world.players[a].ovr.partial_cmp(&self.world.players[b].ovr).unwrap_or(std::cmp::Ordering::Equal));
+        let kandidaten = self.x_eigen_spieler(key);
+        let gewaehlt = gewaehlt.filter(|p| kandidaten.iter().any(|x| x.0 == *p));
+        let star = gewaehlt
+            .or_else(|| kandidaten.first().map(|x| x.0))
+            .or_else(|| self.squad().into_iter().max_by(|&a, &b| self.world.players[a].ovr.partial_cmp(&self.world.players[b].ovr).unwrap_or(std::cmp::Ordering::Equal)));
         let star_name = star.map(|p| self.world.players[p].name.clone()).unwrap_or_default();
         let (text, fans, medien, board) = match key {
             "deny_rumour" => {
@@ -725,18 +826,25 @@ impl Career {
                 let ev = p.map(|p| self.ereignis_id_fuer("geruecht", Some(p))).unwrap_or(0); self.wahl_merken("x_eigen", "deny", p, ev);
                 (format!("{} {} {}", tt("For the last time: ", "Zum letzten Mal:"), n, tt("is not for sale. 🔒", "ist unverkäuflich. 🔒")), 1.5, 1.0, 0.5)
             }
-            "welcome" => (format!("{} {}", tt("Welcome to", "Willkommen bei"), verein), 1.4, 0.8, 0.4),
+            "welcome" => (if star_name.is_empty() { format!("{} {}", tt("Welcome to", "Willkommen bei"), verein) }
+                else { format!("{} {}, {}! {}", tt("Welcome to", "Willkommen bei"), verein, star_name,
+                    tt("This is your home now. 🏠", "Das ist jetzt dein Zuhause. 🏠")) }, 1.4, 0.8, 0.4),
             "match_view" => (tt("We take the positives, we own the negatives, and we go again. That is football.", "Wir nehmen das Positive mit, stehen zum Negativen und machen weiter. So ist Fußball.").into(), 0.8, 1.0, 0.3),
             "praise_player" => (format!("{} {}", star_name, tt("— what a professional. A privilege to coach him. ⭐", "— was für ein Profi. Ein Privileg, ihn zu trainieren. ⭐")), 1.0, 0.5, 0.2),
             "rally_fans" => (tt("Big week ahead. We need every single one of you. 🔊", "Große Woche vor uns. Wir brauchen jeden Einzelnen von euch. 🔊").into(), 1.8, 0.3, 0.2),
-            "clarify_injury" => (tt("Injury update: the medical team is on it, and we will not rush anyone back.", "Verletzungs-Update: Die Mediziner sind dran, wir überstürzen nichts.").into(), 0.4, 0.9, 0.3),
+            "clarify_injury" => (if kandidaten.is_empty() {
+                    tt("Injury update: the medical team is on it, and we will not rush anyone back.", "Verletzungs-Update: Die Mediziner sind dran, wir überstürzen nichts.").into()
+                } else { format!("{}: {}", star_name,
+                    tt("the medical team is on it, and we will not rush him back. 💪", "die Mediziner sind dran, wir überstürzen seine Rückkehr nicht. 💪")) }, 0.4, 0.9, 0.3),
             "dig_rival" => (tt("Some clubs talk. We work. See you on the pitch. 😏", "Manche Klubs reden. Wir arbeiten. Wir sehen uns auf dem Platz. 😏").into(), 1.2, -0.8, -0.6),
             _ => return Err(tt("Unknown statement.", "Unbekannte Stellungnahme.").into()),
         };
         self.geschehen.x_eigen_zuletzt = abs + 1;
         self.wahl_merken("x_eigen", key, star, 0);
         self.klima(fans, medien, board, tt("Your statement on X", "Ihre Stellungnahme auf X"));
-        if key == "praise_player" { if let Some(p) = star { self.beziehung(p, 2.0, tt("Praised on X", "Auf X gelobt")); } }
+        if matches!(key, "praise_player" | "welcome" | "clarify_injury") {
+            if let Some(p) = star { self.beziehung(p, 2.0, tt("Named on X", "Auf X genannt")); }
+        }
         if key == "dig_rival" { self.social_sembrono_pub(); }
         self.x_post_system("ich", text, "eigen", true);
         self.x_post_system("pundit", tt("The manager sets the agenda again. The replies are... lively.", "Der Trainer setzt wieder die Agenda. Die Antworten sind... lebhaft.").into(), "alltag", false);
@@ -1123,10 +1231,21 @@ impl Career {
             Some(e) => format!("{e} {text}"),
             None => text,
         };
-        self.geschehen.dialog = Some(Dialog { art: art.into(), partner, rolle, text, meter_label, meter,
+        let angebot = self.dialog_angebot_start(art, spieler, &persona, meter);
+        let mut dialog = Dialog { art: art.into(), partner, rolle, text, meter_label, meter,
             runde: 1, runden: 3, optionen: dialog_optionen(art, 1), farbe, stimmung: 0.0, ziel,
             journalist: j_idx, aktor, thema, spieler, verein, persona,
-            ausdruck: Self::dialog_ausdruck(meter).into() });
+            ausdruck: Self::dialog_ausdruck(meter).into(), angebot };
+        // what he keeps mentioning is public; his exact line is not
+        if dialog.angebot.is_some() {
+            let keys: Vec<String> = dialog.angebot.as_ref().unwrap().karten.iter().map(|k| k.key.clone()).collect();
+            let mut werte: Vec<(f32, String)> = keys.iter()
+                .map(|k| (self.angebot_karten_wert(&dialog, k), k.clone())).collect();
+            werte.sort_by(|x, y| y.0.partial_cmp(&x.0).unwrap_or(std::cmp::Ordering::Equal));
+            dialog.angebot.as_mut().unwrap().gefordert =
+                werte.into_iter().take(2).map(|x| x.1).collect();
+        }
+        self.geschehen.dialog = Some(dialog);
         Ok(tt("The conversation begins.", "Das Gespräch beginnt.").into())
     }
     pub fn dialog_stand(&self) -> Option<Dialog> { self.geschehen.dialog.clone() }
@@ -1231,6 +1350,261 @@ impl Career {
         d.optionen = dialog_optionen(&d.art, d.runde);
         self.geschehen.dialog = Some(d);
         Ok(tt("They react…", "Sie reagieren…").into())
+    }
+
+    /// The opening table for agent/board talks: cards plus wage/years
+    /// sliders, and privately what he wants (persona + context decide it).
+    fn dialog_angebot_start(&self, art: &str, spieler: Option<usize>, persona: &str, meter: f32) -> Option<Angebot> {
+        let karte = |key: &str, label: &str, detail: &str| AngebotKarte {
+            key: key.into(), label: label.into(), detail: detail.into() };
+        match art {
+            "agent" => {
+                let p = spieler?;
+                let pl = &self.world.players[p];
+                let geruecht = self.geschehen.ereignisse.iter().rev()
+                    .any(|e| e.art == "geruecht" && e.spieler == Some(p) && !e.aufgeloest);
+                let mut ziel = 18.0 + (pl.ovr - 70.0).max(0.0) * 0.8
+                    + if geruecht { 12.0 } else { 0.0 }
+                    + if pl.morale < 45.0 { 8.0 } else { 0.0 }
+                    + match persona { "schlitzohr" => 14.0, "grossagentur" => 10.0,
+                        "familie" => -6.0, _ => 0.0 };
+                ziel = ziel.clamp(0.0, 60.0);
+                let ziel_jahre = if pl.age >= 31 { 2 } else if persona == "familie" { 4 } else { 3 };
+                Some(Angebot {
+                    karten: vec![
+                        karte("signing_bonus", tt("Signing bonus", "Handgeld"), tt("Cash now, FFP later", "Geld jetzt, FFP später")),
+                        karte("release_clause", tt("Release clause", "Ausstiegsklausel"), tt("His door stays open", "Seine Tür bleibt offen")),
+                        karte("role", tt("Key-player role", "Schlüsselrolle"), tt("Minutes promised in writing", "Minuten schriftlich versprochen")),
+                        karte("loyalty", tt("Loyalty bonus", "Treuebonus"), tt("Paid for staying", "Bezahlt fürs Bleiben")),
+                        karte("agent_fee", tt("Agent fee", "Beraterhonorar"), tt("You know how this works", "Sie wissen, wie das läuft")),
+                        karte("image", tt("Image rights", "Bildrechte"), tt("His face, his money", "Sein Gesicht, sein Geld")),
+                    ],
+                    gewaehlt: vec![], gefordert: vec![], gehalt_pct: 10, jahre: 3,
+                    gehalt_label: format!("{}: {}", pl.name, crate::world::money(pl.wage)),
+                    ziel_pct: ziel.round() as i32, ziel_jahre, bewertung: meter,
+                })
+            }
+            "board" => {
+                let ziel: f32 = (if self.mensch.vorstand >= 70.0 { 15.0 }
+                    else if self.mensch.vorstand >= 55.0 { 5.0 } else { -5.0 })
+                    + match persona { "sparsam" => -10.0, "ehrgeizig" => 8.0, _ => 0.0 };
+                Some(Angebot {
+                    karten: vec![
+                        karte("youth", tt("Youth pathway", "Jugendweg"), tt("Academy minutes, every week", "Akademie-Minuten, jede Woche")),
+                        karte("wage_discipline", tt("Wage discipline", "Gehaltsdisziplin"), tt("Squad cost under control", "Kaderkosten unter Kontrolle")),
+                        karte("sell_first", tt("Sell before we buy", "Erst verkaufen, dann kaufen"), tt("No net spend without sales", "Keine Nettoausgaben ohne Verkäufe")),
+                        karte("cup_run", tt("Cup run", "Pokallauf"), tt("Silverware over rotation", "Titel statt Rotation")),
+                        karte("ticket_freeze", tt("Ticket freeze", "Ticketpreise einfrieren"), tt("Fans first, gate second", "Fans zuerst, Einnahmen zweitens")),
+                        karte("europe", tt("European push", "Europa-Offensive"), tt("Spend to climb", "Investieren, um zu steigen")),
+                    ],
+                    gewaehlt: vec![], gefordert: vec![], gehalt_pct: 0, jahre: 2,
+                    gehalt_label: format!("{}: {}", tt("Your wage", "Ihr Gehalt"),
+                        crate::world::money(self.trainergehalt(self.own))),
+                    ziel_pct: ziel.round() as i32,
+                    ziel_jahre: if self.mensch.vorstand >= 65.0 { 3 } else { 1 },
+                    bewertung: meter,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// How much a card is worth to THIS man (persona + context), 0..20.
+    /// His wage demand in words (never the exact private number).
+    pub fn angebot_forderung_wort(a: &Angebot) -> &'static str {
+        match a.ziel_pct {
+            x if x >= 35 => tt("a big rise", "ein großer Sprung"),
+            x if x >= 20 => tt("a real rise", "eine echte Erhöhung"),
+            x if x >= 8 => tt("a modest rise", "eine moderate Erhöhung"),
+            x if x >= 0 => tt("about level", "etwa gleich"),
+            _ => tt("a cut is on the table", "eine Kürzung liegt auf dem Tisch"),
+        }
+    }
+
+    fn angebot_karten_wert(&self, d: &Dialog, key: &str) -> f32 {
+        let persona = d.persona.as_str();
+        if d.art == "agent" {
+            let pl = d.spieler.map(|p| &self.world.players[p]);
+            let alt = pl.map(|x| x.age).unwrap_or(26);
+            let unzufrieden = pl.map(|x| x.morale < 45.0 || x.benched >= 3).unwrap_or(false);
+            match key {
+                "signing_bonus" => if persona == "schlitzohr" { 16.0 } else { 11.0 },
+                "release_clause" => if persona == "grossagentur" { 16.0 } else if alt <= 24 { 13.0 } else { 6.0 },
+                "role" => if unzufrieden { 17.0 } else { 8.0 },
+                "loyalty" => if persona == "familie" { 16.0 } else if alt >= 30 { 12.0 } else { 7.0 },
+                "agent_fee" => if persona == "schlitzohr" { 15.0 } else { 9.0 },
+                "image" => if pl.map(|x| x.ovr >= 80.0).unwrap_or(false) { 13.0 } else { 5.0 },
+                _ => 0.0,
+            }
+        } else {
+            let quote = self.ffp_quote() * 100.0;
+            let grenze = self.ffp_kaderkosten_grenze().map(|g| g * 100.0).unwrap_or(100.0);
+            let fans_wuetend = self.fans_eff() < 45.0;
+            match key {
+                "youth" => if persona == "traditionell" { 16.0 } else { 10.0 },
+                "wage_discipline" => if persona == "sparsam" { 18.0 } else if quote > grenze * 0.9 { 15.0 } else { 8.0 },
+                "sell_first" => if persona == "sparsam" { 15.0 } else { 7.0 },
+                "cup_run" => if persona == "ehrgeizig" { 15.0 } else { 9.0 },
+                "ticket_freeze" => if fans_wuetend { 16.0 } else { 7.0 },
+                "europe" => if persona == "ehrgeizig" { 17.0 } else if persona == "sparsam" { -6.0 } else { 8.0 },
+                _ => 0.0,
+            }
+        }
+    }
+
+    /// Put an offer on the table: cards + wage slider + years slider. He
+    /// judges the combination (not one button), counters by moving the
+    /// sliders toward his line, and a good enough package closes the deal
+    /// with real effects. Three rounds, like every dialog.
+    pub fn dialog_angebot(&mut self, karten: Vec<String>, gehalt_pct: i32, jahre: i32) -> Result<String, String> {
+        let Some(mut d) = self.geschehen.dialog.clone() else {
+            return Err(tt("No conversation open.", "Kein Gespräch offen.").into()) };
+        let Some(mut a) = d.angebot.clone() else {
+            return Err(tt("This talk is not an offer.", "Dieses Gespräch ist kein Angebot.").into()) };
+        let gueltig: Vec<String> = karten.into_iter()
+            .filter(|k| a.karten.iter().any(|x| &x.key == k)).take(4).collect();
+        a.gewaehlt = gueltig.clone();
+        a.gehalt_pct = gehalt_pct.clamp(-20, 60);
+        a.jahre = jahre.clamp(1, 5);
+        // score the package: wage gap hurts most, years and cards close it,
+        // an insulting wage poisons even good cards
+        let lohn_luecke = (a.ziel_pct - a.gehalt_pct) as f32;
+        let jahre_luecke = (a.ziel_jahre - a.jahre).abs() as f32;
+        let karten_wert: f32 = gueltig.iter().map(|k| self.angebot_karten_wert(&d, k)).sum();
+        let mut score = 62.0 - lohn_luecke.max(0.0) * 1.5 + (-lohn_luecke).max(0.0) * 0.4
+            - jahre_luecke * 7.0 + karten_wert;
+        if a.gehalt_pct < 0 && d.art == "agent" { score -= 18.0; }
+        if gueltig.len() > 3 { score -= (gueltig.len() - 3) as f32 * 4.0; } // kitchen sink reads desperate
+        score = score.clamp(0.0, 100.0);
+        a.bewertung = score;
+        let delta = (score - d.meter) * 0.55;
+        d.meter = (d.meter + delta).clamp(0.0, 100.0);
+        d.stimmung += delta;
+        d.ausdruck = Self::dialog_ausdruck(d.meter).into();
+        self.wahl_merken("dialog", &format!("{}:angebot:{}:{}:{}", d.aktor,
+            gueltig.join("+"), a.gehalt_pct, a.jahre), d.spieler, 0);
+        let letzte = d.runde >= d.runden;
+        if score >= 78.0 || (letzte && score >= 70.0) {
+            // deal: real effects, then the same ending every dialog gets
+            self.geschehen.dialog = None;
+            self.dialog_sperre_setzen(&d.aktor, &d.thema);
+            let msg = self.angebot_abschluss(&d, &a);
+            self.klima(0.5, 1.0, 1.5, tt("Deal agreed", "Deal vereinbart"));
+            self.kred(2.0);
+            let id = self.welt_ereignis("dialog", 1, 2, d.spieler, d.verein,
+                format!("{}: {}", d.partner, msg.clone()));
+            self.welt_aufloesen(id, 1, "deal");
+            self.welt_kanal(id, "media"); self.welt_kanal(id, "x"); self.welt_kanal(id, "board");
+            return Ok(msg);
+        }
+        if letzte {
+            self.geschehen.dialog = None;
+            self.dialog_sperre_setzen(&d.aktor, &d.thema);
+            match d.art.as_str() {
+                "agent" => if let Some(p) = d.spieler {
+                    self.berater_merken(p, -0.8);
+                    self.beziehung(p, -3.0, tt("No deal", "Kein Deal"));
+                },
+                "board" => self.board_fakt(tt("The offer did not convince the board.",
+                    "Das Angebot überzeugte den Vorstand nicht."), "dialog", -2.5),
+                _ => {}
+            }
+            self.klima(0.0, -1.0, -1.5, tt("No deal", "Kein Deal"));
+            self.kred(-1.0);
+            return Ok(tt("He pushes the paper back. No deal — not at these terms.",
+                "Er schiebt das Papier zurück. Kein Deal — nicht zu diesen Bedingungen.").into());
+        }
+        // counter: he moves the sliders partway to his line and names the gap
+        d.runde += 1;
+        let luecke = if lohn_luecke > 8.0 {
+            tt("The wage is the problem. Cards do not pay rent.", "Das Gehalt ist das Problem. Karten zahlen keine Miete.")
+        } else if jahre_luecke >= 2.0 {
+            tt("The length does not work for us.", "Die Laufzeit passt für uns nicht.")
+        } else if karten_wert < 12.0 {
+            tt("There is nothing on this table that speaks to us.", "Auf diesem Tisch spricht uns nichts an.")
+        } else {
+            tt("Closer. But not there yet.", "Näher dran. Aber noch nicht da.")
+        };
+        a.gehalt_pct = ((a.gehalt_pct as f32 + a.ziel_pct as f32) / 2.0).round() as i32;
+        a.jahre = ((a.jahre + a.ziel_jahre) / 2).clamp(1, 5);
+        d.text = format!("{} {} {} {}%, {} {}.", luecke,
+            tt("Our line:", "Unsere Linie:"), tt("wage", "Gehalt"), a.gehalt_pct,
+            a.jahre, tt("years. Your move.", "Jahre. Ihr Zug."));
+        d.angebot = Some(a);
+        self.geschehen.dialog = Some(d);
+        Ok(tt("He counters…", "Er kontert…").into())
+    }
+
+    /// Apply an accepted offer for real.
+    fn angebot_abschluss(&mut self, d: &Dialog, a: &Angebot) -> String {
+        if d.art == "agent" {
+            if let Some(p) = d.spieler {
+                let name = self.world.players[p].name.clone();
+                let pl = &mut self.world.players[p];
+                pl.wage *= 1.0 + a.gehalt_pct as f64 / 100.0;
+                let saison = self.world.season;
+                pl.contract_end = pl.contract_end.max(saison + a.jahre as u32);
+                if a.gewaehlt.iter().any(|k| k == "role") { pl.ps.rolle = pl.ps.rolle.min(2); }
+                self.berater_merken(p, 0.9);
+                self.beziehung(p, 4.0, tt("New contract", "Neuer Vertrag"));
+                self.moral_wirkung(p, 4.0, 0, tt("New contract", "Neuer Vertrag"));
+                if a.gewaehlt.iter().any(|k| k == "role") {
+                    self.versprechen_geben(p, "rolle");
+                }
+                let msg = format!("{} {} {} {:+}%, {} {}.", name,
+                    tt("signs:", "unterschreibt:"), tt("wage", "Gehalt"), a.gehalt_pct,
+                    a.jahre, tt("years. Done deal.", "Jahre. Deal steht."));
+                self.x_post_system("verein", format!("✍️ {msg}"), "saga", true);
+                return msg;
+            }
+        }
+        // board: your own deal — years, wage, and the promises you tabled
+        let abs = self.abs();
+        self.mensch.vertrag_bis = self.mensch.vertrag_bis.max(abs) + (a.jahre as u32) * 365;
+        self.mgr_wage = self.trainergehalt(self.own) * (1.0 + a.gehalt_pct as f64 / 100.0);
+        self.geschehen.unterschrift.clear();
+        self.geschehen.unterschrift_bis = 0;
+        let fakt = format!("{}: {:+}% {}, {} {}.", d.partner, a.gehalt_pct,
+            tt("wage", "Gehalt"), a.jahre, tt("more years agreed.", "weitere Jahre vereinbart."));
+        self.board_fakt(&fakt, "dialog", 3.0);
+        for k in &a.gewaehlt {
+            self.wahl_merken("board_zusage", k, None, 0);
+        }
+        let msg = format!("{} {:+}%, {} {}. {}", tt("Agreed:", "Vereinbart:"), a.gehalt_pct,
+            a.jahre, tt("more years", "weitere Jahre"),
+            tt("Sign it on the Contract page.", "Unterschreiben Sie es auf der Vertragsseite."));
+        self.x_post_system("verein", format!("✍️ {} {}", self.coach,
+            tt("stays. The project continues.", "bleibt. Das Projekt geht weiter.")), "saga", true);
+        msg
+    }
+
+    // ---------------------------------------------------------- signature
+    /// Sign the manager contract by hand (strokes of normalised points).
+    /// Stored as evidence in the save; a new deal clears it and asks again.
+    pub fn vertrag_unterschreiben(&mut self, striche: Vec<Vec<(f32, f32)>>) -> Result<String, String> {
+        let punkte: usize = striche.iter().map(|s| s.len()).sum();
+        if punkte < 8 {
+            return Err(tt("That is not a signature yet — draw it properly.",
+                "Das ist noch keine Unterschrift — zeichnen Sie sie richtig.").into());
+        }
+        let sauber: Vec<Vec<(f32, f32)>> = striche.into_iter().take(24)
+            .map(|s| s.into_iter().take(400)
+                .map(|(x, y)| (x.clamp(0.0, 1.0), y.clamp(0.0, 1.0))).collect())
+            .filter(|s: &Vec<(f32, f32)>| s.len() >= 2).collect();
+        if sauber.is_empty() {
+            return Err(tt("That is not a signature yet — draw it properly.",
+                "Das ist noch keine Unterschrift — zeichnen Sie sie richtig.").into());
+        }
+        self.geschehen.unterschrift = sauber;
+        self.geschehen.unterschrift_tag = self.abs();
+        self.geschehen.unterschrift_bis = self.mensch.vertrag_bis;
+        self.wahl_merken("vertrag", "unterschrift", None, 0);
+        Ok(tt("Signed. The ink is dry — the project is yours.",
+            "Unterschrieben. Die Tinte ist trocken — das Projekt gehört Ihnen.").into())
+    }
+    pub fn vertrag_signiert(&self) -> bool {
+        !self.geschehen.unterschrift.is_empty()
+            && self.geschehen.unterschrift_bis == self.mensch.vertrag_bis
     }
 
     // ---------------------------------------------------------- contract
@@ -1799,5 +2173,62 @@ mod tests {
         assert!(alle.contains(&c.world.players[bank].name), "sub impact: {alle}");
         assert!(alle.contains("8.1") && alle.contains("5.4"), "ratings: {alle}");
         assert!(alle.contains("0.72"), "big chance: {alle}");
+    }
+    #[test]
+    fn angebot_karten_slider_werden_bewertet_und_abgeschlossen() {
+        // a rich package closes the agent deal and really changes the wage
+        let mut c = karriere();
+        c.dialog_start("agent").unwrap();
+        let d = c.dialog_stand().unwrap();
+        let a = d.angebot.clone().expect("agent talk has an offer table");
+        assert_eq!(a.karten.len(), 6);
+        // redesign ask/offer: two demanded cards are public, exact line is not
+        assert_eq!(a.gefordert.len(), 2);
+        assert!(a.gefordert.iter().all(|k| a.karten.iter().any(|x| &x.key == k)));
+        assert!(!Career::angebot_forderung_wort(&a).is_empty());
+        let p = d.spieler.unwrap();
+        let lohn_vorher = c.world.players[p].wage;
+        let msg = c.dialog_angebot(
+            vec!["signing_bonus".into(), "role".into(), "loyalty".into()],
+            55, a.ziel_jahre).unwrap();
+        assert!(c.dialog_stand().is_none(), "deal closes the talk: {msg}");
+        assert!(c.world.players[p].wage > lohn_vorher * 1.4, "wage slider applied");
+        // an insulting package counters instead of closing, sliders move
+        let mut c2 = karriere();
+        c2.dialog_start("board").unwrap();
+        let ziel = c2.dialog_stand().unwrap().angebot.unwrap().ziel_pct;
+        c2.dialog_angebot(vec![], 60, 5).unwrap();
+        let d2 = c2.dialog_stand().expect("board counters a greedy ask");
+        assert_eq!(d2.runde, 2);
+        assert!(d2.angebot.unwrap().gehalt_pct < 60, "counter moves toward his line {ziel}");
+    }
+    #[test]
+    fn unterschrift_wird_gespeichert_und_neuer_deal_fragt_neu() {
+        let mut c = karriere();
+        assert!(!c.vertrag_signiert());
+        assert!(c.vertrag_unterschreiben(vec![vec![(0.1, 0.5)]]).is_err(), "a dot is no signature");
+        let strich: Vec<(f32, f32)> = (0..20).map(|i| (i as f32 / 20.0, 0.5 + (i as f32).sin() * 0.2)).collect();
+        c.vertrag_unterschreiben(vec![strich]).unwrap();
+        assert!(c.vertrag_signiert());
+        // serde round-trip keeps the ink (save evidence)
+        let json = serde_json::to_string(&c.geschehen).unwrap();
+        let back: Geschehen = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.unterschrift.len(), 1);
+    }
+    #[test]
+    fn x_post_spielerwahl_nur_wenn_thema_einen_hat() {
+        let mut c = karriere();
+        c.social_an();
+        assert!(c.x_eigen_spieler("rally_fans").is_empty(), "no player, empty picker");
+        assert!(c.x_eigen_spieler("dig_rival").is_empty());
+        assert!(!c.x_eigen_spieler("praise_player").is_empty());
+        let p = c.x_eigen_spieler("praise_player")[0].0;
+        let name = c.world.players[p].name.clone();
+        c.x_eigen_mit("praise_player", Some(p)).unwrap();
+        assert!(c.social.beitraege.iter().any(|b| b.autor == "ich" && b.text.contains(&name)),
+            "chosen player is named in the post");
+        // injured topic without injured players stays empty
+        for pl in c.world.players.iter_mut() { pl.inj = 0; }
+        assert!(c.x_eigen_spieler("clarify_injury").is_empty());
     }
 }

@@ -315,6 +315,17 @@ pub struct View {
     pub x_delegiert: bool,
     /// Contract page: what the last contract action answered (text, it went well).
     pub vertrag_ergebnis: Option<(String, bool)>,
+    /// Contract page: the signature being drawn with the mouse (normalised strokes).
+    pub signatur: Vec<Vec<(f32, f32)>>,
+    pub signatur_aktiv: bool,
+    /// Agent/board dialog offer table: chosen cards + sliders, keyed to the talk.
+    pub angebot_karten: Vec<String>,
+    pub angebot_gehalt: i32,
+    pub angebot_jahre: i32,
+    pub angebot_fuer: String,
+    /// X page: chosen statement topic and the player it is about.
+    pub x_thema: Option<String>,
+    pub x_spieler: Option<usize>,
     /// Trainer page: the resign button was clicked once and asks again (verein4.rs).
     pub ruecktritt_frage: bool,
     /// The Club drawer (the six submenus) is open over the page.
@@ -460,7 +471,7 @@ impl View {
         true
     }
     pub fn new() -> View {
-        View { plan: Default::default(), fl27_steuerung: None, x_delegiert: false, vertrag_ergebnis: None, ruecktritt_frage: false, laci_offen: false, fl27_suche: None, fl27_suche_wahl: false, uefa_land: None, betrag: None, karte_zoom: 1.0, karte_off: (0.0, 0.0), feier_ton: false, feier_start: 0.0, feier_mehr: false, page: Page::Zentrale, back: vec![], fwd: vec![], modal: Modal::None, tab: 0, scroll: 0.0, scrolls: Default::default(), ziehen: None, tafel_zug: None, leih_wahl: (1, 0), topf_wahl: (0, 1, 1), vergleich: [None; 3], vergleich_suche: (usize::MAX, String::new()), auslosung_t0: 0.0, ds_frage: 0, ds_grund: None, jugend_verein: None, zum_start: false, name_neu: None, bank_zug: None, bank_wahl: None, popup_seit: (None, 0.0), nt_wahl: None, nt_scroll: 0, nt_verband: 0, nt_sort: 0, nt_ansicht: 0, nt_stufe: 0, nt_u21: 0, nt_wb: [0, 0], auswahl: None, auswahl_scroll: 0, vereine_liga: None, post_folgen: None, sel_msg: None, msg_filter: 0, lager_reiter: 0, lager_tage: 7, halbzeit_fl27: None, sel_player: None,
+        View { plan: Default::default(), fl27_steuerung: None, x_delegiert: false, vertrag_ergebnis: None, signatur: vec![], signatur_aktiv: false, angebot_karten: vec![], angebot_gehalt: 0, angebot_jahre: 1, angebot_fuer: String::new(), x_thema: None, x_spieler: None, ruecktritt_frage: false, laci_offen: false, fl27_suche: None, fl27_suche_wahl: false, uefa_land: None, betrag: None, karte_zoom: 1.0, karte_off: (0.0, 0.0), feier_ton: false, feier_start: 0.0, feier_mehr: false, page: Page::Zentrale, back: vec![], fwd: vec![], modal: Modal::None, tab: 0, scroll: 0.0, scrolls: Default::default(), ziehen: None, tafel_zug: None, leih_wahl: (1, 0), topf_wahl: (0, 1, 1), vergleich: [None; 3], vergleich_suche: (usize::MAX, String::new()), auslosung_t0: 0.0, ds_frage: 0, ds_grund: None, jugend_verein: None, zum_start: false, name_neu: None, bank_zug: None, bank_wahl: None, popup_seit: (None, 0.0), nt_wahl: None, nt_scroll: 0, nt_verband: 0, nt_sort: 0, nt_ansicht: 0, nt_stufe: 0, nt_u21: 0, nt_wb: [0, 0], auswahl: None, auswahl_scroll: 0, vereine_liga: None, post_folgen: None, sel_msg: None, msg_filter: 0, lager_reiter: 0, lager_tage: 7, halbzeit_fl27: None, sel_player: None,
             market_pos: 0, market_age: 40, market_price: 0, market_genau: 0, market_gut: 0, market_interesse: 0, market_nat: vec![], market_laender: vec![], vg: (0, 0, 0), market_stat: 0, market_scope: 0, market_text: String::new(), market_focus: false, market_profil: Default::default(), market_mehr: false, market_name: false, notiz: None, sp_edit: Default::default(), sp_treffer: (Default::default(), u32::MAX, vec![]), pm_wahl: (u32::MAX, [0; 3]), kr: (50, 2), auswahl_suche: String::new(), suche_text: String::new(), vorb_tag: 0, vorb_tore: (0, 0), suche_treffer: vec![], suche_fuer: String::new(), market_cache: vec![], market_key: String::new(), sortierung: Default::default(), neg_tipp: 0.0, neg_gelesen: (usize::MAX, 0, false), neg_auswahl: None, blog_filter: 0, tp_zelle: None,
             table_league: None, cal_month: -1, pick: None, toast: None, mv: None, sel_neg: None, changed_at: 0.0, hud_seen: vec![], league_scroll: 0, sel_club: None, spiel_wahl: None, vorspulen_bis: None, vorab: None, kontext: None, verein_kontext: None, taktik_ansicht: 0,
             mv_tag: 0, fl27: None, fl27_status: String::new(), fl27_live: None, fl27_log: vec![], fl27_t0: 0.0, fl27_ko: None, fl27_ko_apply: None, koop_form: (true, 1, 2, 0.0, 3), fl27_laeuft: false, fl27_ansicht: None, fl27_extra: Default::default(), fl27_reiter: 0, fl27_seq: None, gegner_pause: None, fl27_einblendung: None, fl27_vorschau: false, fl27_pruef_t: -10.0, fl27_gesehen: false, fl27_erster_blick: false, fl27_ende: None, fl27_ende_wunsch: false, fl27_abgebrochen: None, fl27_neustart_frage: false, fl27_auto_t: None, fl27_uebernommen: None, db_blick_t: 0.0, db_hintergrund: false, reiter_merk: Default::default(), features_offen: 0, schalter_suche: String::new(), netz_suche: String::new(), preset_vorher: None, eigenes_preset: crate::schalter::Eigenes::laden(&crate::schalter::Eigenes::datei()), sandbox_leser: None, sandbox_status: String::new(), sandbox_live: None, sandbox_ko: None, sandbox_halt: None, sandbox_wahl: None,

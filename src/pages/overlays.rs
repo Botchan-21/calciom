@@ -964,8 +964,11 @@ pub fn dialog_overlay(ui: &mut Ui, v: &mut View, c: &mut Career) {
     rrect(l.panel.x, l.panel.y, l.panel.w, l.panel.h, 14.0 * s, Theme::flaeche());
     draw_rectangle_lines(l.panel.x, l.panel.y, l.panel.w, l.panel.h, 1.5, alpha(hex(d.farbe), 0.8));
     dialog_raum(ui, l.buehne, &d.art, &d.partner, hex(d.farbe), s, &d.ausdruck);
-    // the speech bubble, its tail pointing at the partner
-    let b = l.blase;
+    // the speech bubble, its tail pointing at the partner (shorter when the
+    // offer table needs the room below it)
+    let b = if d.angebot.is_some() {
+        Rect::new(l.blase.x, l.blase.y, l.blase.w, 74.0 * s)
+    } else { l.blase };
     draw_triangle(vec2(b.x + 2.0, b.y + b.h * 0.62), vec2(b.x + 2.0, b.y + b.h * 0.82), vec2(b.x - 16.0 * s, b.y + b.h * 0.78), Theme::erhoehung());
     rrect(b.x, b.y, b.w, b.h, 12.0 * s, Theme::erhoehung());
     ui.text_semi(&ui.fit(&d.partner, 17.0 * s, b.w - 150.0 * s), b.x + 16.0 * s, b.y + 28.0 * s, 17.0 * s, Theme::text());
@@ -979,12 +982,92 @@ pub fn dialog_overlay(ui: &mut Ui, v: &mut View, c: &mut Career) {
         ui.text(&z, b.x + 16.0 * s, b.y + 74.0 * s + i as f32 * schrift * 1.3, schrift, Theme::text());
     }
     // the meter of the talk
-    let m = l.meter;
+    let m = if d.angebot.is_some() { Rect::new(l.meter.x, l.panel.y + 90.0 * s, l.meter.w, 22.0 * s) } else { l.meter };
     let wert = d.meter.clamp(0.0, 100.0);
     ui.text(&ui.fit(&d.meter_label, 13.0 * s, 128.0 * s), m.x, m.y + 20.0 * s, 13.0 * s, Theme::text2());
     ui.bar(m.x + 136.0 * s, m.y + 8.0 * s, m.w - 186.0 * s, 11.0 * s, wert / 100.0,
         if wert >= 55.0 { Theme::gut() } else if wert >= 30.0 { Theme::achtung() } else { Theme::problem() });
     ui.text_semi(&format!("{wert:.0}"), m.x + m.w - 38.0 * s, m.y + 20.0 * s, 15.0 * s, Theme::text());
+    // agent/board: the offer table — cards, wage slider, years slider.
+    // He judges the combination and counters (Career::dialog_angebot).
+    if let Some(a) = &d.angebot {
+        let fuer = format!("{}:{}", d.aktor, d.runde);
+        if v.angebot_fuer != fuer {
+            v.angebot_fuer = fuer;
+            v.angebot_karten = a.gewaehlt.clone();
+            v.angebot_gehalt = a.gehalt_pct;
+            v.angebot_jahre = a.jahre;
+        }
+        let (ox, ow) = (l.blase.x, l.blase.w);
+        let mut y = l.panel.y + 118.0 * s;
+        // redesign ask/offer: his public demand in words, exact line hidden
+        let gefordert: Vec<&str> = a.karten.iter()
+            .filter(|k| a.gefordert.contains(&k.key)).map(|k| k.label.as_str()).collect();
+        let ask = format!("{} · {}: {}, {} {} · {}: {}",
+            a.gehalt_label,
+            crate::ereignisse::tt("They ask", "Sie fordern"),
+            crate::game::Career::angebot_forderung_wort(a),
+            a.ziel_jahre, crate::ereignisse::tt("yr", "J."),
+            crate::ereignisse::tt("keeps mentioning", "betont immer wieder"),
+            gefordert.join(" + "));
+        ui.text(&ui.fit(&ask, 12.0 * s, ow), ox, y, 12.0 * s, Theme::text2());
+        y += 8.0 * s;
+        // cards, three across
+        let kw = (ow - 12.0 * s) / 3.0;
+        for (i, karte) in a.karten.iter().enumerate() {
+            let r = Rect::new(ox + (i % 3) as f32 * (kw + 6.0 * s), y + (i / 3) as f32 * 40.0 * s, kw, 35.0 * s);
+            let an = v.angebot_karten.contains(&karte.key);
+            rrect(r.x, r.y, r.w, r.h, 7.0 * s, if an { hex(0x2a2510) } else { Theme::knopf() });
+            draw_rectangle_lines(r.x, r.y, r.w, r.h, if an { 2.0 } else { 1.0 },
+                if an { hex(0xffd400) } else { alpha(Theme::text(), 0.25) });
+            let label = if a.gefordert.contains(&karte.key) { format!("★ {}", karte.label) } else { karte.label.clone() };
+            ui.text_semi(&ui.fit(&label, 11.5 * s, r.w - 12.0 * s), r.x + 6.0 * s, r.y + 15.0 * s, 11.5 * s,
+                if an { hex(0xffd400) } else { Theme::text() });
+            ui.text(&ui.fit(&karte.detail, 9.5 * s, r.w - 12.0 * s), r.x + 6.0 * s, r.y + 28.0 * s, 9.5 * s, Theme::text2());
+            if ui.hit(r) {
+                if an { v.angebot_karten.retain(|k| k != &karte.key); }
+                else if v.angebot_karten.len() < 4 { v.angebot_karten.push(karte.key.clone()); }
+            }
+        }
+        y += 84.0 * s;
+        // sliders: wage percent, contract years (click or drag on the track)
+        let slider = |ui: &mut Ui, y: f32, label: String, wert: i32, min: i32, max: i32| -> i32 {
+            ui.text(&label, ox, y + 13.0 * s, 12.0 * s, Theme::text2());
+            let track = Rect::new(ox + 108.0 * s, y + 4.0 * s, ow - 168.0 * s, 12.0 * s);
+            rrect(track.x, track.y, track.w, track.h, 6.0 * s, alpha(Theme::text(), 0.14));
+            let anteil = (wert - min) as f32 / (max - min).max(1) as f32;
+            rrect(track.x, track.y, track.w * anteil, track.h, 6.0 * s, hex(0xffd400));
+            draw_circle(track.x + track.w * anteil, track.y + track.h / 2.0, 8.0 * s, hex(0xffd400));
+            let mut neu = wert;
+            if is_mouse_button_down(MouseButton::Left) && ui.hover(Rect::new(track.x - 6.0 * s, y - 4.0 * s, track.w + 12.0 * s, 26.0 * s)) {
+                let t = ((ui.mouse.x - track.x) / track.w).clamp(0.0, 1.0);
+                neu = min + (t * (max - min) as f32).round() as i32;
+            }
+            neu
+        };
+        v.angebot_gehalt = slider(ui, y, format!("{} {:+}%", crate::ereignisse::tt("Wage", "Gehalt"), v.angebot_gehalt),
+            v.angebot_gehalt, -20, 60);
+        ui.text_semi(&format!("{:+}%", v.angebot_gehalt), ox + ow - 52.0 * s, y + 13.0 * s, 13.0 * s, Theme::text());
+        y += 24.0 * s;
+        v.angebot_jahre = slider(ui, y, format!("{} {} {}", crate::ereignisse::tt("Contract", "Vertrag"), v.angebot_jahre,
+            crate::ereignisse::tt("yrs", "J.")),
+            v.angebot_jahre, 1, 5);
+        ui.text_semi(&format!("{} {}", v.angebot_jahre, crate::ereignisse::tt("yrs", "J.")),
+            ox + ow - 52.0 * s, y + 13.0 * s, 13.0 * s, Theme::text());
+        y += 26.0 * s;
+        let senden = Rect::new(ox, y, ow, 30.0 * s);
+        rrect(senden.x, senden.y, senden.w, senden.h, 8.0 * s, hex(0xffd400));
+        ui.text_center(crate::ereignisse::tt("Put offer on the table", "Angebot auf den Tisch"),
+            senden.x + senden.w / 2.0, senden.y + senden.h / 2.0 + 5.0 * s, 14.0 * s, hex(0x111111));
+        if ui.hit(senden) {
+            let (karten, pct, jahre) = (v.angebot_karten.clone(), v.angebot_gehalt, v.angebot_jahre);
+            v.angebot_fuer.clear();
+            match c.dialog_angebot(karten, pct, jahre) {
+                Ok(m) => v.toast(&m, true), Err(e) => v.toast(&e, false),
+            }
+        }
+        return;
+    }
     // the answers
     for (r, (key, label)) in l.optionen.iter().zip(&d.optionen) {
         let hov = ui.hover(*r);

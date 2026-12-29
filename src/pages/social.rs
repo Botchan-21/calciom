@@ -42,23 +42,59 @@ pub(super) fn sozial_seite(ui: &mut Ui, v: &mut View, c: &mut Career) {
         c.x_delegieren(!c.x_delegiert());
     }
 
-    // your own post: the statements of the day, picked, not typed (key, label, what it would bring)
+    // your own post: pick the topic, then who it is about (topics without a
+    // player show no picker), then post — never free text
     let eigen = c.x_eigen_optionen();
     let eigen_reihen = eigen.len().div_ceil(2);
-    let eigen_h = 44.0 + if eigen.is_empty() { 30.0 } else { eigen_reihen as f32 * 56.0 + 4.0 };
+    let thema = v.x_thema.clone().filter(|k| eigen.iter().any(|o| &o.0 == k));
+    let kandidaten = thema.as_deref().map(|k| c.x_eigen_spieler(k)).unwrap_or_default();
+    let wahl_h = if thema.is_some() { 86.0 } else { 0.0 };
+    let eigen_h = 44.0 + if eigen.is_empty() { 30.0 } else { eigen_reihen as f32 * 56.0 + 4.0 } + wahl_h;
     let ep = Rect::new(ganz.x, ganz.y + 130.0, feed_w, eigen_h);
     ui.card_titled(ep, t("ui.x.eigen"), Theme::text());
     if eigen.is_empty() { ui.text(t("ui.x.eigen_leer"), ep.x + 16.0, ep.y + 64.0, 14.0, Theme::text2()); }
     for (i, (key, label, hinweis)) in eigen.iter().enumerate() {
         let bw = (ep.w - 32.0) / 2.0;
         let r = Rect::new(ep.x + 12.0 + (i % 2) as f32 * (bw + 8.0), ep.y + 44.0 + (i / 2) as f32 * 56.0, bw, 48.0);
-        rrect(r.x, r.y, r.w, r.h, 8.0, if ui.hover(r) { Theme::ueberlagerung() } else { Theme::erhoehung() });
-        ui.text_semi(&ui.fit(label, 15.0, r.w - 28.0), r.x + 14.0, r.y + 21.0, 15.0, Theme::text());
+        let an = thema.as_deref() == Some(key.as_str());
+        rrect(r.x, r.y, r.w, r.h, 8.0, if an { Theme::akzent() } else if ui.hover(r) { Theme::ueberlagerung() } else { Theme::erhoehung() });
+        ui.text_semi(&ui.fit(label, 15.0, r.w - 28.0), r.x + 14.0, r.y + 21.0, 15.0,
+            if an { crate::ui::on(Theme::akzent()) } else { Theme::text() });
         if !hinweis.is_empty() && hinweis != label {
-            ui.text(&ui.fit(hinweis, 12.5, r.w - 28.0), r.x + 14.0, r.y + 39.0, 12.5, Theme::text2());
+            ui.text(&ui.fit(hinweis, 12.5, r.w - 28.0), r.x + 14.0, r.y + 39.0, 12.5,
+                if an { crate::ui::on(Theme::akzent()) } else { Theme::text2() });
         }
         if ui.hit(r) {
-            match c.x_eigen(key) { Ok(m) => v.toast(&m, true), Err(e) => v.toast(&e, false) }
+            v.x_thema = if an { None } else { Some(key.clone()) };
+            v.x_spieler = None;
+        }
+    }
+    if let Some(key) = &thema {
+        let wy = ep.y + ep.h - wahl_h + 6.0;
+        if kandidaten.is_empty() {
+            ui.text(crate::ereignisse::tt("No player for this topic — the post stands on its own.",
+                "Kein Spieler für dieses Thema — der Post steht für sich."),
+                ep.x + 16.0, wy + 16.0, 13.5, Theme::text2());
+        } else {
+            ui.text(crate::ereignisse::tt("Who is this post about?", "Um wen geht es in diesem Post?"),
+                ep.x + 16.0, wy + 16.0, 13.5, Theme::text2());
+            let bw = ((ep.w - 32.0) / kandidaten.len().min(4) as f32).min(220.0);
+            for (i, (p, name, warum)) in kandidaten.iter().take(4).enumerate() {
+                let r = Rect::new(ep.x + 12.0 + i as f32 * (bw + 6.0), wy + 24.0, bw - 6.0, 34.0);
+                let an = v.x_spieler == Some(*p);
+                rrect(r.x, r.y, r.w, r.h, 17.0, if an { Theme::text() } else { Theme::erhoehung() });
+                ui.text_center(&ui.fit(&format!("{name} · {warum}"), 12.5, r.w - 14.0),
+                    r.x + r.w / 2.0, r.y + 21.0, 12.5,
+                    if an { Theme::grund() } else { Theme::text() });
+                if ui.hit(r) { v.x_spieler = Some(*p); }
+            }
+        }
+        let posten = Rect::new(ep.x + ep.w - 176.0, wy + 24.0, 160.0, 34.0);
+        if ui.button(posten, crate::ereignisse::tt("Post", "Posten"), true) {
+            let spieler = v.x_spieler;
+            v.x_thema = None; v.x_spieler = None;
+            match c.x_eigen_mit(key, spieler) {
+                Ok(m) => v.toast(&m, true), Err(e) => v.toast(&e, false) }
         }
     }
 

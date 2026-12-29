@@ -1,60 +1,49 @@
 use super::*;
 
-/// Contract (Home › Contract): your deal with the club as a drawn sheet of paper — club band, the terms,
-/// two signature lines and the club seal — beside the same facts and the three things you can ask for:
-/// an extension, a termination, a clause (Career::vertrag_stand / vertrag_aktion).
+/// Contract (Home › Contract): the whole page is the contract paper — club
+/// band, the terms, the seal, and your signature drawn with the mouse
+/// (stored in the save; a new deal asks again). The actions sit in one row
+/// under the paper, left to right.
 pub(super) fn vertrag_seite(ui: &mut Ui, v: &mut View, c: &mut Career) {
-    use crate::inhalt::t;
     let (klub, gehalt, bis, klauseln) = c.vertrag_stand();
     let klub = if klub.trim().is_empty() { c.club().name.clone() } else { klub };
     let ganz = Rect::new(x0() + 4.0, seite_oben(), cbreite(), hoehe() - seite_oben() - 16.0);
     let farbe = club_color(c, c.own).0;
-
-    // the sheet, as tall as the page allows and never wider than half of it
-    let pw = (ganz.w * 0.46).min(520.0);
-    let ph = (pw * 1.34).min(ganz.h);
-    let papier = Rect::new(ganz.x + (ganz.w * 0.46 - pw) / 2.0, ganz.y + (ganz.h - ph) / 2.0, pw, ph);
-    vertrag_papier(ui, c, papier, &klub, &gehalt, &bis, &klauseln, farbe);
-
-    // the facts and the asks
-    let r = Rect::new(ganz.x + ganz.w * 0.46 + 14.0, ganz.y, ganz.w * 0.54 - 14.0, ganz.h);
-    ui.card_titled(r, t("reiter.vertrag"), farbe);
-    let mut y = r.y + 66.0;
-    for (label, wert) in [(t("ui.menu.verein"), klub.as_str()), (t("ui.privat.gehalt"), gehalt.as_str()), (t("ui.kader.kopf.bis"), bis.as_str())] {
-        ui.text(label, r.x + 16.0, y, 14.0, Theme::gedaempft());
-        ui.title(&ui.fit(wert, 24.0, r.w - 32.0), r.x + 16.0, y + 30.0, 24.0, Theme::text());
-        y += 58.0;
+    if v.signatur.is_empty() && !c.geschehen.unterschrift.is_empty() {
+        v.signatur = c.geschehen.unterschrift.clone();
     }
-    ui.text_semi(t("ui.post.klauseln"), r.x + 16.0, y + 6.0, 15.0, Theme::text());
-    y += 30.0;
-    if klauseln.is_empty() {
-        ui.text(t("ui.vertrag.keine_klauseln"), r.x + 16.0, y + 6.0, 15.0, Theme::text2());
-        y += 30.0;
-    }
-    for k in &klauseln {
-        draw_circle(r.x + 22.0, y + 1.0, 3.5, farbe);
-        let n = ui.text_passend(k, r.x + 36.0, y + 6.0, 15.0, r.w - 52.0, 2, Theme::text());
-        y += 22.0 * n.max(1) as f32 + 6.0;
-    }
-    // the three asks, anchored to the foot of the card so the clauses keep their room
-    let asks = [("extend", t("ui.vertrag.verlaengerung"), true), ("clause", t("ui.vertrag.klausel"), false), ("terminate", t("ui.vertrag.kuendigen"), false)];
-    let mut by = (r.y + r.h - 16.0 - asks.len() as f32 * 48.0).max(y + 10.0);
-    for (key, label, primaer) in asks {
-        if ui.button(Rect::new(r.x + 16.0, by, r.w - 32.0, 40.0), label, primaer) {
-            v.vertrag_ergebnis = Some(match c.vertrag_aktion(key) { Ok(m) => (m, true), Err(e) => (e, false) });
+    // the paper fills the page; one action row under it
+    let papier = Rect::new(ganz.x, ganz.y, ganz.w, (ganz.h - 64.0).max(200.0));
+    vertrag_papier(ui, v, c, papier, &klub, &gehalt, &bis, &klauseln, farbe);
+    let aktionen: Vec<(&str, String, bool)> = vec![
+        ("sign", crate::ereignisse::tt("✍ Sign contract", "✍ Vertrag unterschreiben").into(), true),
+        ("clear", crate::ereignisse::tt("Clear signature", "Unterschrift löschen").into(), false),
+        ("extend", crate::inhalt::t("ui.vertrag.verlaengerung").into(), false),
+        ("clause", crate::inhalt::t("ui.vertrag.klausel").into(), false),
+        ("terminate", crate::inhalt::t("ui.vertrag.kuendigen").into(), false),
+    ];
+    let bw = (ganz.w - (aktionen.len() - 1) as f32 * 10.0) / aktionen.len() as f32;
+    for (i, (key, label, primaer)) in aktionen.iter().enumerate() {
+        let r = Rect::new(ganz.x + i as f32 * (bw + 10.0), ganz.y + ganz.h - 52.0, bw, 44.0);
+        if ui.button(r, &ui.fit(label, 15.0, bw - 18.0), *primaer) {
+            v.vertrag_ergebnis = Some(match *key {
+                "sign" => match c.vertrag_unterschreiben(v.signatur.clone()) {
+                    Ok(m) => (m, true), Err(e) => (e, false) },
+                "clear" => { v.signatur.clear(); (crate::ereignisse::tt(
+                    "Draw your signature on the paper.", "Zeichnen Sie Ihre Unterschrift aufs Papier.").into(), true) }
+                _ => match c.vertrag_aktion(key) { Ok(m) => (m, true), Err(e) => (e, false) },
+            });
         }
-        by += 48.0;
     }
     if let Some((text, gut)) = &v.vertrag_ergebnis {
         let col = if *gut { Theme::gut() } else { Theme::problem() };
-        draw_rectangle(r.x + 16.0, by + 2.0, 4.0, 40.0, col);
-        ui.text_passend(text, r.x + 30.0, by + 18.0, 15.0, r.w - 46.0, 2, col);
+        ui.text(&ui.fit(text, 14.0, ganz.w - 20.0), ganz.x + 4.0, ganz.y + ganz.h - 58.0, 14.0, col);
     }
 }
 
 /// The contract as a picture: paper with the club's band and crest, grey term lines, the real terms in ink,
 /// two signatures over their lines and the club seal with its ribbons.
-fn vertrag_papier(ui: &mut Ui, c: &Career, p: Rect, klub: &str, gehalt: &str, bis: &str, klauseln: &[String], farbe: Color) {
+fn vertrag_papier(ui: &mut Ui, v: &mut View, c: &Career, p: Rect, klub: &str, gehalt: &str, bis: &str, klauseln: &[String], farbe: Color) {
     let tinte = hex(0x22252a);
     let grau = hex(0xb9b2a2);
     rrect(p.x + 8.0, p.y + 10.0, p.w, p.h, 6.0, alpha(BLACK, 0.28));
@@ -92,11 +81,44 @@ fn vertrag_papier(ui: &mut Ui, c: &Career, p: Rect, klub: &str, gehalt: &str, bi
         draw_rectangle(mx, y, mw * (0.72 + 0.28 * ((y as i32 / 17) % 3) as f32 / 2.0), 5.0, alpha(grau, 0.55));
         y += 17.0;
     }
-    // signatures: a flourish over each line, coach left, club right
-    for (i, name) in [&c.coach, &klub.to_string()].iter().enumerate() {
-        let sx = mx + i as f32 * (mw / 2.0 + 8.0);
-        let sw = mw / 2.0 - 16.0;
-        let sy = p.y + p.h - 64.0;
+    // signatures: yours is drawn with the mouse on the left line (stored in
+    // the save), the club's flourish and seal stand on the right
+    {
+        let (sx, sw, sy) = (mx, mw / 2.0 - 16.0, p.y + p.h - 64.0);
+        let feld = Rect::new(sx, sy - 58.0, sw, 58.0);
+        rrect(feld.x, feld.y, feld.w, feld.h, 4.0, alpha(WHITE, 0.45));
+        if is_mouse_button_pressed(MouseButton::Left) && feld.contains(ui.mouse) {
+            v.signatur.push(vec![((ui.mouse.x - feld.x) / feld.w, (ui.mouse.y - feld.y) / feld.h)]);
+            v.signatur_aktiv = true;
+        }
+        if v.signatur_aktiv && is_mouse_button_down(MouseButton::Left) {
+            let punkt = (((ui.mouse.x - feld.x) / feld.w).clamp(0.0, 1.0),
+                         ((ui.mouse.y - feld.y) / feld.h).clamp(0.0, 1.0));
+            if let Some(strich) = v.signatur.last_mut() {
+                if strich.last().map(|q| (q.0 - punkt.0).abs() + (q.1 - punkt.1).abs() > 0.004).unwrap_or(true) {
+                    strich.push(punkt);
+                }
+            }
+        }
+        if !is_mouse_button_down(MouseButton::Left) { v.signatur_aktiv = false; }
+        if v.signatur.is_empty() {
+            ui.text(crate::ereignisse::tt("✍ sign here with the mouse", "✍ hier mit der Maus unterschreiben"),
+                feld.x + 10.0, feld.y + feld.h / 2.0 + 5.0, 14.0, hex(0x9a927e));
+        }
+        for strich in &v.signatur {
+            for paar in strich.windows(2) {
+                draw_line(feld.x + paar[0].0 * feld.w, feld.y + paar[0].1 * feld.h,
+                          feld.x + paar[1].0 * feld.w, feld.y + paar[1].1 * feld.h, 2.2, hex(0x1d2f6e));
+            }
+        }
+        draw_line(sx, sy, sx + sw, sy, 1.5, tinte);
+        ui.text(&ui.fit(&format!("{} · {}", c.coach,
+            if c.vertrag_signiert() { crate::ereignisse::tt("signed ✓", "unterschrieben ✓") }
+            else { crate::ereignisse::tt("manager", "Trainer") }), 13.0, sw),
+            sx, sy + 20.0, 13.0, hex(0x7a7466));
+    }
+    {
+        let (sx, sw, sy) = (mx + mw / 2.0 + 8.0, mw / 2.0 - 16.0, p.y + p.h - 64.0);
         let mut px = sx + 6.0;
         let mut py = sy - 14.0;
         for k in 1..=14 {
@@ -106,7 +128,7 @@ fn vertrag_papier(ui: &mut Ui, c: &Career, p: Rect, klub: &str, gehalt: &str, bi
             (px, py) = (nx, ny);
         }
         draw_line(sx, sy, sx + sw, sy, 1.5, tinte);
-        ui.text(&ui.fit(name, 13.0, sw), sx, sy + 20.0, 13.0, hex(0x7a7466));
+        ui.text(&ui.fit(klub, 13.0, sw), sx, sy + 20.0, 13.0, hex(0x7a7466));
     }
     // the seal over the club's signature, ribbons below it
     let (zx, zy, zr) = (p.x + p.w - 74.0, p.y + p.h - 104.0, 30.0);

@@ -9,7 +9,7 @@ mod seiten5;
 
 /// Phone UI version, mirrored as UI_VERSION in web/handy.html. The phone reloads
 /// itself once when the served page is older, so a rebuild never leaves a stale UI.
-pub const UI_VERSION: &str = "6.0";
+pub const UI_VERSION: &str = "6.1";
 
 fn t(k: &str) -> &'static str { crate::inhalt::t(k) }
 fn farbe(c: u32) -> String { format!("#{:06x}", c & 0xffffff) }
@@ -206,8 +206,12 @@ fn zentrale(c: &Career) -> Value {
     let platz = tab.iter().position(|r| r.club == c.own).map(|i| i + 1).unwrap_or(0);
     let letzte: Vec<Value> = c.spiele.iter().rev().take(5).map(|s| json!({"gegner": c.world.clubs[s.gegner].short, "tore": s.tore, "gegentore": s.gegentore, "heim": s.heim})).collect();
     let wichtig: Vec<Value> = c.inbox.iter().filter(|m| !m.done && m.action != Action::None && !matches!(m.action, Action::Report { .. })).take(4).map(|m| json!({"id": m.id, "titel": m.title, "von": crate::inhalt::anzeige(&m.from)})).collect();
+    let tabelle: Vec<Value> = tab.iter().enumerate().map(|(i, r)| json!({"platz": i + 1,
+        "verein": c.world.clubs[r.club].short, "eigen": r.club == c.own, "sp": r.p,
+        "tore": format!("{}:{}", r.gf, r.ga), "pkt": r.pts})).collect();
     json!({
         "naechstes": naechstes, "platz": platz, "teams": tab.len(), "liga": c.world.leagues[c.league()].anzeige(), "ziel": c.club().goal_pos, "ziel_wort": c.club().goal_kind,
+        "tabelle": tabelle, "medien": c.media.round(),
         "vertrauen": c.mensch.vorstand.round(), "fans": c.fans.round(), "kasse": money(c.club().balance), "budget": money(c.transfer_budget),
         "letzte": letzte, "wichtig": wichtig,
         "derby": c.derby_naechstes().map(|(opp, name, hitze, tage)| json!({"gegner": c.world.clubs[opp].name, "name": name, "hitze": hitze.round(), "tage": tage})),
@@ -577,6 +581,8 @@ fn ffp(c: &Career) -> Value {
     json!({"aktiv": c.feature("ffp"), "stufe": c.wi.ffp.stufe, "stand": t(&format!("ui.ffp.stand.{}", c.wi.ffp.stufe.min(3))),
         "quote": pz(quote), "grenze": grenze.map(pz), "quote_ok": grenze.is_none_or(|g| quote <= g),
         "umsatz": money(c.ffp_umsatz()), "gehaelter": money(c.gehaelter_netto()), "abschreibung": money(c.ffp_abschreibung()),
+        "gehaelter_quote": pz(c.gehaelter_netto() / c.ffp_umsatz().max(1.0)),
+        "abschreibung_quote": pz(c.ffp_abschreibung() / c.ffp_umsatz().max(1.0)),
         "ergebnis": money(erg), "ergebnis_positiv": erg >= 0.0,
         "verlust": money(verlust.max(0.0)), "verlust_grenze": c.ffp_verlustgrenze().map(|g| money(g * mittel)),
         "verlust_ok": c.ffp_verlustgrenze().is_none_or(|g| verlust <= g * mittel),
@@ -1177,7 +1183,8 @@ fn sozial(c: &mut Career) -> Value {
             "datum": crate::date::short(b.abs / crate::date::SEASON_DAYS, b.abs % crate::date::SEASON_DAYS)})).collect::<Vec<_>>(),
         "x": {"kredibilitaet": c.x_kredibilitaet().round(), "delegiert": c.geschehen.delegiert,
             "trending": c.geschehen.ereignisse.iter().rev().take(5).map(|e| json!({"fakt": e.fakt, "wichtig": e.wichtig, "art": e.art})).collect::<Vec<_>>()},
-        "eigen_optionen": c.x_eigen_optionen().into_iter().map(|o| json!({"key": o.0, "label": o.1, "hinweis": o.2})).collect::<Vec<_>>(),
+        "eigen_optionen": c.x_eigen_optionen().into_iter().map(|o| json!({"key": o.0, "label": o.1, "hinweis": o.2,
+            "spieler": c.x_eigen_spieler(&o.0).into_iter().map(|x| json!({"p": x.0, "name": x.1, "warum": x.2})).collect::<Vec<_>>()})).collect::<Vec<_>>(),
         "lage": c.social.letzte_lage.map(|l| json!({"tore": l.1, "gegentore": l.2, "derby": l.3,
             "tage": c.abs().saturating_sub(l.0)})),
     })
@@ -1186,6 +1193,8 @@ fn sozial(c: &mut Career) -> Value {
 fn vertrag(c: &mut Career) -> Value {
     let (klub, gehalt, bis, klauseln) = c.vertrag_stand();
     json!({"klub": klub, "manager": c.coach, "gehalt": gehalt, "bis": bis, "klauseln": klauseln,
+        "signiert": c.vertrag_signiert(),
+        "unterschrift": c.geschehen.unterschrift,
         "farbe": farbe(c.club().c1),
         "aktionen": [
             {"key": "extend", "label": crate::ereignisse::tt("Request extension", "Verlängerung anfragen")},
@@ -1197,6 +1206,13 @@ fn dialog_seite(c: &mut Career) -> Value {
         Some(d) => json!({"art": d.art, "ausdruck": d.ausdruck, "partner": {"name": d.partner, "rolle": d.rolle}, "text": d.text,
             "meter": {"label": d.meter_label, "wert": d.meter.round()}, "runde": d.runde, "runden": d.runden,
             "farbe": farbe(d.farbe),
+            "angebot": d.angebot.as_ref().map(|a| json!({
+                "karten": a.karten.iter().map(|k| json!({"key": k.key, "label": k.label, "detail": k.detail})).collect::<Vec<_>>(),
+                "gewaehlt": a.gewaehlt, "gefordert": a.gefordert,
+                "forderung_wort": crate::game::Career::angebot_forderung_wort(a),
+                "ziel_jahre": a.ziel_jahre,
+                "gehalt_pct": a.gehalt_pct, "jahre": a.jahre,
+                "gehalt_label": a.gehalt_label, "bewertung": a.bewertung.round()})),
             "optionen": d.optionen.into_iter().map(|o| json!({"key": o.0, "label": o.1})).collect::<Vec<_>>() }),
         None => json!({"leer": true, "optionen": [], "text": crate::ereignisse::tt("No conversation open. Start one:", "Kein Gespräch offen. Starten Sie eins:"),
             "starts": ["agent", "board", "spieler", "rivale", "interview_vor", "interview_nach", "job", "presse"]}),
@@ -1230,7 +1246,8 @@ pub fn befehl(c: &mut Career, b: &Value) -> Value {
         "sozial_folgen" => match c.social_folgen(b["konto"].as_str().unwrap_or("")) { Ok(m) => ok(&m), Err(e) => fehler(&e) },
         "sozial_antwort" => fehler(crate::ereignisse::tt("Replies on X are choices now.", "Antworten auf X sind jetzt Entscheidungen.")),
         "x_wahl" => match c.x_wahl(b["id"].as_u64().unwrap_or(0), b["key"].as_str().unwrap_or("ignore")) { Ok(m) => ok(&m), Err(e) => fehler(&e) },
-        "x_eigen" => match c.x_eigen(b["key"].as_str().unwrap_or("")) { Ok(m) => {
+        "x_eigen" => match c.x_eigen_mit(b["key"].as_str().unwrap_or(""),
+            b["spieler"].as_u64().map(|x| x as usize)) { Ok(m) => {
             // an uploaded/gallery photo rides on the statement post
             let foto = b["foto_upload"].as_str().filter(|d| d.starts_with("social_uploads/") && !d.contains("..")).map(|d| d.to_string())
                 .or_else(|| b["foto"].as_u64().and_then(|i| c.ingame_bilder.get(i as usize)).map(|x| x.datei.clone()));
@@ -1240,6 +1257,19 @@ pub fn befehl(c: &mut Career, b: &Value) -> Value {
         "dialog_start" => match c.dialog_start(b["art"].as_str().unwrap_or("presse")) { Ok(m) => ok(&m), Err(e) => fehler(&e) },
         "dialog_wahl" => match c.dialog_wahl(b["key"].as_str().unwrap_or("")) { Ok(m) => ok(&m), Err(e) => fehler(&e) },
         "vertrag_aktion" => match c.vertrag_aktion(b["key"].as_str().unwrap_or("")) { Ok(m) => ok(&m), Err(e) => fehler(&e) },
+        "dialog_angebot" => match c.dialog_angebot(
+            b["karten"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(|x| x.to_string())).collect()).unwrap_or_default(),
+            b["gehalt_pct"].as_i64().unwrap_or(0) as i32,
+            b["jahre"].as_i64().unwrap_or(1) as i32) { Ok(m) => ok(&m), Err(e) => fehler(&e) },
+        "vertrag_unterschrift" => {
+            let striche: Vec<Vec<(f32, f32)>> = b["striche"].as_array().map(|a| a.iter().map(|s| {
+                s.as_array().map(|pts| pts.iter().filter_map(|pt| {
+                    let xy = pt.as_array()?;
+                    Some((xy.first()?.as_f64()? as f32, xy.get(1)?.as_f64()? as f32))
+                }).collect()).unwrap_or_default()
+            }).collect()).unwrap_or_default();
+            match c.vertrag_unterschreiben(striche) { Ok(m) => ok(&m), Err(e) => fehler(&e) }
+        }
         "rueckgaengig" => if c.rueckgaengig() { ok(t("ui.handy.rueckgaengig_ok")) } else { fehler(t("ui.handy.nichts_rueckgaengig")) },
         "speichern" => match c.save_mit_sicherung() { Ok(()) => ok(t("ui.pages.gesichert")), Err(e) => fehler(&e) },
         "post_gelesen" => {

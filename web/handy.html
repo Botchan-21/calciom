@@ -17,10 +17,10 @@
 @font-face { font-family: Kopf; src: url(/schrift/kopf.ttf); }
 @font-face { font-family: Text; src: url(/schrift/text.ttf); }
 @font-face { font-family: Halb; src: url(/schrift/halb.ttf); }
-:root { --grund: #f6f3ee; --flaeche: #ffffff; --text: #141821; --text2: #5c6370; --linie: #e4dfd6; --akzent: #0a6ecb; --gut: #2eb872; --achtung: #f2a33a; --problem: #e5484d; --verein: #0a6ecb; --verein2: #ffffff; }
-@media (prefers-color-scheme: dark) { :root { --grund: #0f1218; --flaeche: #1a1f29; --text: #eef1f6; --text2: #9aa3b2; --linie: #2a313d; } }
+:root { --grund: #120e11; --flaeche: #1d171b; --text: #f6f1ea; --text2: #a89ca2; --linie: #352a30; --akzent: #c8102e; --gut: #2fbf71; --achtung: #e8b844; --problem: #ff5a5f; --verein: #c8102e; --verein2: #ffffff; --gold: #e8b844; }
+/* redesign: one dark stadium theme in both colour schemes */
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-body { margin: 0; background: var(--grund); color: var(--text); font-family: Text, system-ui, sans-serif; font-size: 16px; padding-bottom: 150px; }
+body { margin: 0; background: radial-gradient(ellipse 45% 60% at 8% -10%, rgba(255,255,255,.13) 0, transparent 70%), radial-gradient(ellipse 45% 60% at 92% -10%, rgba(255,255,255,.13) 0, transparent 70%), linear-gradient(#120e11 58%, #14281c); background-attachment: fixed; color: var(--text); font-family: Text, system-ui, sans-serif; font-size: 16px; padding-bottom: 150px; }
 h1, h2, .kopfschrift { font-family: Kopf, system-ui, sans-serif; font-style: italic; text-transform: uppercase; margin: 0; }
 header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: var(--verein); color: var(--verein2); }
 .wappen img, .foto { width: 100%; height: 100%; object-fit: contain; }
@@ -333,6 +333,221 @@ svg.ik { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-wid
   .dlg-blase { margin-left: 0; }
   .dlg-blase:before { left: 22px; top: -6px; border: 6px solid transparent; border-bottom-color: #fff; border-top: 0; }
 }
+
+/* Compact stat cards (Hub/Media/match/FFP): illustrated bars instead of long
+   scrolling lists. A card keeps its own scroll area where it must. */
+.kompakt { padding: 8px 10px !important; }
+.kompakt h2 { display: flex; justify-content: space-between; align-items: baseline; }
+.kompakt h2 .klein { font-weight: 400; text-transform: none; }
+.stat-zeile { display: grid; grid-template-columns: 74px 1fr 44px; gap: 7px; align-items: center;
+  font-size: 11px; padding: 2.5px 0; }
+.stat-zeile .balken { margin: 0; height: 7px; }
+.stat-zeile b { text-align: right; font-size: 11.5px; }
+.stat-zeile .lbl { color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mini-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(86px, 1fr)); gap: 6px; margin-top: 5px; }
+.mini { background: var(--grund); border: 1px solid var(--linie); border-radius: 7px; padding: 6px 8px; min-width: 0; }
+.mini .wert { font-family: Kopf, system-ui, sans-serif; font-style: italic; font-size: 19px; line-height: 1.05; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mini .label { font-size: 9.5px; text-transform: uppercase; letter-spacing: .5px; color: var(--text2); }
+.form-punkte { display: flex; gap: 3px; }
+.form-punkte i { width: 17px; height: 17px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 9.5px; font-style: normal; font-weight: 800; color: #fff; }
+.tab-gulir { max-height: 148px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.tab-zeile { display: grid; grid-template-columns: 22px 1fr 30px 44px 30px; gap: 5px; align-items: center;
+  font-size: 11.5px; padding: 2.5px 4px; border-bottom: 1px solid var(--linie); }
+.tab-zeile:last-child { border-bottom: 0; }
+.tab-zeile.eigen { background: color-mix(in srgb, var(--verein) 20%, transparent); font-weight: 800; border-radius: 4px; }
+.tab-zeile .pkt { text-align: right; font-weight: 800; }
+.tab-zeile .num { text-align: center; color: var(--text2); }
+.latest-zeile { display: flex; gap: 7px; align-items: baseline; padding: 3.5px 0; border-bottom: 1px solid var(--linie); font-size: 11.5px; }
+.latest-zeile:last-child { border-bottom: 0; }
+.latest-zeile .quelle { color: var(--rot); font-weight: 800; font-size: 9.5px; text-transform: uppercase; flex: none; max-width: 84px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.need-zeile { display: flex; gap: 7px; align-items: center; width: 100%; text-align: left; background: none;
+  border: 0; border-bottom: 1px solid var(--linie); border-radius: 0; padding: 4px 0; min-height: 30px; font-size: 11.5px; }
+.need-zeile:last-child { border-bottom: 0; }
+.need-zeile .von { margin-left: auto; color: var(--text2); font-size: 10px; white-space: nowrap; }
+/* Full-screen contract paper + hand signature */
+.vertrag-voll { grid-column: 1 / -1; }
+.papier { position: relative; background: linear-gradient(160deg, #fdfaf1, #f3ecd9); color: #22252a;
+  border-radius: 5px; box-shadow: 0 8px 22px rgba(0,0,0,.28), inset 0 0 0 1px #ddd3ba;
+  padding: 16px 20px 12px; overflow: hidden; }
+.papier:before { content: ''; position: absolute; right: 0; top: 0; border-style: solid;
+  border-width: 0 30px 30px 0; border-color: transparent var(--grund) transparent transparent; }
+.papier-band { margin: -16px -20px 10px; padding: 10px 20px; color: #fff; display: flex; gap: 12px; align-items: center;
+  border-bottom: 3px solid #c9a227; }
+.papier h2 { text-align: center; font-size: 24px; letter-spacing: 1px; color: #22252a; }
+.papier .linie-gold { width: 120px; height: 2px; background: #c9a227; margin: 5px auto 10px; }
+.papier-fakten { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 4px 22px; }
+.papier-fakten .zeile { border-bottom-color: #ddd3ba; min-height: 32px; padding: 3px 0; }
+.papier .kleingedruckt { color: #8a8271; font-size: 10.5px; line-height: 1.5; margin-top: 8px; }
+.signaturen { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; margin-top: 12px; align-items: end; }
+.signatur-box { position: relative; }
+.signatur-box canvas { width: 100%; height: 62px; display: block; touch-action: none; cursor: crosshair;
+  border-bottom: 1.5px solid #22252a; background: rgba(255,255,255,.35); border-radius: 4px 4px 0 0; }
+.signatur-box .wer { font-size: 11px; color: #6d675a; margin-top: 3px; display: flex; justify-content: space-between; }
+.signatur-box .siegel { position: absolute; right: 6px; top: -8px; width: 46px; height: 46px; border-radius: 50%;
+  display: grid; place-items: center; color: #fff; font-weight: 900; font-size: 10px; transform: rotate(-9deg);
+  box-shadow: inset 0 0 0 3px rgba(255,255,255,.55), 0 2px 6px rgba(0,0,0,.3); }
+.vertrag-aktionen { display: flex; gap: 7px; margin-top: 9px; flex-wrap: wrap; }
+.vertrag-aktionen button { flex: 1 1 auto; min-height: 38px; }
+/* Offer table in agent/board dialogs: cards + sliders */
+.angebot-karten { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.angebot-karte { background: #1b1f29; color: #eef1f6; border: 1.5px solid #39414f; border-radius: 8px;
+  padding: 5px 7px; text-align: left; min-height: 44px; text-transform: none; letter-spacing: 0; }
+.angebot-karte b { display: block; font-size: 11px; line-height: 1.15; }
+.angebot-karte span { display: block; font-size: 9.5px; color: #9aa3b2; line-height: 1.15; margin-top: 1px; }
+.angebot-karte.an { border-color: #ffd400; background: #2a2510; box-shadow: inset 0 0 0 1px #ffd400; }
+.angebot-karte.an span { color: #e8d98a; }
+.slider-zeile { display: grid; grid-template-columns: 92px 1fr 52px; gap: 8px; align-items: center; font-size: 11px; }
+.slider-zeile input[type=range] { width: 100%; accent-color: #ffd400; height: 22px; padding: 0; border: 0; background: none; }
+.slider-zeile b { text-align: right; font-size: 12px; }
+.dlg-angebot { display: flex; flex-direction: column; gap: 5px; margin-top: auto; }
+.dlg-angebot .senden { background: #ffd400; color: #111; font-weight: 800; min-height: 32px; border-radius: 8px; }
+@media (orientation: landscape) and (min-width: 640px) {
+  .angebot-karte { min-height: 32px; padding: 3px 6px; }
+  .dlg-angebot { gap: 4px; }
+  .dlg-angebot .klein { display: none; }
+  .slider-zeile { grid-template-columns: 84px 1fr 48px; }
+  .slider-zeile input[type=range] { height: 16px; }
+  .dlg-angebot .senden { min-height: 25px; }
+  .tab-gulir { max-height: 128px; }
+  .signatur-box canvas { height: 54px; }
+}
+/* X own-post player picker */
+.x-spielerwahl { display: none; margin-top: 6px; border-top: 1px solid #2f3336; padding-top: 7px; }
+.x-spielerwahl.offen { display: block; }
+.x-spieler { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
+.x-spieler button { background: #16181c; color: #fff; border: 1px solid #536471; border-radius: 999px;
+  min-height: 32px; padding: 4px 12px; text-transform: none; }
+.x-spieler button.an { background: #fff; color: #000; border-color: #fff; }
+.x-spieler .warum { color: #71767b; font-size: 11px; }
+.x-spieler button.an .warum { color: #444; }
+
+/* ===== Redesign integration (Gote's calciom-ui-redesign): dark stadium
+   theme, full-height layar grids, hero hub, ask/offer dialog table,
+   momentum analysis, illustration side panels. Local game fonts only
+   (Kopf/Halb are Barlow Condensed/Semi Condensed) so it works offline. */
+main .karte { background: rgba(29,23,27,.94); border: 0; border-top: 2px solid #c8102e; border-radius: 2px; color: var(--text); }
+main .karte:before { display: none; }
+main .karte > h2 { font-family: Kopf, 'Arial Narrow', sans-serif; font-style: italic; text-transform: uppercase;
+  background: linear-gradient(105deg, #c8102e 0 45%, transparent 45.2%); padding: 2px 6px; color: #fff; }
+main .karte > h2:before { display: none; }
+main button { background: #2a2126; color: #fff; border: 1px solid #43343c; border-radius: 2px; font-family: Halb, 'Arial Narrow', sans-serif; }
+main button.haupt, main button.an { background: #c8102e; border-color: #c8102e; color: #fff; }
+main input, main select, main .feld { background: #2a2126; color: #fff; border-color: #43343c; border-radius: 2px; }
+main a { color: #ff8a94; }
+.mini { background: linear-gradient(135deg, #c8102e 0 30%, #2a2126 30.2%); border: 0; border-radius: 2px; color: #fff; }
+.mini .label { color: #eadfe4; } .mini .klein { color: #d8ccd2; }
+.balken { height: 9px; border-radius: 0; background: #352a30; transform: skewX(-20deg); overflow: hidden; }
+.artikel { color: #141414; } .zeitung { color: #22252a; } .zeitung .klein { color: #6d675a; }
+.layar { display: grid; gap: 6px; height: 100%; min-height: 0; }
+.layar .karte { margin: 0; min-height: 0; overflow: auto; }
+.layar .col { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.layar .col > .karte:last-child { flex: 1; }
+.mp { grid-template-columns: 1fr .95fr 1.2fr; grid-template-rows: minmax(0,1fr); font-size: 13px; }
+.mp .pan { background: rgba(29,23,27,.92); border-top: 2px solid #c8102e; padding: 7px 9px; min-height: 0; display: flex; flex-direction: column; }
+.mp h3 { margin: 0 0 4px; font-family: Kopf, sans-serif; font-style: italic; text-transform: uppercase; font-size: 14px; color: var(--text2); }
+.hero { flex: 1; background: linear-gradient(135deg, #c8102e 0 58%, #14090c 58%); color: #fff; border-top: 0 !important; }
+.hero .no1 { font-family: Kopf, sans-serif; font-style: italic; font-weight: 800; font-size: 72px; line-height: .85; }
+.hero .atas { display: flex; justify-content: space-between; align-items: center; }
+.hero .gap { font-size: 16px; font-weight: 800; margin: 4px 0; }
+.hero svg.graf { flex: 1; min-height: 26px; width: 100%; }
+.duel { display: flex; align-items: center; justify-content: space-around; text-align: center; }
+.duel b { display: block; font-size: 14px; } .duel .vs { font-family: Kopf, sans-serif; font-style: italic; font-weight: 800; font-size: 28px; color: var(--gold); }
+.duel img { width: 44px; height: 44px; object-fit: contain; }
+button.kabar { display: flex; justify-content: space-between; gap: 8px; width: 100%; margin-top: 3px; text-align: left; min-height: 30px; }
+.liga2 { flex: 1; } .gulir2 { overflow-y: auto; flex: 1; min-height: 0; overscroll-behavior: contain; }
+button.klub { display: grid; grid-template-columns: 20px 1fr auto 26px; gap: 6px; align-items: center; width: 100%;
+  text-align: left; background: none; border: 0; border-left: 3px solid var(--z, transparent);
+  border-bottom: 1px solid var(--linie); min-height: 28px; padding: 2px 6px; }
+button.klub.me { background: linear-gradient(90deg, #c8102e, rgba(200,16,46,.35)); font-weight: 800; }
+button.klub.pilih { outline: 1px solid var(--gold); }
+.fm { display: flex; gap: 2px; } .fm i { width: 5px; height: 14px; background: #2fbf71; }
+.fm i.D { background: #8d8388; height: 9px; align-self: center; } .fm i.L { background: #ff5a5f; align-self: flex-end; height: 8px; }
+.tangga { display: grid; gap: 2px; margin: 4px 0 6px; }
+.tangga i { height: 9px; background: var(--linie); border-radius: 1px; } .tangga i.pl { background: #e9a0aa; } .tangga i.me { background: #c8102e; }
+/* contract paper, two columns */
+.kontrak { grid-template-rows: minmax(0,1fr) auto; }
+.kontrak .papier { width: 100%; max-width: none; margin: 0; min-height: 0; overflow: auto; display: grid;
+  grid-template-columns: 1.25fr 1fr; grid-template-rows: auto 1fr; gap: 6px 22px; padding: 0 18px 10px; }
+.kontrak .papier-band { grid-column: 1/-1; margin: 0 -18px; padding: 6px 18px; }
+.kontrak .papier h2 { font-size: 19px; text-align: left; margin: 0 0 4px; background: none; color: #22252a; padding: 0; }
+.kontrak .signaturen { grid-template-columns: 1fr; gap: 10px; margin: 0; align-content: space-evenly; }
+.kontrak .signatur-box canvas { height: clamp(40px, 11vh, 84px); }
+.kontrak .vertrag-aktionen { margin: 0; flex-wrap: nowrap; }
+.kontrak .vertrag-aktionen button { flex: 1 1 0; line-height: 1.15; }
+/* dialog ask/offer table */
+.tw { display: grid; grid-template-columns: minmax(150px,.55fr) 1fr; gap: 8px; height: 100%; min-height: 0; }
+.tw > div { display: flex; flex-direction: column; gap: 5px; min-height: 0; overflow-y: auto; }
+.tw svg.szene { width: 100%; flex: 1; min-height: 0; }
+.tw q { background: var(--flaeche); border: 1px solid var(--linie); border-radius: 8px; padding: 6px 8px; font-size: 11.5px; }
+.br2 { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 6px; text-align: left; font-size: 12px; width: 100%; }
+button.br2 { min-height: 30px; } button.br2.an { border-color: #c8102e; box-shadow: inset 3px 0 #c8102e; }
+.ok { color: var(--gut); } .no { color: var(--problem); }
+.chipx { display: flex; flex-wrap: wrap; gap: 4px; } .chipx button.an { background: #c8102e; color: #fff; }
+/* analysis momentum */
+.mt { grid-template-rows: minmax(70px,1fr) 1.2fr; }
+.mt .graf { display: flex; flex-direction: column; } .mt .graf svg { width: 100%; flex: 1; min-height: 0; }
+.mt .bawah { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; min-height: 0; }
+.mt .bawah svg { width: 100%; height: 100%; }
+.menit { display: flex; gap: 4px; } .menit button { flex: 1; padding: 2px; } .menit button.an { background: #c8102e; color: #fff; }
+/* three columns, limit bars, X two columns, squad */
+.tiga { grid-template-columns: repeat(3, minmax(0,1fr)); grid-template-rows: minmax(0,1fr); }
+.ukur { position: relative; height: 14px; background: var(--linie); border-radius: 7px; margin: 3px 0 10px; }
+.ukur i { display: block; height: 100%; border-radius: 7px; } .ukur u { position: absolute; top: -3px; bottom: -3px; width: 2px; background: currentColor; }
+.xl { grid-template-columns: 1fr 1.15fr; grid-template-rows: minmax(0,1fr); }
+.xl > div { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.xl .x-wrap { margin: 0; flex: none; }
+.kaus { display: block; margin: 0 auto; height: 74px; }
+/* generic pages: illustration side panel + card grid */
+.v { grid-template-columns: 200px 1fr; grid-template-rows: minmax(0,1fr); }
+.v > .seni { background: linear-gradient(135deg, #c8102e 0 55%, #14090c 55%); display: flex; flex-direction: column;
+  align-items: center; justify-content: space-between; padding: 10px; color: #fff; min-height: 0; }
+.seni b { font-family: Kopf, sans-serif; font-style: italic; font-size: 28px; line-height: 1; align-self: flex-start; }
+.seni svg { width: 100%; flex: 1; min-height: 0; }
+.v > .isi { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.isi > * { flex: none; }
+.kisi { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px,1fr)); gap: 6px; }
+.kisi > div { background: #2a2126; padding: 8px; border-bottom: 3px solid #c8102e; min-width: 0; }
+.kisi small { display: block; color: var(--text2); font-size: 11px; }
+.kisi strong { font-family: Halb, sans-serif; font-size: 16px; }
+.kisi.orang > div { display: grid; grid-template-columns: 36px 1fr; gap: 8px; align-items: center; }
+.kisi.orang > div > i { width: 36px; height: 36px; border-radius: 50%; background: #c8102e; display: grid; place-items: center; font-style: normal; font-weight: 800; }
+.kisi.waktu { grid-template-columns: 1fr; gap: 0; }
+.kisi.waktu > div { border: 0; border-left: 3px solid #c8102e; margin-left: 6px; position: relative; }
+.kisi.waktu > div:before { content: ""; position: absolute; left: -7px; top: 12px; width: 11px; height: 11px; border-radius: 50%; background: var(--gold); }
+.kisi.tiket > div { border: 0; border-right: 3px dashed #120e11; border-left: 8px solid #c8102e; }
+.kisi .balken { margin-top: 5px; height: 7px; }
+.dua { grid-template-columns: 1.5fr 1fr; grid-template-rows: minmax(0,1fr); }
+.tri { grid-template-columns: repeat(3,1fr); grid-template-rows: minmax(0,1fr); }
+.pn { background: rgba(29,23,27,.94); border-top: 2px solid #c8102e; padding: 7px; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.pn .besar { font-family: Kopf, sans-serif; font-style: italic; font-size: 24px; line-height: 1.05; }
+.minggu { display: grid; grid-template-columns: repeat(7,1fr); gap: 3px; min-height: 64px; }
+.minggu > div { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding: 3px; background: #2a2126; overflow: hidden; }
+.minggu i { display: block; width: 60%; background: #c8102e; flex: none; margin: 3px 0; }
+.kartu-spieler { align-items: center; text-align: center; background: linear-gradient(160deg, #c8102e 0 30%, #1d171b 30.3%); }
+.kartu-spieler .ovr { align-self: flex-start; font-family: Kopf, sans-serif; font-style: italic; font-size: 32px; line-height: 1; }
+.cincin { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; flex: none; margin: 0 auto; }
+.cincin b { width: 64px; height: 64px; border-radius: 50%; background: #1d171b; display: grid; place-items: center; font-size: 20px; }
+button.msg { text-align: left; width: 100%; border-left: 3px solid #43343c; margin-bottom: 4px; }
+button.msg.an { background: #4a1a24; border-left-color: var(--gold); }
+@media (orientation: landscape) and (min-width: 640px) {
+  #seite { background: #171114; } #tabs { background: rgba(18,14,17,.92); }
+  main .karte, main .tbl { background: rgba(29,23,27,.94); border: 0; border-top: 2px solid #c8102e; border-radius: 2px; }
+  main .karte h2 { font-family: Kopf, 'Arial Narrow', sans-serif; font-style: italic; text-transform: uppercase; font-size: 14px; }
+  .br.jud { background: #1d171b; } .br.pilih { background: rgba(200,16,46,.35); }
+  main .pill { background: #2a2126; color: #fff; }
+  main.pas > .layar, main.pas > .vertrag-voll { height: 100%; }
+}
+@media (max-height: 360px) and (orientation: landscape) {
+  .hero .no1 { font-size: 42px; } .hero svg.graf, .mp .fm, .kaus { display: none; }
+  .mp { font-size: 11.5px; } .hero .gap { font-size: 13px; }
+  .kontrak .papier-band, .kontrak .kleingedruckt { display: none; }
+  .kontrak .papier { padding-top: 6px; font-size: 10.5px; }
+  .kontrak .signatur-box canvas { height: 40px; }
+  .tw q { font-size: 10.5px; padding: 3px 6px; } button.br2 { min-height: 24px; font-size: 11px; }
+  .v { grid-template-columns: 110px 1fr; } .seni b { font-size: 18px; }
+  .cincin { width: 58px; height: 58px; } .cincin b { width: 44px; height: 44px; font-size: 15px; }
+}
 </style>
 </head>
 <body>
@@ -358,7 +573,7 @@ svg.ik { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-wid
 </nav>
 <script>
 let seite = 'zentrale', kopf = null, auswahl = null, offen = {}, verlauf = [];
-const UI_VERSION = '6.0';
+const UI_VERSION = '6.2';
 let installAngebot = null, listeLimit = {};
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installAngebot = e; });
 function manifestSetzen(vid) {
@@ -512,9 +727,12 @@ async function laden() {
   const inhalt = $('inhalt');
   const posisi = {};
   inhalt.querySelectorAll('[data-g]').forEach((e) => posisi[e.dataset.g] = e.scrollTop);
-  inhalt.classList.toggle('pas', lanskap() && ['zentrale', 'kader', 'taktik', 'dialog'].includes(seite) && !(kopf && kopf.presse && seite !== 'dialog'));
+  inhalt.classList.toggle('pas', lanskap() && ['zentrale', 'kader', 'taktik', 'dialog', 'vertrag', 'sosial', 'medien', 'ffp', 'analyse', 'post', 'tabelle'].includes(seite) && !(kopf && kopf.presse && seite !== 'dialog'));
+  h = redesignHuelse(h);
   inhalt.innerHTML = h;
+  kisiUmbau(inhalt);
   inhalt.querySelectorAll('[data-g]').forEach((e) => e.scrollTop = posisi[e.dataset.g] || 0);
+  if ($('signatur')) requestAnimationFrame(signZeichnen);
 }
 matchMedia('(orientation: landscape)').addEventListener('change', () => { laci = false; laden(); });
 // Club > Style: five playing identities. Picking one really sets the Taktik9
@@ -582,6 +800,83 @@ function setpieceSeite(s) {
     <div class="knoepfe"><button class="haupt" onclick="befehl({befehl:'vorlage_speichern'},this)">Save current as template</button></div></div>`;
   return h;
 }
+
+
+// ---- Redesign helpers: illustration panels + card grids (real data only) ----
+const SENI_PFAD = {
+  tubuh: '<g fill="#fff" opacity=".9"><circle cx="60" cy="20" r="14"/><path d="M38 38h44l12 48-9 3-9-32v36l-4 62H62l-2-48-2 48H48l-4-62V57l-9 32-9-3Z"/></g><circle cx="50" cy="118" r="7" fill="#e8b844"/><circle cx="71" cy="140" r="7" fill="#c8102e"/>',
+  lapang: '<rect x="10" y="5" width="100" height="150" fill="none" stroke="#fff" stroke-width="2"/><path d="M10 80h100M35 5v25h50V5M35 155v-25h50v25" fill="none" stroke="#fff" stroke-width="2"/><circle cx="60" cy="80" r="18" fill="none" stroke="#fff" stroke-width="2"/><circle cx="105" cy="10" r="6" fill="#e8b844"/>',
+  stadion: '<ellipse cx="60" cy="80" rx="56" ry="72" fill="none" stroke="#fff" stroke-width="2"/><ellipse cx="60" cy="80" rx="44" ry="58" fill="none" stroke="#fff" stroke-width="2"/><rect x="34" y="42" width="52" height="76" fill="#2f7d4a" stroke="#fff"/><path d="M34 80h52" stroke="#fff" stroke-width="2"/>',
+  piala: '<path d="M38 30h44v26q-2 26-22 28-20-2-22-28ZM38 40H22q0 24 20 26M82 40h16q0 24-20 26M54 84h12v22H54ZM40 106h40v12H40Z" fill="#e8b844" fill-opacity=".85"/>',
+  peta: '<path d="M15 40L45 25l20 12 35-8 8 30-22 22 6 30-35 25-12-30-30-12Z" fill="none" stroke="#fff" stroke-width="2"/><circle cx="40" cy="55" r="6" fill="#e8b844"/><circle cx="78" cy="62" r="5" fill="#e8b844"/><circle cx="62" cy="105" r="4" fill="#e8b844"/>',
+  uang: '<path d="M15 140h90" stroke="#fff" stroke-width="2"/><path d="M22 140V100h18v40M52 140V70h18v70M82 140V40h18v100" fill="#e8b844"/>',
+  orang: '<path d="M42 25L14 40l12 26 12-5v70h44V61l12 5 12-26-28-15Q60 42 42 25Z" fill="#fff"/><text x="60" y="102" text-anchor="middle" font-size="22" font-weight="800" fill="#c8102e">EAG</text>',
+  pohon: '<path d="M60 140V105L28 75V45M60 105l32-30V45M60 105V30" fill="none" stroke="#fff" stroke-width="2"/><g fill="#e8b844"><circle cx="60" cy="140" r="11"/><circle cx="28" cy="72" r="11"/><circle cx="92" cy="72" r="11"/><circle cx="60" cy="28" r="11"/></g>',
+};
+function seniSvg(art) { return `<svg viewBox="0 0 120 160" aria-hidden="true">${SENI_PFAD[art] || SENI_PFAD.orang}</svg>`; }
+const SENI_SEITE = { medizin: ['Medical', 'tubuh', 'orang'], training: ['Training', 'lapang', ''], personal: ['Staff', 'orang', 'orang'],
+  kabine: ['Dressing room', 'orang', 'orang'], akademie: ['Academy', 'orang', 'orang'], jugendnetz: ['Youth network', 'peta', ''],
+  partner: ['Partnerships', 'peta', ''], zweite: ['Second team', 'orang', ''], setpiece: ['Set pieces', 'lapang', ''],
+  instruksi: ['Instructions', 'lapang', ''], gaya: ['Style', 'lapang', ''], planung: ['Planning', 'lapang', ''],
+  registrierung: ['Squad list', 'orang', ''], kit: ['Kit', 'orang', ''], markt: ['Market', 'uang', ''],
+  verhandlungen: ['Talks', 'orang', 'waktu'], scouting: ['Scouting', 'peta', 'orang'], finanzen: ['Finances', 'uang', ''],
+  sponsoren: ['Sponsors', 'uang', ''], ranglisten: ['Rankings', 'piala', ''], awards: ['Awards', 'piala', ''],
+  vstat: ['Stats', 'uang', ''], koeffizienten: ['Coefficients', 'piala', ''], national: ['Nations', 'peta', ''],
+  nt_wettbewerbe: ['Nations', 'piala', 'tiket'], u21wettbewerbe: ['U21', 'piala', 'tiket'], kalender: ['Calendar', 'stadion', 'tiket'],
+  skilltree: ['Skill tree', 'pohon', ''], privat: ['Private life', 'peta', ''], manager: ['Manager', 'piala', 'waktu'],
+  tagebuch: ['Diary', 'orang', 'waktu'], geschichte: ['History', 'piala', 'waktu'], galerie: ['Gallery', 'stadion', ''],
+  vereinswelt: ['World', 'peta', 'waktu'], zusagen: ['Promises', 'orang', 'waktu'], fans: ['Fans', 'stadion', ''],
+  stadion: ['Stadium', 'stadion', ''], vorstand: ['Board', 'orang', ''], zeitung: ['Newspaper', 'stadion', ''],
+  einstellungen: ['Settings', 'pohon', ''], handbuch: ['Manual', 'pohon', 'waktu'], regeln: ['Rules', 'pohon', ''],
+  prodetails: ['Pro details', 'pohon', ''], portal: ['Portal', 'stadion', ''], mehr: ['Menu', 'stadion', ''] };
+function redesignHuelse(h) {
+  if (!lanskap() || (kopf && kopf.presse && seite !== 'dialog')) return h;
+  const basis = seite.split(':')[0];
+  const info = SENI_SEITE[basis];
+  if (!info) return h;
+  return `<div class="layar v span2" data-kisi="${info[2]}"><aside class="seni"><b>${info[0]}</b>${seniSvg(info[1])}</aside><div class="isi">${h}</div></div>`;
+}
+function kisiUmbau(wurzel) {
+  wurzel.querySelectorAll('[data-kisi]').forEach((huelse) => {
+    const art = huelse.dataset.kisi;
+    huelse.querySelectorAll('.karte').forEach((karte) => {
+      const zeilen = [...karte.children].filter((e) => e.classList && e.classList.contains('zeile')
+        && e.children.length === 2 && !e.querySelector('button,select,input,a,img'));
+      if (zeilen.length < 2) return;
+      const kisi = document.createElement('div');
+      kisi.className = 'kisi ' + art;
+      zeilen.forEach((z) => {
+        const a = z.children[0].innerHTML, b = z.children[1].innerHTML;
+        const n = b.match(/(\d+)\s*%/), l = b.match(/level (\d)/i);
+        const v = n ? +n[1] : l ? +l[1] * 20 : null;
+        const ini = art === 'orang' ? `<i>${esc(z.children[0].textContent.trim().slice(0, 2).toUpperCase())}</i>` : '';
+        kisi.insertAdjacentHTML('beforeend', `<div>${ini}<span><small>${a}</small><strong>${b}</strong>${v === null ? '' : `<div class="balken"><i style="width:${Math.min(100, v)}%"></i></div>`}</span></div>`);
+      });
+      karte.insertBefore(kisi, zeilen[0]);
+      zeilen.forEach((z) => z.remove());
+    });
+  });
+}
+let hubKlub = null, postWahl = null, momentWahl = null;
+function ordinal(n) { const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
+
+// Compact illustrated stat rows shared by Hub, Media, match explanation, FFP.
+function statZeile(label, wert, max, anzeige, farbe) {
+  const anteil = Math.max(0, Math.min(100, (Number(wert) || 0) / (max || 100) * 100));
+  const f = farbe || (anteil >= 55 ? 'var(--gut)' : anteil >= 35 ? 'var(--achtung)' : 'var(--problem)');
+  return `<div class="stat-zeile"><span class="lbl">${esc(label)}</span>
+    <span class="balken"><i style="width:${anteil}%;background:${f}"></i></span>
+    <b>${esc(anzeige ?? wert)}</b></div>`;
+}
+function miniKarte(label, wert, zusatz) {
+  return `<div class="mini"><div class="label">${esc(label)}</div><div class="wert">${esc(wert)}</div>${zusatz ? `<div class="klein">${esc(zusatz)}</div>` : ''}</div>`;
+}
+function formPunkte(letzte) {
+  return `<span class="form-punkte">${(letzte || []).slice(0, 5).map((x) => {
+    const [buchstabe, farbe] = x.tore > x.gegentore ? ['W', 'var(--gut)'] : x.tore < x.gegentore ? ['L', 'var(--problem)'] : ['D', 'var(--achtung)'];
+    return `<i style="background:${farbe}" title="${esc(x.gegner)} ${x.tore}:${x.gegentore}">${buchstabe}</i>`;
+  }).join('')}</span>`;
+}
 // News/Manager > X (formerly Social Media): black/white feed from social.rs.
 // There is no free-text composer and no free reply any more — the manager
 // picks from prepared options: b.optionen per post (x_wahl, Ignore last) and
@@ -590,6 +885,7 @@ function setpieceSeite(s) {
 // without the new fields (s.x, optionen, eigen_optionen, reposts/views)
 // renders with empty/zero defaults.
 let soFoto = null, soUploadFoto = null, soUploadVorschau = null;
+let xThema = null, xSpieler = null;
 // Upload a photo from the phone gallery: shrunk to at most 1600px JPEG on the
 // phone (which also strips EXIF), sent raw to the paired upload route; the
 // laptop stores it in the career folder and answers its name.
@@ -631,8 +927,15 @@ function xFolgenKnopf(a) {
   return `<button class="x-folgen${a.folgt ? ' folgt' : ''}" onclick="befehl({befehl:'sozial_folgen',konto:'${a.id}'},this)">${a.folgt ? 'Following' : 'Follow'}</button>`;
 }
 function xWahl(id, key, knopf) { befehl({ befehl: 'x_wahl', id, key }, knopf); }
+function xThemaWahl(key) {
+  xThema = xThema === key ? null : key;
+  xSpieler = null;
+  laden();
+}
 function xEigen(key, knopf) {
   const b = { befehl: 'x_eigen', key };
+  if (xSpieler !== null) b.spieler = xSpieler;
+  xThema = null; xSpieler = null;
   if (soFoto !== null) b.foto = soFoto;
   if (soUploadFoto) b.foto_upload = soUploadFoto;
   soFoto = null; soUploadFoto = null;
@@ -665,7 +968,7 @@ function sosialSeite(s) {
     kred = `<div class="x-kred" style="margin-top:8px"><span class="x-handle">Credibility</span> <b>${esc(label ?? wert ?? '—')}</b>${label && wert !== undefined ? ` <span class="x-handle">(${esc(wert)})</span>` : ''}
       ${typeof wert === 'number' ? `<div class="balken"><i style="width:${Math.max(0, Math.min(100, wert))}%"></i></div>` : ''}</div>`;
   }
-  let h = `<div class="x-wrap span2">
+  let h = `<div class="layar xl span2"><div><div class="x-wrap">
     <div class="x-kopf"><span class="x-logo">𝕏</span>
       <div style="flex:1;min-width:120px"><b>X</b><div class="x-handle">Your timeline — pick a response, no typing needed.</div></div>
       <button class="x-toggle" aria-pressed="${delegiert}" onclick="befehl({befehl:'x_delegieren',an:${!delegiert}},this)">Staff delegation ${delegiert ? 'on' : 'off'}</button>
@@ -674,16 +977,25 @@ function sosialSeite(s) {
     ${trend ? `<div style="margin-top:8px"><span class="x-handle">Trending</span><div class="x-trend">${trend}</div></div>` : ''}
     ${kred}</div>`;
   const lage = s.lage && s.lage.tage <= 3 ? `<div class="x-handle">Last match: ${s.lage.tore}:${s.lage.gegentore}${s.lage.derby ? ' (derby)' : ''} — your post will be read against it.</div>` : '';
-  h += `<div class="x-wrap span2"><h2>Post as @${esc(ich.handle || '')}</h2>${lage}
-    ${eigen.length ? `<div class="x-eigen">${eigen.map((o) => `<button onclick="xEigen(${esc(JSON.stringify(o.key ?? ''))},this)">${esc(o.label || o.key || '')}${o.hinweis ? `<span class="hinweis">${esc(o.hinweis)}</span>` : ''}</button>`).join('')}</div>`
+  const thema = eigen.find((o) => o.key === xThema);
+  const kandidaten = thema ? (thema.spieler || []) : [];
+  h += `<div class="x-wrap"><h2>Post as @${esc(ich.handle || '')}</h2>${lage}
+    ${eigen.length ? `<div class="x-eigen">${eigen.map((o) => `<button class="${o.key === xThema ? 'an' : ''}" style="${o.key === xThema ? 'border-color:#fff;background:#26292f' : ''}" onclick="xThemaWahl(${esc(JSON.stringify(o.key ?? ''))})">${esc(o.label || o.key || '')}${o.hinweis ? `<span class="hinweis">${esc(o.hinweis)}</span>` : ''}</button>`).join('')}</div>`
       : '<div class="x-handle">No post options right now — the next occasion will bring some.</div>'}
+    ${thema ? `<div class="x-spielerwahl offen">
+      ${kandidaten.length ? `<span class="x-handle">Who is this post about?</span>
+        <div class="x-spieler">${kandidaten.map((sp) => `<button class="${xSpieler === sp.p ? 'an' : ''}" onclick="xSpieler=${sp.p};laden()">${esc(sp.name)} <span class="warum">${esc(sp.warum || '')}</span></button>`).join('')}</div>`
+        : '<span class="x-handle">No player for this topic — the post stands on its own.</span>'}
+      <div class="knoepfe"><button class="x-toggle" style="background:#fff;color:#000;border-color:#fff" onclick="xEigen(${esc(JSON.stringify(thema.key ?? ''))},this)">Post${xSpieler !== null && kandidaten.find((sp) => sp.p === xSpieler) ? ' about ' + esc(kandidaten.find((sp) => sp.p === xSpieler).name) : ''}</button>
+      <button class="x-toggle" onclick="xThema=null;xSpieler=null;laden()">Cancel</button></div>
+    </div>` : ''}
     ${(s.galerie || []).length ? `<div class="x-handle" style="margin-top:8px">Attach a match-gallery photo to your next post (tap to pick, tap again to clear):</div>
     <div class="so-grid">${s.galerie.map((g) => `<img src="/img/galerie/${g.i}" title="${esc(g.spiel)} · ${esc(g.datum)}" loading="lazy" class="${soFoto === g.i ? 'gewaehlt' : ''}" onclick="soFoto=soFoto===${g.i}?null:${g.i};laden()" onerror="this.remove()">`).join('')}</div>` : ''}
     <div class="knoepfe" style="align-items:center">
       <label class="x-toggle" style="display:inline-flex;align-items:center;cursor:pointer">Attach photo from this phone<input type="file" accept="image/jpeg,image/png,image/webp" style="display:none" onchange="soHochladen(this)"></label>
       ${soUploadFoto ? `<img src="${soUploadVorschau}" style="height:34px;border-radius:6px" onerror="this.remove()"><span class="x-handle">goes with your next post option</span><button class="x-toggle" onclick="soUploadFoto=null;soUploadVorschau=null;laden()">Remove photo</button>` : ''}
     </div></div>`;
-  h += `<div class="x-wrap span2"><h2>Timeline</h2>` + (feed.length ? feed.map((b) => {
+  h += `</div><div><div class="x-wrap"><h2>Timeline</h2>` + (feed.length ? feed.map((b) => {
     const autor = b.autor || {};
     // Options from the engine, Ignore always last (appended if missing).
     let opts = (b.optionen || []).slice();
@@ -710,11 +1022,11 @@ function sosialSeite(s) {
       ${optKnoepfe}
     </div>`;
   }).join('') : '<p>No posts yet.</p>') + `</div>`;
-  if (konten.length) h += `<div class="x-wrap span2"><h2>Accounts</h2>${konten.map((a) => `
+  if (konten.length) h += `<div class="x-wrap"><h2>Accounts</h2>${konten.map((a) => `
     <div class="x-post" style="display:flex;gap:10px;align-items:center">${xAvatar(a)}
       <div style="flex:1;min-width:0"><b>${esc(a.name || '—')}</b>${xCheck(a)}<div class="x-handle">@${esc(a.handle || '')} · ${esc(a.follower ?? '—')} followers</div></div>
       ${xFolgenKnopf(a)}</div>`).join('')}</div>`;
-  return h;
+  return h + '</div></div>';
 }
 // Small shared helpers for the new pages: colours only as hex (no CSS
 // injection through a style attribute), text from a string or an object.
@@ -726,44 +1038,159 @@ function erklaerungKarte(s) {
   if (!e) return '';
   const pos = e.positiv || [], neg = e.negativ || [];
   if (!pos.length && !neg.length && !e.szenario) return '';
-  const liste = (a) => `<ul>${a.map((v) => `<li>${esc(textVon(v) || v)}</li>`).join('') || '<li>—</li>'}</ul>`;
-  return `<div class="karte span2"><h2>Why it went that way</h2>
-    <div class="erk-grid"><div class="erk-pos"><h3>✓ What worked</h3>${liste(pos)}</div>
-    <div class="erk-neg"><h3>✕ What hurt</h3>${liste(neg)}</div></div>
-    ${e.szenario ? `<div class="klein" style="margin-top:6px"><b>Scenario:</b> ${esc(textVon(e.szenario))}</div>` : ''}</div>`;
+  const zeilen = (a, zeichen, farbe) => a.slice(0, 5).map((v, i) =>
+    statZeile(zeichen + ' ' + (i + 1), a.length - i, a.length, '', farbe)
+      .replace('<b></b>', '') + `<div class="klein" style="margin:-2px 0 3px 81px">${esc(textVon(v) || v)}</div>`).join('')
+    || '<div class="klein">—</div>';
+  return `<div class="karte kompakt span2"><h2>Why it went that way <span class="klein">${esc(textVon(e.szenario) || '')}</span></h2>
+    <div class="mini-grid">
+      ${miniKarte('What worked', '✓ ' + pos.length)}
+      ${miniKarte('What hurt', '✕ ' + neg.length)}
+      ${miniKarte('Scenario', textVon(e.szenario) || '—')}
+    </div>
+    <div class="erk-grid" style="margin-top:6px">
+      <div class="erk-pos"><h3>✓ What worked</h3>${zeilen(pos, '✓', 'var(--gut)')}</div>
+      <div class="erk-neg"><h3>✕ What hurt</h3>${zeilen(neg, '✕', 'var(--problem)')}</div>
+    </div></div>`;
 }
 function vertragAktion(key, knopf) { befehl({ befehl: 'vertrag_aktion', key }, knopf); }
-// Home > Contract: the manager's own contract as a document.
+// Home > Contract: the whole screen is the contract paper. Sign it by hand
+// (mouse or finger) after a negotiation or at the start of the game; the
+// strokes are stored in the save as evidence. Actions sit in one row below.
+let signStriche = [], signAktuell = null;
+function signZeichnen() {
+  const cv = $('signatur'); if (!cv) return;
+  const ctx = cv.getContext('2d');
+  const r = cv.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(r.width * dpr)) { cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); }
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.strokeStyle = '#1d2f6e'; ctx.lineWidth = 2.2 * dpr; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const alle = signAktuell ? [...signStriche, signAktuell] : signStriche;
+  for (const strich of alle) {
+    ctx.beginPath();
+    strich.forEach(([x, y], i) => i ? ctx.lineTo(x * cv.width, y * cv.height) : ctx.moveTo(x * cv.width, y * cv.height));
+    ctx.stroke();
+  }
+}
+function signStart(e) {
+  const cv = $('signatur'); if (!cv) return;
+  cv.setPointerCapture(e.pointerId);
+  const r = cv.getBoundingClientRect();
+  signAktuell = [[(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]];
+  signZeichnen();
+}
+function signBewegen(e) {
+  if (!signAktuell) return;
+  const cv = $('signatur'), r = cv.getBoundingClientRect();
+  signAktuell.push([(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]);
+  signZeichnen();
+}
+function signEnde() {
+  if (signAktuell && signAktuell.length > 1) signStriche.push(signAktuell);
+  signAktuell = null; signZeichnen();
+}
+function signLoeschen() { signStriche = []; signAktuell = null; signZeichnen(); }
+async function signSpeichern(knopf) {
+  if (await befehl({ befehl: 'vertrag_unterschrift', striche: signStriche }, knopf)) signStriche = [];
+}
 function vertragSeite(s) {
   s = s || {};
   const klub = s.klub || s.verein || s.club || (kopf && kopf.verein) || '—';
   const manager = s.manajer || s.manager || s.name || '—';
   const klauseln = s.klauseln || [], aktionen = s.aktionen || [];
-  const svg = `<svg class="vertrag-svg" viewBox="0 0 160 200" role="img" aria-label="Contract document">
-    <rect x="18" y="8" width="112" height="178" rx="4" fill="#fff" stroke="#101014" stroke-width="3"/>
-    <path d="M130 8v26h-26z" fill="#e4dfd6" stroke="#101014" stroke-width="3"/>
-    <rect x="32" y="30" width="62" height="9" fill="#101014"/>
-    <rect x="32" y="52" width="84" height="5" fill="#c9c2b4"/><rect x="32" y="64" width="84" height="5" fill="#c9c2b4"/>
-    <rect x="32" y="76" width="70" height="5" fill="#c9c2b4"/><rect x="32" y="92" width="84" height="5" fill="#c9c2b4"/>
-    <rect x="32" y="104" width="58" height="5" fill="#c9c2b4"/>
-    <path d="M32 152c10-14 16 4 24-8 6-9 12 6 20-2 6-6 10 2 16-4" fill="none" stroke="#0a6ecb" stroke-width="3" stroke-linecap="round"/>
-    <rect x="32" y="160" width="62" height="3" fill="#101014"/>
-    <circle cx="112" cy="152" r="17" fill="#d92323" stroke="#101014" stroke-width="3"/>
-    <path d="M112 142l3 6.5 7 .8-5.2 4.8 1.4 7-6.2-3.5-6.2 3.5 1.4-7L102 149.3l7-.8z" fill="#fff"/>
-    <path d="M128 186l22-34 7 5-16 32-13 4z" fill="#101014"/><path d="M150 152l7 5-4 7-7-5z" fill="#d92323"/></svg>`;
-  let h = `<div class="karte span2"><div class="vertrag-doc">${svg}
-    <div class="vertrag-fakten"><h2>Manager contract</h2>
-    <div class="zeile"><span>Club</span><b>${esc(klub)}</b></div>
-    <div class="zeile"><span>Manager</span><b>${esc(manager)}</b></div>
-    <div class="zeile"><span>Wage</span><b>${esc(s.gehalt ?? '—')}</b></div>
-    <div class="zeile"><span>Contract until</span><b>${esc(s.bis ?? s.vertrag_bis ?? '—')}</b></div></div></div></div>`;
-  h += `<div class="karte"><h2>Clauses</h2>${klauseln.map((k) => `<div class="zeile"><span>${esc(textVon(k) || k)}</span>${k && typeof k === 'object' && k.wert !== undefined ? `<b>${esc(k.wert)}</b>` : ''}</div>`).join('') || '<div class="klein">No special clauses.</div>'}</div>`;
-  h += `<div class="karte"><h2>Actions</h2>${aktionen.length
-    ? `<div class="knoepfe">${aktionen.map((a, i) => `<button class="${i === 0 ? 'haupt' : ''}" onclick="vertragAktion(${esc(JSON.stringify(a.key ?? ''))},this)">${esc(a.label || a.key || '')}</button>`).join('')}</div>`
-    : '<div class="klein">Nothing to decide right now.</div>'}</div>`;
-  return h;
+  const farbe = farbeOk(s.farbe, '#0a6ecb');
+  const gespeichert = s.unterschrift || [];
+  if (!signStriche.length && gespeichert.length) signStriche = gespeichert;
+  const initialen = esc(klub.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase());
+  return `<div class="layar kontrak span2"><div class="papier">
+    <div class="papier-band" style="background:${farbe}">
+      <span class="wappen" style="width:34px;height:34px">${initialen}</span>
+      <div><b>${esc(klub)}</b><div class="klein" style="color:rgba(255,255,255,.85)">Manager contract · official document</div></div>
+      <span style="margin-left:auto" class="klein">${s.signiert ? '✍ Signed' : 'Awaiting signature'}</span>
+    </div>
+    <div><h2>MANAGER CONTRACT</h2>
+    <p style="margin:0 0 8px">Between <b>${esc(klub)}</b> and <b>${esc(manager)}</b>, manager of the first team.</p>
+    <div class="papier-fakten">
+      <div class="zeile"><span>Club</span><b>${esc(klub)}</b></div>
+      <div class="zeile"><span>Manager</span><b>${esc(manager)}</b></div>
+      <div class="zeile"><span>Wage</span><b>${esc(s.gehalt ?? '—')}</b></div>
+      <div class="zeile"><span>Contract until</span><b>${esc(s.bis ?? s.vertrag_bis ?? '—')}</b></div>
+      ${klauseln.map((k) => `<div class="zeile"><span>Clause</span><b>${esc(textVon(k) || k)}</b></div>`).join('')}
+    </div>
+    <div class="kleingedruckt">The manager leads the first team, answers to the board and the supporters, and is judged on the
+    agreed season goal. Extensions, clauses and termination are decided with the board below; a new deal
+    asks for a fresh signature. Signed in ink, remembered by everyone.</div>
+    </div><div class="signaturen">
+      <div class="signatur-box">
+        <canvas id="signatur" aria-label="Sign here with mouse or finger"
+          onpointerdown="signStart(event)" onpointermove="signBewegen(event)"
+          onpointerup="signEnde()" onpointercancel="signEnde()"></canvas>
+        <div class="wer"><span>${esc(manager)} · manager</span><span>${s.signiert ? 'signed ✓' : 'sign here ✍'}</span></div>
+      </div>
+      <div class="signatur-box">
+        <div class="siegel" style="background:${farbe}">${initialen}</div>
+        <canvas aria-hidden="true" style="cursor:default"></canvas>
+        <div class="wer"><span>${esc(klub)} · the board</span><span>sealed</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="vertrag-aktionen">
+    <button class="haupt" onclick="signSpeichern(this)">${s.signiert ? 'Sign again' : '✍ Sign contract'}</button>
+    <button onclick="signLoeschen()">Clear signature</button>
+    ${aktionen.map((a) => `<button onclick="vertragAktion(${esc(JSON.stringify(a.key ?? ''))},this)">${esc(a.label || a.key || '')}</button>`).join('')}
+  </div></div>`;
 }
 function dialogWahl(key, knopf) { befehl({ befehl: 'dialog_wahl', key }, knopf); }
+// Offer table state (agent/board): cards toggled, sliders moved, then put
+// on the table — he judges the combination and counters.
+let angKarten = null, angGehalt = null, angJahre = null;
+function angebotInit(a) {
+  if (angKarten === null) { angKarten = [...(a.gewaehlt || [])]; angGehalt = a.gehalt_pct; angJahre = a.jahre; }
+}
+function karteUmschalten(key) {
+  angKarten = angKarten.includes(key) ? angKarten.filter((k) => k !== key) : [...angKarten, key].slice(-4);
+  laden();
+}
+async function angebotSenden(knopf) {
+  const b = { befehl: 'dialog_angebot', karten: angKarten, gehalt_pct: angGehalt, jahre: angJahre };
+  angKarten = null; angGehalt = null; angJahre = null;
+  await befehl(b, knopf);
+}
+let angBaris = 'gaji';
+function angebotTisch(a) {
+  // Redesign ask/offer table: rows "They ask / Your offer" with check/cross,
+  // one slider for the selected row, the other cards as sweetener chips.
+  // His exact private line stays hidden: the wage ask is qualitative and
+  // the two cards he keeps mentioning are the demanded rows.
+  angebotInit(a);
+  const pct = (v) => (v >= 0 ? '+' : '') + v + '%';
+  const gefordert = (a.gefordert || []).map((key) => a.karten.find((k) => k.key === key)).filter(Boolean);
+  const andere = a.karten.filter((k) => !gefordert.includes(k));
+  const reihe = (id, name, ask, offer, ok, klick) => `<button class="br2 ${angBaris === id ? 'an' : ''}" onclick="${klick}">
+    <b>${esc(name)}</b><span>${esc(ask)}</span><span class="${ok ? 'ok' : 'no'}">${esc(offer)} ${ok ? '✓' : '✕'}</span></button>`;
+  const edit = angBaris === 'lama'
+    ? `<div class="slider-zeile"><span>Contract</span>
+        <input type="range" min="1" max="5" step="1" value="${angJahre}" aria-label="Contract years"
+          oninput="angJahre=Number(this.value);this.nextElementSibling.textContent=angJahre+' yrs'">
+        <b>${angJahre} yrs</b></div>`
+    : `<div class="slider-zeile"><span>Wage</span>
+        <input type="range" min="-20" max="60" step="1" value="${angGehalt}" aria-label="Wage change percent"
+          oninput="angGehalt=Number(this.value);this.nextElementSibling.textContent=(angGehalt>=0?'+':'')+angGehalt+'%'">
+        <b>${pct(angGehalt)}</b></div>`;
+  return `<div class="dlg-angebot">
+    <div class="br2" style="color:#c7cbd1"><b>${esc(a.gehalt_label || '')}</b><span>They ask</span><span>Your offer</span></div>
+    ${reihe('gaji', 'Wage rise', a.forderung_wort || 'a real rise', pct(angGehalt), angGehalt >= 20, "angBaris='gaji';laden()")}
+    ${reihe('lama', 'Contract', (a.ziel_jahre || 3) + ' yr', angJahre + ' yr', angJahre === (a.ziel_jahre || 3), "angBaris='lama';laden()")}
+    ${gefordert.map((k) => reihe(k.key, k.label, 'Included', angKarten.includes(k.key) ? 'Yes' : 'No',
+      angKarten.includes(k.key), `karteUmschalten(${JSON.stringify(k.key)})`)).join('')}
+    ${edit}
+    <span class="klein" style="color:#c7cbd1">Sweeteners · pick up to 4 cards in total</span>
+    <div class="chipx">${andere.map((k) => `<button class="${angKarten.includes(k.key) ? 'an' : ''}" title="${esc(k.detail)}"
+      onclick="karteUmschalten(${JSON.stringify(k.key)})">${esc(k.label)}</button>`).join('')}</div>
+    <button class="senden" onclick="angebotSenden(this)">Put offer on the table</button>
+  </div>`;
+}
 // Dialogue scene: flat SVG room in s.farbe, the partner, a speech bubble, a
 // meter and the choices. Fits 666x294 landscape without scrolling (see .dlg).
 function dialogSeite(s) {
@@ -816,10 +1243,10 @@ function dialogSeite(s) {
       <div class="dlg-blase"><p>${esc(s.text || 'No dialogue is open right now.')}</p></div>
       ${meter ? `<div class="dlg-meter"><span>${esc(meter.label || 'Mood')}</span> <b>${wert}</b>
         <div class="balken"><i style="width:${wert}%"></i></div></div>` : ''}
-      <div class="dlg-opts"${Math.max(optionen.length, starts.length) > 4 ? ' style="grid-template-columns:repeat(3,1fr)"' : ''}>${optionen.length
+      ${s.angebot ? angebotTisch(s.angebot) : `<div class="dlg-opts"${Math.max(optionen.length, starts.length) > 4 ? ' style="grid-template-columns:repeat(3,1fr)"' : ''}>${optionen.length
         ? optionen.map((o) => `<button onclick="dialogWahl(${esc(JSON.stringify(o.key ?? ''))},this)">${esc(o.label || o.key || '')}</button>`).join('')
         : starts.length ? starts.map((a) => `<button onclick="dialogStart(${esc(JSON.stringify(a))},this)">${esc(startName(a))}</button>`).join('')
-        : '<button onclick="zurueck()">Back</button>'}</div>
+        : '<button onclick="zurueck()">Back</button>'}</div>`}
     </div></div>`;
 }
 function presse(p) {
@@ -842,28 +1269,93 @@ function presse(p) {
   return h;
 }
 function zentrale(s) {
-  // Hub, three columns in landscape: news & next match | league | the rest.
-  const kol = ['', '', ''];
-  if (s.derby) kol[0] += `<div class="hero-rot tippbar" onclick="zeige('fans')"><div class="klein" style="color:#ffd7db">${esc(s.derby.name).toUpperCase()} · IN ${s.derby.tage} DAYS · HEAT ${s.derby.hitze}</div><div class="gross">DERBY vs ${esc(s.derby.gegner)}</div><p>The city is talking about nothing else.</p></div>`;
-  if (s.schlagzeile) kol[0] += `<div class="artikel dunkel tippbar" onclick="zeige('medien')"><div class="artikel-kopf"><span>${esc(s.schlagzeile.medium)}</span></div><div class="artikel-titel">${esc(s.schlagzeile.kopf)}</div><p>${esc(s.schlagzeile.text)}</p></div>`;
-  if (s.naechstes) kol[0] += `<div class="karte tippbar" onclick="zeige('spieltag')"><h2>${kopf.spiel_heute ? 'Matchday today' : 'Next match'}</h2><div class="zeile"><div><img class="gwappen" src="/img/verein/${s.naechstes.gid}" onerror="this.remove()"><div class="gross">${s.naechstes.heim ? 'vs' : '@'} ${esc(s.naechstes.gegner)}</div><div class="klein">${esc(s.naechstes.datum)} · in ${s.naechstes.tage} days</div></div></div></div>`;
-  kol[1] += `<div class="karte"><h2>${esc(s.liga)}</h2><div class="zeile"><div class="gross">Position ${s.platz}</div><div class="klein">Goal: ${esc(s.ziel_wort)} (position ${s.ziel})</div></div>
-    <div class="zeile"><span>Board</span><span>${s.vertrauen}</span></div><div class="balken"><i style="width:${s.vertrauen}%"></i></div>
-    <div class="zeile"><span>Fans</span><span>${s.fans}</span></div><div class="zeile"><span>Balance</span><span>${esc(s.kasse)}</span></div><div class="zeile"><span>Transfer budget</span><span>${esc(s.budget)}</span></div></div>`;
-  if (s.letzte.length) kol[2] += `<div class="karte"><h2>Recent matches</h2>${s.letzte.map((x) => `<div class="zeile"><span>${x.heim ? 'vs' : '@'} ${esc(x.gegner)}</span><span class="pill" style="background:${x.tore > x.gegentore ? 'var(--gut)' : x.tore < x.gegentore ? 'var(--problem)' : 'var(--achtung)'}">${x.tore}:${x.gegentore}</span></div>`).join('')}</div>`;
-  if (s.wichtig.length) kol[2] += `<div class="karte"><h2>Waiting for you</h2>${s.wichtig.map((m) => `<div class="zeile" onclick="offen[${m.id}]=1;zeige('post')"><span>${esc(m.titel)}</span><span class="klein">${esc(m.von)}</span></div>`).join('')}</div>`;
-  if (!lanskap()) return kol.join('');
-  return `<div class="hub">${kol.map((k, i) => `<div class="gulir" data-g="h${i}">${k}</div>`).join('')}</div>`;
+  // Redesign hub: hero position card + need-you (left), next-match duel +
+  // Latest (middle), league table with tap-to-compare (right). All real data:
+  // position/form/board/fans/media, headline, results, table with zones.
+  const tabelle = s.tabelle || [];
+  const eigen = tabelle.find((z) => z.eigen) || { platz: s.platz, pkt: 0, verein: kopf.verein };
+  const gewaehlt = tabelle.find((z) => z.platz === hubKlub) || eigen;
+  const beda = gewaehlt.pkt - eigen.pkt;
+  const kalimat = gewaehlt.eigen ? 'Your season so far · goal: ' + s.ziel_wort + ' (' + s.ziel + ')'
+    : beda > 0 ? beda + ' points behind ' + gewaehlt.verein
+    : beda < 0 ? -beda + ' points ahead of ' + gewaehlt.verein : 'Level with ' + gewaehlt.verein;
+  const letzte = s.letzte || [];
+  const formBalken = letzte.slice(0, 5).map((x) => x.tore > x.gegentore ? 'W' : x.tore < x.gegentore ? 'L' : 'D');
+  const punkte = letzte.map((x) => x.tore > x.gegentore ? 3 : x.tore === x.gegentore ? 1 : 0);
+  let summe = 0; const kurve = punkte.map((v) => (summe += v));
+  const maxK = Math.max(3, ...kurve);
+  const graf = kurve.length > 1 ? `<svg class="graf" viewBox="0 0 300 70" preserveAspectRatio="none" aria-label="Points from recent matches">
+    <polyline points="${kurve.map((v, i) => (8 + i * 284 / (kurve.length - 1)) + ',' + (64 - v / maxK * 54)).join(' ')}"
+      fill="none" stroke="#fff" stroke-width="3" vector-effect="non-scaling-stroke"/></svg>` : '';
+  const tangga = tabelle.length ? `<div class="tangga" style="grid-template-columns:repeat(${tabelle.length},1fr)">${tabelle.map((z) =>
+    `<i class="${z.eigen ? 'me' : z.platz <= 5 ? 'pl' : ''}"></i>`).join('')}</div>` : '';
+  const links = `<section class="pan hero">
+      <div class="atas"><span class="no1">${ordinal(s.platz)}</span>
+        <img class="gwappen" style="width:52px;height:52px;float:none" src="/img/verein/${kopf.vid}" onerror="this.remove()"></div>
+      <div class="gap">${esc(kalimat)}</div>
+      <span class="klein" style="color:#f3d9de">${esc(s.liga)} · ${s.teams} teams · balance ${esc(s.kasse)} · transfer ${esc(s.budget)}</span>
+      ${tangga}${graf}
+      ${statZeile('Board', s.vertrauen, 100)}${statZeile('Fans', s.fans, 100)}
+      ${s.medien !== undefined ? statZeile('Media', s.medien, 100) : ''}
+      <div class="stat-zeile"><span class="lbl" style="color:#f3d9de">Form</span>
+        <span class="fm">${formBalken.map((f) => `<i class="${f}"></i>`).join('')}</span><b>${formBalken.join(' ') || '—'}</b></div>
+    </section>
+    <section class="pan"><h3>Need you</h3>
+      ${(s.wichtig || []).length ? s.wichtig.map((m) => `<button class="kabar" onclick="offen[${m.id}]=1;zeige('post')"><span>★ ${esc(m.titel)}</span><b>${esc(m.von)}</b></button>`).join('')
+        : '<div class="klein">Nothing waiting. The office is quiet.</div>'}
+      ${s.derby ? `<button class="kabar" onclick="zeige('fans')"><span>★ DERBY vs ${esc(s.derby.gegner)}</span><b>${s.derby.tage}d · heat ${s.derby.hitze}</b></button>` : ''}
+    </section>`;
+  const mitte = `${s.naechstes ? `<section class="pan"><h3>${kopf.spiel_heute ? 'Matchday today' : 'Next match'} · ${esc(s.naechstes.datum)} · in ${s.naechstes.tage}d</h3>
+      <div class="duel"><span><img src="/img/verein/${kopf.vid}" onerror="this.remove()"><b>${esc(kopf.verein)}</b></span>
+      <span class="vs">VS</span>
+      <span><img src="/img/verein/${s.naechstes.gid}" onerror="this.remove()"><b>${esc(s.naechstes.gegner)}</b></span></div>
+      <div class="klein" style="text-align:center">${s.naechstes.heim ? 'Home' : 'Away'}${s.naechstes.wettbewerb ? ' · ' + esc(s.naechstes.wettbewerb) : ''}</div>
+      <div class="knoepfe"><button class="haupt" style="flex:1" onclick="zeige('taktik')">Line-up</button>
+      <button style="flex:1" onclick="zeige('spieltag')">Matchday</button>
+      <button style="flex:1" onclick="dialogStart('interview_vor',this)">Interview</button></div></section>` : ''}
+    <section class="pan" style="flex:1;overflow-y:auto"><h3>Latest</h3>
+      ${s.schlagzeile ? `<button class="kabar" onclick="zeige('medien')"><span>${esc(s.schlagzeile.kopf)}</span><b>${esc(s.schlagzeile.medium)}</b></button>` : ''}
+      ${letzte.slice(0, 5).map((x) => `<button class="kabar" onclick="zeige('analyse')"><span>${x.heim ? 'Home' : 'Away'} · ${esc(x.gegner)}</span><b>${x.tore}:${x.gegentore}</b></button>`).join('')
+        || '<div class="klein">No matches played yet.</div>'}
+      <button class="kabar" onclick="zeige('analyse')"><span>Why the last match went that way</span><b>›</b></button>
+    </section>`;
+  const rechts = `<section class="pan liga2"><h3>${esc(s.liga)} · tap a club to compare</h3>
+    <div class="gulir2" data-g="hubtab">${tabelle.map((z) => {
+      const zone = z.platz <= 2 ? '#e8b844' : z.platz <= 5 ? '#4aa3ff' : z.platz > tabelle.length - 3 ? '#ff5a5f' : 'transparent';
+      return `<button class="klub ${z.eigen ? 'me' : ''} ${gewaehlt.platz === z.platz ? 'pilih' : ''}" style="--z:${zone}"
+        onclick="hubKlub=${z.platz};laden()"><span>${z.platz}</span><span>${esc(z.verein)}</span>
+        <span class="klein">${z.sp} · ${esc(z.tore)}</span><b>${z.pkt}</b></button>`;
+    }).join('') || '<div class="klein">No table yet.</div>'}</div></section>`;
+  if (!lanskap()) return `<div class="layar" style="height:auto">${links}${mitte}${rechts}</div>`;
+  return `<div class="layar mp span2"><div class="col">${links}</div><div class="col">${mitte}</div><div class="col">${rechts}</div></div>`;
 }
 function mehrKnopf(key, gesamt) {
   const limit = listeLimit[key] || 25;
   return gesamt > limit ? `<div class="knoepfe"><button onclick="listeLimit['${key}']=${limit + 25};laden()">Show more (${gesamt - limit} more)</button></div>` : '';
 }
 function post(s) {
-  return `<div class="karte"><h2>Inbox</h2>${s.liste.slice(0, listeLimit.post || 25).map((m) => `<div class="post zeile ${m.gelesen ? '' : 'neu'} ${offen[m.id] ? 'offen' : ''}" style="display:block" onclick="aufklappen(${m.id}, ${m.gelesen})">
-    <div style="display:flex;justify-content:space-between;gap:8px"><span class="titel">${m.gelesen ? '' : '● '}${esc(m.titel)}</span><span class="klein">${esc(m.datum)}</span></div>
-    <div class="klein">${esc(m.von)} · ${esc(m.bereich)}${m.stufe >= 2 ? ` · <b>${esc(m.stufe_wort)}</b>` : ''}${m.frist_tage != null ? ` · ${m.frist_tage === 0 ? 'due today' : 'due in ' + m.frist_tage + 'd'}` : ''}${m.pflicht === 2 ? ' · must decide' : m.pflicht === 1 ? ' · should decide' : ''}</div><div class="text">${esc(m.text)}</div>
+  // Redesign inbox: message list left, the open letter right; options and
+  // delegation stay exactly as the engine sends them.
+  const liste = s.liste.slice(0, listeLimit.post || 25);
+  const aktiv = liste.find((m) => m.id === postWahl) || liste.find((m) => offen[m.id]) || liste[0];
+  const kopfZeile = (m) => `<div style="display:flex;justify-content:space-between;gap:8px">
+    <span class="titel">${m.gelesen ? '' : '● '}${m.stufe >= 2 ? '★ ' : ''}${esc(m.titel)}</span><span class="klein">${esc(m.datum)}</span></div>
+    <div class="klein">${esc(m.von)} · ${esc(m.bereich)}${m.stufe >= 2 ? ` · <b>${esc(m.stufe_wort)}</b>` : ''}${m.frist_tage != null ? ` · ${m.frist_tage === 0 ? 'due today' : 'due in ' + m.frist_tage + 'd'}` : ''}${m.pflicht === 2 ? ' · must decide' : m.pflicht === 1 ? ' · should decide' : ''}</div>`;
+  const detail = aktiv ? `<section class="pn"><span class="besar">${esc(aktiv.titel)}</span>
+    <span class="klein">From ${esc(aktiv.von)} · ${esc(aktiv.datum)}</span>
+    <p style="white-space:pre-wrap">${esc(aktiv.text)}</p>
+    ${(aktiv.optionen.length || aktiv.delegierbar) ? `<div class="knoepfe">${aktiv.optionen.map((o) =>
+      `<button class="haupt" onclick="befehl({befehl:'post_entscheiden',id:${aktiv.id},wahl:${o.wahl},ja:${o.ja !== false}},this)">${esc(o.text)}</button>`).join('')}
+      ${aktiv.delegierbar ? `<button onclick="befehl({befehl:'post_delegieren',id:${aktiv.id}},this)">Delegate to assistant</button>` : ''}</div>` : ''}
+    </section>` : '<section class="pn"><span class="besar">Inbox empty</span><p>Nothing waiting.</p></section>';
+  const links = `<section class="pn"><h3 style="margin:0">Inbox</h3>${liste.map((m) =>
+    `<button class="msg ${aktiv && m.id === aktiv.id ? 'an' : ''}" onclick="postWahl=${m.id};offen[${m.id}]=1;${m.gelesen ? 'laden()' : `befehl({befehl:'post_gelesen',id:${m.id}})`}">${kopfZeile(m)}</button>`).join('')}
+    ${mehrKnopf('post', s.liste.length)}</section>`;
+  if (!lanskap()) return `<div class="karte"><h2>Inbox</h2>${liste.map((m) =>
+    `<div class="post zeile ${m.gelesen ? '' : 'neu'} ${offen[m.id] ? 'offen' : ''}" style="display:block" onclick="aufklappen(${m.id}, ${m.gelesen})">
+    ${kopfZeile(m)}<div class="text">${esc(m.text)}</div>
     ${offen[m.id] && (m.optionen.length || m.delegierbar) ? `<div class="knoepfe">${m.optionen.map((o) => `<button class="haupt" onclick="event.stopPropagation();befehl({befehl:'post_entscheiden',id:${m.id},wahl:${o.wahl},ja:${o.ja !== false}},this)">${esc(o.text)}</button>`).join('')}${m.delegierbar ? `<button onclick="event.stopPropagation();befehl({befehl:'post_delegieren',id:${m.id}},this)">Delegate to assistant</button>` : ''}</div>` : ''}</div>`).join('')}${mehrKnopf('post', s.liste.length)}</div>`;
+  return `<div class="layar dua span2">${links}${detail}</div>`;
 }
 function aufklappen(id, gelesen) { offen[id] = !offen[id]; if (!gelesen) befehl({ befehl: 'post_gelesen', id }); else laden(); }
 let pilihPemainId = null, takPanel = 0;
@@ -878,7 +1370,8 @@ function kader(s) {
   // Landscape: squad table with a player detail panel beside it.
   const d = s.liste.find((p) => p.p === pilihPemainId) || s.liste[0];
   const baris = s.liste.map((p) => `<div class="br ${d && p.p === d.p ? 'pilih' : ''}" onclick="pilihPemain(${p.p})"><span class="pos">${esc(p.pos)}</span><span>${esc(p.name)}${p.elf ? ' ⚽' : ''}${p.verletzt ? ' ✚' : ''}</span><span>${p.alter}</span><span>${p.fitness}</span><span>${p.moral}</span><span>${p.note || '–'}</span><span class="pill">${p.staerke}</span></div>`).join('');
-  const info = d ? `<div class="karte"><h2>${esc(d.name)}</h2><div class="klein">${esc(d.pos)}, ${d.alter} years${d.verletzt ? ', out ' + d.verletzt + ' days' : ''}${d.sperre ? ', ' + esc(d.sperre) : ''}</div>
+  const trikot = d ? `<svg class="kaus" viewBox="0 0 80 74" aria-hidden="true"><path d="M22 4L4 16l8 17 8-4v41h40V29l8 4 8-17L58 4Q40 18 22 4Z" fill="var(--verein)" stroke="#fff" stroke-width="2"/><path d="M34 14h12v56H34Z" fill="#14090c"/><text x="40" y="47" text-anchor="middle" font-size="22" font-weight="800" fill="#fff">${d.staerke}</text></svg>` : '';
+  const info = d ? `<div class="karte"><h2>${esc(d.name)}</h2>${trikot}<div class="klein">${esc(d.pos)}, ${d.alter} years${d.verletzt ? ', out ' + d.verletzt + ' days' : ''}${d.sperre ? ', ' + esc(d.sperre) : ''}</div>
     ${[['Ability', d.staerke], ['Potential', d.potenzial], ['Fitness', d.fitness], ['Morale', d.moral], ['Appearances', d.spiele], ['Goals', d.tore], ['Value', d.wert], ['Contract to', d.vertrag]].map(([a, b]) => `<div class="zeile"><span>${a}</span><b>${b}</b></div>`).join('')}
     <button class="haupt" style="width:100%" onclick="spielerOeffnen(${d.p})">Open profile</button></div>` : '';
   return `<div class="skuad"><div class="gulir tbl" data-g="sq"><div class="br jud"><span>Pos</span><span>Name</span><span>Age</span><span>Fit</span><span>Mor</span><span>Rat</span><span>Abi</span></div>${baris}</div>
@@ -1093,26 +1586,37 @@ function ffpSeite(s) {
   const bar = (label, wert, grenze, ok, einheit) => {
     const anteil = grenze ? Math.min(100, wert / grenze * 100) : Math.min(100, wert);
     const farbe = !ok ? 'var(--problem)' : (grenze && wert > grenze * 0.95) ? 'var(--achtung)' : 'var(--gut)';
-    return `<div class="zeile"><span>${label}</span><span><b style="color:${farbe}">${wert}${einheit}</b>${grenze ? ' <span class="klein">/ ' + grenze + einheit + ' allowed</span>' : ''}</span></div>
-      <div class="balken"><i style="width:${anteil}%;background:${farbe}"></i></div>`;
+    return statZeile(label, anteil, 100, wert + einheit + (grenze ? ' / ' + grenze + einheit : ''), farbe);
   };
-  let h = `<div class="karte"><h2>Financial Fair Play</h2>
-    <div class="zeile"><span>Status</span><span class="pill" style="background:${s.stufe === 0 ? 'var(--gut)' : 'var(--problem)'};color:#fff">${esc(s.stand)}</span></div>
-    ${s.sperre_tage ? `<p style="color:var(--problem)">🛑 Transfer embargo: ${s.sperre_tage} days left. Free agents may sign but cannot be registered until it ends.</p>` : ''}
-    ${s.nicht_registriert.length ? `<p style="color:var(--problem)">Not registered: ${s.nicht_registriert.map(esc).join(', ')}</p>` : ''}
-    ${s.vergleich ? `<p style="color:var(--achtung)">⚖️ Settlement: squad cost must be at most ${s.vergleich.ziel}% in ${esc(s.vergleich.bis)}.</p>` : ''}
-    ${bar('Squad cost (wages + spread fees)', s.quote, s.grenze, s.quote_ok, '%')}
-    <div class="fakten"><div class="zeile"><span class="klein">Revenue</span><span>${esc(s.umsatz)}</span></div>
-    <div class="zeile"><span class="klein">Wages</span><span>${esc(s.gehaelter)}</span></div>
-    <div class="zeile"><span class="klein">Spread fees</span><span>${esc(s.abschreibung)}</span></div>
-    <div class="zeile"><span class="klein">Result this season</span><span style="color:${s.ergebnis_positiv ? 'var(--gut)' : 'var(--problem)'}">${esc(s.ergebnis)}</span></div></div></div>`;
-  h += `<div class="karte"><h2>Three-year loss</h2>
+  let h = `<div class="layar tiga span2" style="grid-auto-rows:minmax(0,1fr)"><div class="col"><div class="karte kompakt"><h2>Financial Fair Play
+      <span class="pill" style="background:${s.stufe === 0 ? 'var(--gut)' : 'var(--problem)'};color:#fff">${esc(s.stand)}</span></h2>
+    ${s.sperre_tage ? `<p style="color:var(--problem);margin:4px 0">🛑 Transfer embargo: ${s.sperre_tage} days left. Free agents may sign but cannot be registered until it ends.</p>` : ''}
+    ${s.nicht_registriert.length ? `<p style="color:var(--problem);margin:4px 0">Not registered: ${s.nicht_registriert.map(esc).join(', ')}</p>` : ''}
+    ${s.vergleich ? `<p style="color:var(--achtung);margin:4px 0">⚖️ Settlement: squad cost must be at most ${s.vergleich.ziel}% in ${esc(s.vergleich.bis)}.</p>` : ''}
+    <div class="mini-grid">
+      ${miniKarte('Squad cost', s.quote + '%', s.grenze ? 'limit ' + s.grenze + '%' : 'no limit')}
+      ${miniKarte('Revenue', s.umsatz)}
+      ${miniKarte('Wages', s.gehaelter)}
+      ${miniKarte('Spread fees', s.abschreibung)}
+      ${miniKarte('Result', s.ergebnis, s.ergebnis_positiv ? 'in the black' : 'in the red')}
+      ${miniKarte('3-year loss', s.verlust, s.verlust_grenze ? 'allowed ' + s.verlust_grenze : '')}
+    </div>
+    <div class="zeile"><span>Squad cost limit</span><b>${s.quote}%${s.grenze ? ' of ' + s.grenze + '%' : ''}</b></div>
+    <div class="ukur"><i style="width:${Math.min(100, s.quote)}%;background:${s.quote_ok ? 'var(--gut)' : 'var(--achtung)'}"></i>${s.grenze ? `<u style="left:${Math.min(100, s.grenze)}%"></u>` : ''}</div>
+    ${bar('Squad cost', s.quote, s.grenze, s.quote_ok, '%')}
+    ${statZeile('Wages / revenue', s.gehaelter_quote || 0, 100, (s.gehaelter_quote || 0) + '%', 'var(--akzent)')}
+    ${statZeile('Fees / revenue', s.abschreibung_quote || 0, 100, (s.abschreibung_quote || 0) + '%', 'var(--achtung)')}
+  </div>`;
+  h += `</div><div class="col"><div class="karte kompakt"><h2>Three-year loss</h2>
     <div class="zeile"><span>Completed seasons</span><span><b style="color:${s.verlust_ok ? 'var(--gut)' : 'var(--problem)'}">${esc(s.verlust)}</b>${s.verlust_grenze ? ' <span class="klein">/ ' + esc(s.verlust_grenze) + ' allowed</span>' : ''}</span></div>
     <div class="zeile"><span>Projected with this season</span><span><b style="color:${s.prognose_ok ? 'var(--gut)' : 'var(--problem)'}">${esc(s.prognose_verlust3)}</b>${s.prognose_verlust_grenze ? ' <span class="klein">/ ' + esc(s.prognose_verlust_grenze) + ' allowed</span>' : ''}</span></div>
     ${s.jahre.length ? s.jahre.map((j) => `<div class="zeile"><span>${esc(j.saison)}</span><span style="color:${j.positiv ? 'var(--gut)' : 'var(--problem)'}">${esc(j.ergebnis)}</span><span class="klein">revenue ${esc(j.umsatz)}</span></div>`).join('') : '<div class="klein">No completed season in the account yet.</div>'}
     <div class="klein">Fees count spread over the contract years. A sale counts with its profit over the book value. Building work and loans do not count.</div></div>`;
-  if (s.ki.length) h += `<div class="karte"><h2>Other clubs in breach</h2>${s.ki.map((k) => `<div class="zeile"><span>${esc(k.verein)}</span><span class="klein">${k.sperre_tage ? 'embargo, ' + k.sperre_tage + 'd left' : 'fined'}</span></div>`).join('')}</div>`;
-  return h;
+  h += '</div><div class="col">';
+  if (s.ki.length) h += `<div class="karte kompakt"><h2>Other clubs in breach</h2>${s.ki.map((k) =>
+    statZeile(k.verein, k.stufe * 33, 100, k.sperre_tage ? 'embargo ' + k.sperre_tage + 'd' : 'fined', 'var(--problem)')).join('')}</div>`;
+  else h += '<div class="karte kompakt"><h2>Other clubs in breach</h2><div class="klein">Nobody else is in breach right now.</div></div>';
+  return h + '</div></div>';
 }
 function akademie(s) {
   const zeile = (p) => `<div class="zeile"><div style="flex:1" class="tippbar" onclick="spielerOeffnen(${p.p})"><span class="pos">${esc(p.pos)}</span>${esc(p.name)}${p.gast ? ' · trains with first team' : ''}
@@ -1374,7 +1878,9 @@ function trainingZelle(tag, slot) {
   befehl({ befehl: 'training_zelle', tag, slot, einheit, stufe });
 }
 function training(s) {
-  let h = `<div class="karte"><h2>Training week</h2>
+  let h = `<div class="karte span2"><h2>Load this week</h2><div class="minggu">${s.tage.map((tg, d) =>
+    `<div><i style="height:${Math.min(90, s.last[d])}%"></i><b>${esc(tg.tag)}</b><span class="klein">${s.last[d]}</span></div>`).join('')}</div></div>`;
+  h += `<div class="karte"><h2>Training week</h2>
     <div class="klein">Coaching quality ${s.training_qualitaet}. ${s.co ? 'Your assistant runs training; editing a day takes it back.' : 'You run training yourself.'}</div>
     <div class="knoepfe"><button class="${s.co ? 'haupt' : ''}" onclick="befehl({befehl:'co_training',an:${!s.co}},this)">${s.co ? 'Assistant in charge' : 'Delegate to assistant'}</button></div>
     <div class="knoepfe">${s.vorlagen.map((v) => `<button onclick="befehl({befehl:'trainingswoche',id:'${v.id}'},this)">${esc(v.name)}</button>`).join('')}</div></div>`;
@@ -1506,14 +2012,22 @@ function artikelKarte(a, gross) {
     <p>${esc(a.text)}</p></div>`;
 }
 function medienSeite(s) {
-  let h = `<div class="karte"><h2>Media</h2>
+  let h = `<div class="layar tiga span2" style="grid-auto-rows:minmax(0,1fr)"><div class="col"><div class="karte kompakt"><h2>Media <span class="klein">the room in numbers</span></h2>
+    <div class="mini-grid">
+      ${miniKarte('Media image', s.medienbild)}
+      ${miniKarte('Fans', s.fans)}
+      ${miniKarte('Board', s.vorstand)}
+      ${miniKarte('Headlines', (s.artikel || []).length)}
+      ${miniKarte('Rumours', (s.geruechte || []).length)}
+      ${miniKarte('Sagas', (s.sagen || []).length)}
+    </div>
+    ${statZeile('Media image', s.medienbild, 100)}
+    ${statZeile('Fans', s.fans, 100)}
+    ${statZeile('Board', s.vorstand, 100)}
     ${lanskap() ? '' : '<div class="seg"><button class="an">Press</button><button onclick="zeige(\'zeitung\')">Newspaper</button></div>'}
     <div class="seg" style="margin-top:6px"><button class="an">Headlines</button>
       <button onclick="befehl({befehl:'presse_start'},this)">Press conference</button></div>
     <div class="seg" style="margin-top:6px">${MED_FILTER.map(([f, name]) => `<button class="${medFilter === f ? 'an' : ''}" onclick="medFilter='${f}';laden()">${name}</button>`).join('')}</div>
-    <div class="zeile"><span>Media image</span><span>${s.medienbild}</span></div>
-    <div class="zeile"><span>Fans</span><span>${s.fans}</span></div>
-    <div class="zeile"><span>Board</span><span>${s.vorstand}</span></div>
     ${s.wirkung ? `<p class="klein">${esc(s.wirkung)}</p>` : ''}
     ${s.angebot ? `<div class="hero-rot"><div class="gross">Interview invitation</div><p>${esc(s.angebot.name)} wants to talk to you.</p>
       <div class="knoepfe"><button onclick="befehl({befehl:'interview_antwort',ja:true},this)">Accept</button>
@@ -1523,15 +2037,22 @@ function medienSeite(s) {
          <button onclick="zeige('zeitung')">Newspaper</button></div>
          ${s.naechste_pk ? `<div class="klein">Next press conference: ${esc(s.naechste_pk)}, the day before the next match.</div>` : ''}`}
     </div>`;
+  h += '</div><div class="col" style="overflow-y:auto">';
   const liste = s.artikel.filter((a) => medFilter === 'alle' || (medFilter === 'transfer' && a.transfer) || (medFilter === 'eigen' && a.eigen) || (medFilter === 'liga' && a.liga));
   h += liste.length ? artikelKarte(liste[0], true) + liste.slice(1).map((a) => artikelKarte(a, false)).join('')
     : '<div class="karte"><p>No headlines in this filter yet.</p></div>';
+  h += '</div><div class="col" style="overflow-y:auto">';
   if (s.meistgelesen.length) h += `<div class="karte"><h2>Most read</h2>${s.meistgelesen.map((a, i) => `<div class="zeile"><span><b style="color:var(--rot)">${i + 1}</b> ${esc(a.kopf)}</span><span class="klein">${esc(a.medium)}</span></div>`).join('')}</div>`;
-  h += `<div class="karte"><h2>Rumour mill</h2>${s.geruechte.length ? s.geruechte.map((g) => `<div class="zeile"><span>${'●'.repeat(Math.min(5, (g.vertrauen || 2)))}<span style="opacity:.25">${'●'.repeat(Math.max(0, 5 - (g.vertrauen || 2)))}</span> ${esc(g.kopf)} <span class="klein">(confidence ${g.vertrauen || 2}/5)</span>${g.dementi ? ' <span class="klein">(denied)</span>' : ''}</span><span class="klein">${esc(g.medium || '')}</span></div>`).join('') : '<div class="klein">Nothing is brewing right now.</div>'}</div>`;
+  h += `<div class="karte kompakt"><h2>Rumour mill <span class="klein">public confidence</span></h2>${s.geruechte.length ? s.geruechte.map((g) =>
+    statZeile(g.kopf + (g.dementi ? ' (denied)' : ''), (g.vertrauen || 2) * 20, 100, (g.vertrauen || 2) + '/5', 'var(--achtung)')).join('')
+    : '<div class="klein">Nothing is brewing right now.</div>'}</div>`;
   if (s.sagen.length) h += `<div class="karte"><h2>Running sagas</h2>${s.sagen.map((g) => `<div class="zeile"><div style="flex:1">${esc(g.name)} <span class="klein">· ${g.anzahl} stories${g.transfer ? ' · transfer saga' : ''}</span><div class="klein">${esc(g.letzte)}</div></div></div>`).join('')}</div>`;
-  if (s.journalisten.length) h += `<div class="karte"><h2>The press pack</h2>${s.journalisten.map((j) => `<div class="zeile"><div style="flex:1">${esc(j.name)}<div class="klein">${esc(j.blatt)} · ${['factual', 'tabloid', 'friendly', 'critical'][j.stil % 4]}</div></div><span class="pill" style="background:${j.haltung > 15 ? 'var(--gut)' : j.haltung < -15 ? 'var(--problem)' : 'var(--achtung)'};color:#fff">${j.haltung > 0 ? '+' : ''}${j.haltung}</span></div>`).join('')}
-    <div class="klein">Their stance towards you moves with your answers. Friendly journalists amplify a good line; critical ones sharpen a bad one.</div></div>`;
-  return h;
+  if (s.journalisten.length) h += `<div class="karte kompakt"><h2>The press pack <span class="klein">stance towards you</span></h2>${s.journalisten.map((j) =>
+    statZeile(j.name, j.haltung + 50, 100, (j.haltung > 0 ? '+' : '') + j.haltung,
+      j.haltung > 15 ? 'var(--gut)' : j.haltung < -15 ? 'var(--problem)' : 'var(--achtung)')
+    + `<div class="klein" style="margin:-2px 0 3px 81px">${esc(j.blatt)} · ${['factual', 'tabloid', 'friendly', 'critical'][j.stil % 4]}</div>`).join('')}
+    <div class="klein">Friendly journalists amplify a good line; critical ones sharpen a bad one.</div></div>`;
+  return h + '</div></div>';
 }
 function zeitungSeite(s) {
   return `<div class="karte zeitung">
@@ -1596,7 +2117,16 @@ function fansSeite(s) {
 }
 const AWARD_NAME = { ballon: "Ballon d'Or", kopa: 'Kopa Trophy (U21)', yashin: 'Yashin Trophy (goalkeepers)', mueller: 'Müller Trophy (top scorer)' };
 function awardsSeite(s) {
-  let h = `<div class="karte"><h2>Awards</h2><p class="klein">The gala is on day ${s.gala_tag} of the season${s.heute_tag < s.gala_tag ? ' — in ' + (s.gala_tag - s.heute_tag) + ' days' : ''}. The shortlists below are the jury's current race; titles won count double in their eyes.</p></div>`;
+  let h = '';
+  const top = (s.rennen[0] && s.rennen[0].liste || []).slice(0, 3);
+  if (top.length === 3) {
+    const stufe = (p, hoehe, rang) => `<div style="flex:1;text-align:center"><b>${esc(p.name)}</b>
+      <div class="klein">${esc(p.verein)} · ${p.punkte} pts</div>
+      <div style="height:${hoehe}px;background:#c8102e;display:grid;place-items:center;font-size:22px;font-weight:800">${rang}</div></div>`;
+    h += `<div class="karte span2"><h2>${AWARD_NAME[s.rennen[0].kat] || s.rennen[0].kat} · podium</h2>
+      <div style="display:flex;align-items:flex-end;gap:8px">${stufe(top[1], 56, 2)}${stufe(top[0], 88, '★')}${stufe(top[2], 40, 3)}</div></div>`;
+  }
+  h += `<div class="karte"><h2>Awards</h2><p class="klein">The gala is on day ${s.gala_tag} of the season${s.heute_tag < s.gala_tag ? ' — in ' + (s.gala_tag - s.heute_tag) + ' days' : ''}. The shortlists below are the jury's current race; titles won count double in their eyes.</p></div>`;
   for (const r of s.rennen) {
     h += `<div class="karte"><h2>${AWARD_NAME[r.kat] || r.kat}</h2>${r.liste.length ? r.liste.map((p) => `<div class="zeile ${p.eigen ? 'eigen' : ''} tippbar" onclick="spielerOeffnen(${p.p})">
       <span style="width:28px"><b>${p.platz}.</b></span><img class="foto" loading="lazy" src="/img/spieler/${p.fid}" onerror="this.style.visibility='hidden'">
@@ -1766,7 +2296,41 @@ function stadionSeite(s) {
   return h;
 }
 function analyseSeite(s) {
-  let h = erklaerungKarte(s);
+  // Redesign momentum: goal-difference trend as a tappable graph, moments
+  // from the real shot map (minute, scorer, xG), pitch with both teams.
+  let h = '';
+  const l0 = s.letztes;
+  if (l0 && (s.trend || []).length) {
+    const momente = (l0.schusskarte || []).filter((x) => x.aus === 2 || x.xg >= 0.25).slice(0, 6);
+    const aktiv = momente[Math.min(momentWahl ?? momente.length - 1, Math.max(0, momente.length - 1))];
+    const werte = s.trend.map((x) => x.tore - x.gegentore);
+    const maxW = Math.max(2, ...werte.map(Math.abs));
+    const linie = werte.map((v, i) => (i * 600 / Math.max(1, werte.length - 1)) + ',' + (56 - v / maxW * 44)).join(' ');
+    const graf = `<svg viewBox="-12 0 648 112" preserveAspectRatio="none">
+      <path d="M0 56H600" stroke="var(--linie)"/><polyline points="${linie}" fill="none" stroke="#c8102e" stroke-width="3" vector-effect="non-scaling-stroke"/>
+      ${momente.map((m, i) => { const x = m.min * 600 / 90; return `<g onclick="momentWahl=${i};laden()" style="cursor:pointer">
+        <rect x="${x - 18}" y="0" width="36" height="112" fill="#c8102e" opacity="${aktiv === m ? .18 : 0}"/>
+        <text x="${x}" y="108" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor">${m.min}′${m.aus === 2 ? ' ⚽' : ''}</text></g>`; }).join('')}</svg>`;
+    const x0 = aktiv ? 40 + Math.min(120, aktiv.xg * 160) : 100;
+    const rot = [[14,60],[x0-30,18],[x0-36,46],[x0-36,74],[x0-30,102],[x0,45],[x0,75],[x0+30,20],[x0+22,60],[x0+30,100],[x0+52,60]];
+    const blau = [[186,60],[x0+44,18],[x0+46,46],[x0+46,74],[x0+44,102],[x0+14,35],[x0+14,85],[x0-8,60],[x0-18,22],[x0-18,98],[x0-24,70]];
+    const lap = `<svg viewBox="0 0 200 120"><rect width="200" height="120" rx="4" fill="#2f7d4a"/>
+      <path d="M100 0V120M0 35H25V85H0M200 35H175V85H200" fill="none" stroke="#fff" opacity=".5"/>
+      ${rot.map((q) => `<circle cx="${q[0]}" cy="${q[1]}" r="5" fill="#c8102e" stroke="#fff"/>`).join('')}
+      ${blau.map((q) => `<circle cx="${q[0]}" cy="${q[1]}" r="4" fill="#1d4ed8" stroke="#fff"/>`).join('')}
+      <text x="6" y="12" font-size="8" fill="#fff">Us (red) attack →</text></svg>`;
+    h += `<div class="layar mt span2">
+      <section class="karte kompakt graf"><h2>vs ${esc(l0.gegner)} ${l0.tore}:${l0.gegentore}
+        <span class="klein">Above the line: we were on top. Tap a moment.</span></h2>${graf}
+        ${momente.length ? `<div class="menit">${momente.map((m, i) =>
+          `<button class="${aktiv === m ? 'an' : ''}" onclick="momentWahl=${i};laden()">${m.min}′ ${m.aus === 2 ? '⚽' : 'xG ' + m.xg.toFixed(2)}</button>`).join('')}</div>` : ''}</section>
+      <div class="bawah"><section class="karte kompakt">${lap}</section>
+      <section class="karte kompakt"><h2>${aktiv ? aktiv.min + '′ ' + esc(aktiv.name) : 'No big moment recorded'}</h2>
+        <p>${aktiv ? (aktiv.aus === 2 ? 'Goal. ' : 'Big chance, xG ' + aktiv.xg.toFixed(2) + '. ')
+          + 'The explanation below says what worked and what hurt around it.' : 'The shot map has no goal or big chance to tap.'}</p>
+        <div class="knoepfe"><button class="haupt" onclick="zeige('taktik')">Fix tactics</button></div></section></div></div>`;
+  }
+  h += erklaerungKarte(s);
   h += `<div class="karte"><h2>Data hub</h2><div class="zeile"><span>Season</span><span>${s.bilanz.s}W ${s.bilanz.u}D ${s.bilanz.n}L</span></div>
     ${linieSvg(s.trend.map((x) => x.tore - x.gegentore), 'var(--rot)')}
     <div class="klein">Goal difference, last ${s.trend.length} matches: ${s.trend.map((x) => `${x.tore}:${x.gegentore} ${esc(x.gegner)}`).join(' · ')}</div></div>`;
