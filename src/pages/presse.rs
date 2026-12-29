@@ -143,14 +143,9 @@ fn webblog(ui: &mut Ui, v: &mut View, c: &mut Career, y0: f32) {
     ui.card_titled(r2, crate::inhalt::t("ui.blog.geruechte"), Theme::gold());
     // the rumour mill reads the tracked rumours (same source as the phone)
     // and shows the public confidence level — never the hidden truth
-    let mut ger: Vec<(String, u8)> = c.me.geruechte.iter().rev().take(5)
-        .map(|&(p, _, _, dementi)| (format!("{}{}", c.world.players[p].name,
-            if dementi { " (denied)" } else { "" }), c.geruecht_vertrauen(p))).collect();
-    if ger.is_empty() {
-        let gw = |n: &News| ["Gerücht", "baggert", "Spur", "verhandelt", "macht Ernst"].iter().any(|w| n.head.contains(w)); // roh
-        ger = liste.iter().filter(|(n, _)| gw(n)).take(5)
-            .map(|(n, _)| (n.head.clone(), ((n.head.len() + n.day as usize) % 5) as u8)).collect();
-    }
+    let ger: Vec<(String, u8)> = c.geruechte_muehle().into_iter().take(5)
+        .map(|(p, _, dementi, vertrauen)| (format!("{}{}", c.world.players[p].name,
+            if dementi { " (denied)" } else { "" }), vertrauen)).collect();
     if ger.is_empty() { ui.text(crate::inhalt::t("ui.blog.keine_geruechte"), r2.x + 14.0, r2.y + 62.0, 14.0, Theme::text2()); }
     for (k, (kopf, vertrauen)) in ger.iter().enumerate() {
         let ty = r2.y + 62.0 + k as f32 * 30.0;

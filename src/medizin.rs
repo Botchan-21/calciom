@@ -166,6 +166,13 @@ impl Career {
                     let iname = pl.inj_name.clone();
                     let text = format!("{}\n\n{}", crate::tf!("ui.game.hat_sich_verletzt_er_faellt", n, iname, tage), t("bg.entscheidung.verl_rueckfall"));
                     self.msg(1, t("med.vg.absender"), &crate::tf!("ui.game.verletzung", n), &text, Action::None);
+                    // a relapse is remembered: X/media/fans/board quote the
+                    // same fact (full chain when it is long or a star)
+                    let star = self.world.players[p].ovr >= self.club().level - 2.0;
+                    let fakt = format!("{n}: {}", crate::ereignisse::tt("relapse — injured again.", "Rückfall — wieder verletzt."));
+                    self.kette_melden("rueckfall", if tage >= 21 || star { 2 } else { 1 }, Some(p), Some(self.own),
+                        fakt, &["inbox"], (-1.0, -0.5, -0.5));
+                    self.wahl_merken("medizin", "rueckfall", Some(p), 0);
                     self.meldung_art(crate::pages::Art::Verletzung, vec![p]);
                     if !self.schwerer_ausfall(p) { self.msg_sammeln(crate::id("verletzung"), Some(p), &n); }
                 }

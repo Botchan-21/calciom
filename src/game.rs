@@ -1750,6 +1750,7 @@ impl Career {
         let netto = self.wirtschaft_monat();
         self.kredite_monat();
         self.ffp_monat();
+        self.ffp_ki_monat();
         let entl = self.leih_entlastung();
         // the second team runs through our books as its own post: its wages, its income and running costs
         let (zw_gehalt, zw_netto) = self.world.zweite_haushalt(self.own).unwrap_or((0.0, 0.0));
@@ -2743,6 +2744,8 @@ impl Career {
                 nn.text = match g { "geduld_leer" => crate::tf!("ui.game.hat_genug_und_beendet_die", wer), "nicht_ernst" => crate::tf!("ui.game.fuehlt_sich_nicht_ernst_genommen", wer), "druck_geplatzt" => crate::inhalt::t("ui.game.der_druck_ist_nach_hinten_2").into(), _ => crate::inhalt::t("ui.game.das_letzte_angebot_wurde_abgelehnt").into() };
                 let t = nn.text.clone();
                 self.msg(2, crate::inhalt::t("ui.game.transferabteilung"), &crate::tf!("ui.game.verhandlung_mit_gescheitert", name), &t, Action::None);
+                self.deal_geplatzt(p, "", false);
+                self.wahl_merken("deal", "deal_geplatzt", Some(p), 0);
             }
         }
         if !fall.is_empty() { self.live_stimmung(i, &n, wert, fall, arg_bonus); self.live_antwort(i, fall); }
@@ -3214,8 +3217,14 @@ impl Career {
             moves += 1;
             if big {
                 let (nm, bn, sn) = (self.world.players[p].name.clone(), self.world.clubs[buyer].name.clone(), self.world.clubs[seller].name.clone());
-                self.fakt_melden("ki_transfer", 1, Some(p), Some(buyer),
-                    format!("{nm}: {sn} → {bn} ({})", money(fee)), &["media"], (0.0, 0.0, 0.0));
+                if self.world.derby(self.own, buyer).is_some() {
+                    self.fakt_melden("ki_transfer", 2, Some(p), Some(buyer),
+                        format!("{nm}: {sn} → {bn} ({})", money(fee)),
+                        &["x", "media", "fans", "board", "inbox"], (-1.5, 0.5, -0.5));
+                } else {
+                    self.fakt_melden("ki_transfer", 1, Some(p), Some(buyer),
+                        format!("{nm}: {sn} → {bn} ({})", money(fee)), &["media"], (0.0, 0.0, 0.0));
+                }
                 self.news_transfer(&crate::tf!("ui.game.wechselt_zu", nm, bn), &crate::tf!("ui.game.gibt_fuer_ab", sn, nm, money(fee)));
             }
         }
@@ -3256,6 +3265,7 @@ impl Career {
                 }
                 if yes && self.world.players[pid].team == self.own as i32 { self.sell(pid, club, fee); }
                 else if self.world.players[pid].team == self.own as i32 {
+                    self.wahl_merken("angebot", "angebot_abgelehnt", Some(pid), 0);
                     self.freigabe_verweigert(pid);
                     if self.world.players[pid].ps.wunsch { self.streik_pruefen(pid); }
                     if self.world.players[pid].listed { self.moral_wirkung(pid, -4.0, 0, crate::inhalt::t("ui.game.ein_angebot_fuer_ihn_wurde")); }
@@ -3402,7 +3412,7 @@ impl Career {
     pub fn fire(&mut self, why: &str) {
         if !self.feature("entlassung") { return; } // roh
         { let fakt = format!("{} {} {}", self.coach, crate::ereignisse::tt("has been sacked by", "wurde entlassen von"), self.club().name);
-          self.fakt_melden("entlassung", 2, None, Some(self.own), fakt, &["x", "media", "fans", "board"], (-2.0, 1.0, 0.0)); }
+          self.kette_melden("entlassung", 2, None, Some(self.own), fakt, &["inbox", "media"], (-2.0, 1.0, 0.0)); }
         let zahlen = self.entlassung_begruendung();
         self.fired = true;
         self.bleibt_bis = 0;

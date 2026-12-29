@@ -193,7 +193,12 @@ impl Career {
         let basis = v(&format!("sponsor.{}", SPONSOR_ARTEN[art as usize])) * (1.0 + v("sponsor.je_ruf") * self.kraft()) * self.skala() * self.werbung();
         let lz = arr("vereinswelt", "sponsor.laufzeiten");
         let jahre = lz[(z(crate::id("l")) * lz.len() as f64) as usize % lz.len()].as_u64().unwrap() as u32;
-        let jahr = round_money(basis * (0.85 + 0.3 * z(crate::id("h"))));
+        // a sponsor who walked away from this slot is remembered by the
+        // market: the next offers of that kind come in visibly lower
+        let abs = self.abs();
+        let verbrannt = self.geschehen.wahlen.iter().rev()
+            .any(|w| w.art == "sponsor" && w.key == format!("abgelehnt:{art}") && abs.saturating_sub(w.tag) <= 365);
+        let jahr = round_money(basis * (0.85 + 0.3 * z(crate::id("h"))) * if verbrannt { 0.92 } else { 1.0 });
         // a brand of the database that fits the club and is not yet with it (running contracts and open offers);
         // nothing fits the size: any smaller one; nothing at all: a regional partner without a name
         let lg = &self.world.leagues[self.league()];

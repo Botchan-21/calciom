@@ -181,8 +181,14 @@ impl Career {
         pl.wage = fair_wage(pl, lv);
         if fee >= 25e6 {
             let (nm, bn, sn) = (self.world.players[p].name.clone(), self.world.clubs[nach].name.clone(), self.world.clubs[von].name.clone());
-            self.fakt_melden("ki_transfer", 1, Some(p), Some(nach),
-                format!("{nm}: {sn} → {bn} ({})", crate::world::money(fee)), &["media"], (0.0, 0.0, 0.0));
+            if self.world.derby(self.own, nach).is_some() {
+                self.fakt_melden("ki_transfer", 2, Some(p), Some(nach),
+                    format!("{nm}: {sn} → {bn} ({})", crate::world::money(fee)),
+                    &["x", "media", "fans", "board", "inbox"], (-1.5, 0.5, -0.5));
+            } else {
+                self.fakt_melden("ki_transfer", 1, Some(p), Some(nach),
+                    format!("{nm}: {sn} → {bn} ({})", crate::world::money(fee)), &["media"], (0.0, 0.0, 0.0));
+            }
         }
         self.strom_log.push((p, von, nach, fee));
     }

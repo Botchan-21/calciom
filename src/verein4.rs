@@ -194,7 +194,10 @@ impl Career {
                 // one open takeover event, settled when it completes (or not)
                 let fakt = format!("{name} {} {}", crate::ereignisse::tt("is circling", "kreist um"), self.club().name);
                 let id = self.welt_ereignis("takeover", 0, 2, None, Some(self.own), fakt.clone());
-                self.kanal_reaktion(id, &["media", "fans", "board"], (-2.0, 2.0, 0.0));
+                // own news + stance inbox below; chain adds X/fans/board
+                self.welt_kanal(id, "media");
+                self.welt_kanal(id, "inbox");
+                self.kanal_reaktion(id, &["x", "fans", "board"], (-2.0, 2.0, 0.0));
                 // your stance is a real choice, remembered against the event
                 self.msg(5, crate::ereignisse::tt("Board", "Vorstand"),
                     crate::ereignisse::tt("A takeover is circling — your stance?", "Eine Übernahme kreist — Ihre Haltung?"),
@@ -259,7 +262,7 @@ impl Career {
         self.welt_aufloesen_art("takeover", 1, "abgeschlossen");
         let fakt = format!("{name} {} {} ({})", crate::ereignisse::tt("has taken over", "hat übernommen"),
             self.club().name, money(summe));
-        self.fakt_melden("takeover", 2, None, Some(self.own), fakt, &["x", "media", "fans", "board"],
+        self.kette_melden("takeover", 2, None, Some(self.own), fakt, &["inbox", "media"],
             ([-4.0, 2.0, 6.0][ambition as usize], 3.0, [0.0, 2.0, 4.0][ambition as usize]));
         self.news(&crate::tf!("ui.b4.uebernahme.fertig", self.club().name.clone()), &crate::tf!("ui.b4.uebernahme.fertig_text", name.clone(), money(summe), t(&format!("ui.b4.owner.{ambition}"))));
         self.msg(5, &name, t("ui.b4.uebernahme.betreff"), &crate::tf!("ui.b4.uebernahme.fertig_text", name, money(summe), t(&format!("ui.b4.owner.{ambition}"))), Action::None);
@@ -310,7 +313,7 @@ impl Career {
         if self.fired { return Err(t("ui.b4.ruecktritt.keiner").into()); }
         let cn = self.club().name.clone();
         { let fakt = format!("{} {} {}", self.coach, crate::ereignisse::tt("has resigned at", "ist zurückgetreten bei"), cn);
-          self.fakt_melden("ruecktritt", 2, None, Some(self.own), fakt, &["x", "media", "fans", "board"], (-1.0, 1.0, -1.0)); }
+          self.kette_melden("ruecktritt", 2, None, Some(self.own), fakt, &["inbox", "media"], (-1.0, 1.0, -1.0)); }
         let rank = self.world.rank_of(self.own);
         let ziel = self.club().goal_pos;
         self.mgr_rep = (self.mgr_rep + if rank <= ziel { 2.0 } else { -3.0 }).clamp(5.0, 100.0);

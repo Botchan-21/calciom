@@ -303,8 +303,9 @@ impl Career {
                     let fakt = format!("{name}: {}", if jung {
                         crate::ereignisse::tt("academy debut.", "Akademie-Debüt.")
                     } else { crate::ereignisse::tt("debut for the club.", "Debüt für den Verein.") });
-                    self.fakt_melden(if jung { "juwel" } else { "debuet" }, 1, Some(p), Some(self.own), fakt,
-                        &["x", "fans"], (1.0, 0.0, 0.0));
+                    let teen = self.world.players[p].age <= 19;
+                    self.kette_melden(if jung { "juwel" } else { "debuet" }, if teen { 2 } else { 1 },
+                        Some(p), Some(self.own), fakt, &["inbox"], (1.0, 0.5, 0.5));
                 }
                 self.msg(0, &co, &titel, &text, Action::Report { pid: p });
                 self.meldung_art(crate::pages::Art::Meilenstein, vec![p]);

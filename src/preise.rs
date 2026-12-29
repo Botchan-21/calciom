@@ -353,10 +353,14 @@ impl Career {
             // X/media/fans/board read this fact (social.rs preise diff too)
             if spieler { self.ehrung_notieren(kat, Some(w), Some(club), format!("{name}: {wer}")); }
             let eigen = club == self.own;
-            self.fakt_melden("preis", if *kat == "ballon" || eigen { 2 } else { 1 },
-                spieler.then_some(w), Some(club), text.clone(),
-                if eigen { &["media", "fans", "board"] } else { &["media"] },
-                if eigen { (2.0, 1.0, 1.0) } else { (0.0, 0.0, 0.0) });
+            if eigen {
+                // own news + summary inbox below; chain adds X/fans/board
+                self.kette_melden("preis", 2, spieler.then_some(w), Some(club), text.clone(),
+                    &["media", "inbox"], (2.0, 1.0, 1.0));
+            } else {
+                self.fakt_melden("preis", if *kat == "ballon" { 2 } else { 1 },
+                    spieler.then_some(w), Some(club), text.clone(), &["media"], (0.0, 0.0, 0.0));
+            }
             self.news_verein(club, &crate::tf!("ui.gala.news", name.clone(), wer), &text);
             if club == self.own || *kat == "ballon" || *kat == "best_spieler" { self.feiern.push(crate::meilensteine::Feier { art: "gala".into(), titel: name, text, spieler: spieler.then_some(w), club: Some(club), stimmen: vec![], ..Default::default() }); } // roh
         }

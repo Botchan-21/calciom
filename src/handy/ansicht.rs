@@ -217,6 +217,8 @@ fn zentrale(c: &Career) -> Value {
 
 fn post(c: &Career) -> Value {
     let cats = crate::game::cats_t();
+    let stufen = crate::vorgang::stufen_t();
+    let abs = c.abs();
     let liste: Vec<Value> = c.inbox.iter().take(60).map(|m| {
         let optionen: Vec<Value> = match &m.action {
             _ if m.done => vec![],
@@ -228,7 +230,10 @@ fn post(c: &Career) -> Value {
         };
         let von = crate::inhalt::anzeige(&m.from).to_string();
         let von = match m.herkunft_text() { Some(h) => crate::tf!("profil.kurz_text", von, h), None => von };
-        json!({"id": m.id, "titel": m.title, "von": von, "text": m.body, "gelesen": m.read, "erledigt": m.done, "datum": crate::date::short(m.season, m.day), "bereich": cats.get(m.cat as usize).copied().unwrap_or(""), "optionen": optionen, "pflicht": m.pflicht})
+        json!({"id": m.id, "titel": m.title, "von": von, "text": m.body, "gelesen": m.read, "erledigt": m.done, "datum": crate::date::short(m.season, m.day), "bereich": cats.get(m.cat as usize).copied().unwrap_or(""), "optionen": optionen, "pflicht": m.pflicht,
+            "stufe": m.stufe, "stufe_wort": stufen.get(m.stufe as usize).copied().unwrap_or(""),
+            "frist_tage": if m.frist > 0 && !m.done { Some(m.frist.saturating_sub(abs)) } else { None },
+            "delegierbar": !m.done && m.action != Action::None && !matches!(m.action, Action::Report { .. })})
     }).collect();
     json!({"liste": liste})
 }
@@ -483,10 +488,24 @@ fn akademie(c: &Career) -> Value {
             "fitness": pl.fit.round(), "moral": pl.morale.round(),
             "spiele": pl.ps.jugend_spiele, "tore": pl.ps.jugend_tore,
             "gehalt": money(pl.wage), "vertrag": crate::date::START_YEAR as u32 + pl.contract_end + 1,
-            "gast": pl.ps.gast})
+            "gast": pl.ps.gast,
+            "mentor": pl.ps.mentor.and_then(|id| c.world.players.iter().find(|x| x.id == id).map(|x| x.name.clone())),
+            "ohne_spiel": pl.ps.ohne_spiel, "u23_stamm": pl.ps.u23_stamm,
+            "kurve": c.kurve_text(p).or_else(|| c.trainee_text(p))})
     };
     let (p17, p19) = c.akademie_plaetze();
-    json!({"u17": c.youth_squad(17).into_iter().map(zeile).collect::<Vec<_>>(),
+    let tabelle = |k: usize| c.youth.get(k).map(|yl| json!({"name": yl.name, "last": yl.last,
+        "rows": yl.rows.iter().take(12).map(|r| json!({"name": r.name, "own": r.own, "p": r.p, "gd": r.gf - r.ga, "pts": r.pts})).collect::<Vec<_>>()})).unwrap_or(Value::Null);
+    let mentoren: Vec<Value> = c.squad().into_iter().filter(|&p| c.world.players[p].ps.mentor.is_some()).map(|p| {
+        let pl = &c.world.players[p];
+        json!({"p": p, "name": pl.name,
+            "mentor": pl.ps.mentor.and_then(|id| c.world.players.iter().find(|x| x.id == id).map(|x| x.name.clone()))})
+    }).collect();
+    let vorschlaege_offen = c.inbox.iter().filter(|m| !m.done && matches!(&m.action,
+        Action::Wahl { art, .. } if art == "mentor")).count();
+    json!({"mentoren": mentoren, "vorschlaege_offen": vorschlaege_offen,
+        "liga_u17": tabelle(0), "liga_u19": tabelle(1),
+        "u17": c.youth_squad(17).into_iter().map(zeile).collect::<Vec<_>>(),
         "u19": c.youth_squad(19).into_iter().map(zeile).collect::<Vec<_>>(),
         "staerke_u17": c.youth_strength(0).round(), "staerke_u19": c.youth_strength(1).round(),
         "plaetze_u17": p17, "plaetze_u19": p19,
@@ -684,6 +703,12 @@ fn spieltag(c: &Career) -> Value {
     top.sort_by(|x, y| (y.2.0 + y.2.1).total_cmp(&(x.2.0 + x.2.1)));
     let gefaehrlich: Vec<Value> = top.iter().take(5).map(|(slot, p, e)| { let pl = &c.world.players[*p];
         json!({"p": p, "fid": pl.id, "name": pl.name, "pos": pos_de(slot), "staerke": ((e.0 + e.1) / 2.0).round(), "tore": pl.goals, "vorlagen": pl.assists}) }).collect();
+    let halbzeit = {
+        let rat = |diff: i32| c.halbzeit_rat(&c.pause_lage(c.own, diff, 0.5, 0.0));
+        json!({"rat_rueckstand": rat(-1), "rat_remis": rat(0), "rat_fuehrung": rat(1),
+            "optionen": Career::halbzeit_optionen().into_iter().map(|o| json!({"key": o.0, "label": o.1})).collect::<Vec<_>>(),
+            "gegeben": c.geschehen.wahlen.iter().any(|w| w.art == "halbzeit" && w.tag == c.abs())})
+    };
     json!({"spiel": {"heute": heute.is_some(), "datum": crate::date::short(c.world.season, f.day), "tage": f.day.saturating_sub(c.world.day),
             "heim": heim, "gegner": c.world.clubs[opp].name, "gid": c.world.clubs[opp].id, "gegner_kurz": c.world.clubs[opp].short,
             "eigen": c.club().name, "eigen_kurz": c.club().short, "wettbewerb": wettbewerb,
@@ -697,6 +722,7 @@ fn spieltag(c: &Career) -> Value {
         "derby": c.derby_info(opp).map(|(name, hitze)| json!({"name": name, "hitze": hitze.round()})),
         "erwartung": c.spiel_erwartung().map(|e| json!({"einordnung": e.einordnung, "ziel": e.ziel, "ton": e.ton, "fokus": e.fokus})),
         "ansprache_offen": heute.is_some() && !c.ansprache_vor.is_some_and(|v| v.tag == c.abs()),
+        "halbzeit": halbzeit,
         "fans": c.fans_eff().round(), "vorstand": c.mensch.vorstand.round()})
 }
 
@@ -734,12 +760,9 @@ fn medien(c: &mut Career) -> Value {
     // the rumour mill: the tracked rumours about our players first, then rumour headlines from the feed
     // rumour mill shows the public confidence level (insider stance), the
     // same number X quotes — the hidden truth stays hidden
-    let mut geruechte: Vec<Value> = c.me.geruechte.iter().rev().take(6).map(|&(p, tag, _echt, dementi)| json!({
+    let geruechte: Vec<Value> = c.geruechte_muehle().into_iter().map(|(p, tage, dementi, vertrauen)| json!({
         "kopf": c.world.players[p].name, "p": p, "dementi": dementi,
-        "tage": c.abs().saturating_sub(tag), "vertrauen": c.geruecht_vertrauen(p)})).collect();
-    for n in relevant.iter().filter(|n| ["Gerücht", "rumour", "Rumor", "baggert", "Spur", "verhandelt", "macht Ernst"].iter().any(|w| n.head.contains(w))).take(5) {
-        geruechte.push(json!({"kopf": n.head, "medium": medium_name(&n.medium, &n.paper), "vertrauen": (n.head.len() + n.day as usize) % 5}));
-    }
+        "tage": tage, "vertrauen": vertrauen})).collect();
     // sagas: stories grouped by the club they are about, biggest first (transfer saga, club crisis, …)
     let mut gruppen: std::collections::BTreeMap<String, Vec<&crate::game::News>> = Default::default();
     for n in relevant.iter().take(60) {
@@ -885,8 +908,12 @@ fn national(c: &Career) -> Value {
             for &p in liste {
                 let pl = &c.world.players[p];
                 if pl.team != c.own as i32 { continue; }
+                let phil = crate::nationalteams::trainer(&c.world, t.nat);
                 berufen.push(json!({"p": p, "fid": pl.id, "name": pl.name, "pos": pos_de(&pl.pos), "alter": pl.age,
                     "land": crate::nationen::name_anzeige(&c.world, t.nat), "u21": u21,
+                    "trainer": phil.name, "form": (pl.form * 10.0).round() / 10.0,
+                    "philosophie": if phil.jugend >= 0.65 { "trusts youth" } else if phil.treue >= 0.65 { "loyal to his core" }
+                        else if phil.form >= 0.65 { "picks on form" } else if phil.disziplin >= 0.65 { "discipline first" } else { "balanced" },
                     "spiele": pl.profil.laenderspiele, "tore": pl.profil.nat_tore,
                     "fitness": pl.fit.round(), "verletzt": c.ausfall_schaetzung(p),
                     "weg_bis": c.world.abgestellt_bis(p).map(|d| crate::date::short(c.world.season, d))}));
@@ -1218,6 +1245,24 @@ pub fn befehl(c: &mut Career, b: &Value) -> Value {
         "post_gelesen" => {
             let id = b["id"].as_u64().unwrap_or(0);
             match c.inbox.iter_mut().find(|m| m.id == id) { Some(m) => { m.read = true; ok("") } None => fehler(t("ui.handy.nachricht_weg")) }
+        }
+        "mentor_vorschlaege" => {
+            let _n = c.mentor_vorschlaege();
+            ok(crate::ereignisse::tt("Mentor proposals are in your inbox.", "Mentor-Vorschläge sind im Posteingang."))
+        }
+        "halbzeit_antwort" => {
+            let (gf, ga) = (b["gf"].as_u64().unwrap_or(0) as u8, b["ga"].as_u64().unwrap_or(0) as u8);
+            ok(&c.halbzeit_antwort(Career::halbzeit_stand(gf, ga), b["key"].as_str().unwrap_or("sachlich")))
+        }
+        "post_delegieren" => {
+            // delegate this one case to the assistant, exactly like the
+            // desktop inbox button (vorgang::delegieren)
+            let id = b["id"].as_u64().unwrap_or(0);
+            let Some(i) = c.inbox.iter().position(|m| m.id == id) else { return fehler(t("ui.handy.nachricht_weg")) };
+            if c.inbox[i].done { return fehler(t("ui.handy.schon_erledigt")); }
+            c.undo_merken();
+            c.delegieren(i);
+            ok(crate::ereignisse::tt("Delegated to your assistant.", "An den Co-Trainer delegiert."))
         }
         "post_entscheiden" => {
             let id = b["id"].as_u64().unwrap_or(0);
@@ -2080,5 +2125,48 @@ mod tests {
             assert!(a["farben"]["grund"].is_string() && a["layout"].is_string(), "{a}");
         }
         assert!(seite(&mut c, "zeitung", 0)["seite"]["kopf"].is_string());
+    }
+    #[test]
+    fn paritas_batch_c() {
+        let w = crate::world::testwelt(7);
+        let mut c = Career::new(w, 0, "Test");
+        // inbox phone: stufe/frist/delegation per message, like the desktop
+        let p = c.squad()[0];
+        c.msg(2, "Club", "Decide this", "body", Action::Wahl {
+            art: "test".into(), bezug: vec![p],
+            optionen: vec![("ja".into(), "Yes".into()), ("nein".into(), "No".into())] });
+        let post = seite(&mut c, "post", 0);
+        let m = post["seite"]["liste"].as_array().unwrap().iter()
+            .find(|m| m["titel"] == "Decide this").expect("message").clone();
+        assert!(m["stufe"].is_number() && m["stufe_wort"].is_string(), "{m}");
+        assert_eq!(m["delegierbar"], true, "{m}");
+        assert_eq!(befehl(&mut c, &json!({"befehl": "post_delegieren", "id": m["id"]}))["ok"], true);
+        assert!(c.inbox.iter().find(|x| x.title == "Decide this").unwrap().done, "assistant answered it");
+        // half-time advice + talk on the phone, once per matchday
+        let st = seite(&mut c, "spieltag", 0);
+        if st["seite"]["spiel"].is_object() {
+            assert!(st["seite"]["halbzeit"]["optionen"].as_array().is_some_and(|o| o.len() == 5), "{st}");
+        }
+        assert_eq!(befehl(&mut c, &json!({"befehl": "halbzeit_antwort", "gf": 0, "ga": 1, "key": "bestimmt"}))["ok"], true);
+        let zweit = befehl(&mut c, &json!({"befehl": "halbzeit_antwort", "gf": 0, "ga": 1, "key": "hart"}));
+        assert!(zweit["meldung"].as_str().unwrap_or("").contains("already") || zweit["meldung"].as_str().unwrap_or("").contains("schon"), "{zweit}");
+        // academy + internationals carry the deeper decision data
+        let aka = seite(&mut c, "akademie", 0);
+        assert!(aka["seite"]["mentoren"].is_array() && aka["seite"]["vorschlaege_offen"].is_number(), "{aka}");
+        assert_eq!(befehl(&mut c, &json!({"befehl": "mentor_vorschlaege"}))["ok"], true);
+        let nat = seite(&mut c, "national", 0);
+        assert!(nat["seite"]["berufen"].is_array());
+        if let Some(b) = nat["seite"]["berufen"].as_array().and_then(|v| v.first()) {
+            assert!(b["philosophie"].is_string() && b["form"].is_number(), "{b}");
+        }
+        // rumour mill: one source, public confidence only
+        let med = seite(&mut c, "medien", 0);
+        for g in med["seite"]["geruechte"].as_array().unwrap() {
+            assert!(g["p"].is_number() && g["vertrauen"].as_u64().is_some_and(|v| (1..=5).contains(&v)), "{g}");
+        }
+        // documentary chapters on the phone, current + archive
+        let g = seite(&mut c, "geschichte", 0);
+        assert!(g["seite"]["doku_jetzt"]["kapitel"].as_array().is_some_and(|k| k.len() >= 5));
+        assert!(g["seite"]["dokus"].is_array());
     }
 }

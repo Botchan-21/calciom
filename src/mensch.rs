@@ -929,9 +929,12 @@ impl Career {
             self.verschieben(p, VERTRAEGLICH, -1.0, crate::inhalt::t("story.regel.versprechen_gebrochen"));
             let (vt, vb) = (self.variante("getaeuscht_titel", crate::inhalt::varianten("ui.mensch.fuehlt_sich_getaeuscht"), &n), self.variante("getaeuscht_text", crate::inhalt::varianten("ui.mensch.du_hattest_etwas_versprochen_er"), &n)); // roh
             self.msg(1, &n, &crate::tf!(&crate::inhalt::variante_key("ui.mensch.fuehlt_sich_getaeuscht", vt), n.clone()), &crate::tf!(&crate::inhalt::variante_key("ui.mensch.du_hattest_etwas_versprochen_er", vb), n.clone(), art.clone()), Action::None);
-            // a broken promise leaks: media/X/fans read the same fact
+            // a broken promise leaks from the dressing room: X, media, fans
+            // and board read the same fact (full chain for a star)
             let fakt = format!("{} {} ({})", crate::ereignisse::tt("Broken promise to", "Gebrochenes Versprechen an"), n, art);
-            self.fakt_melden("zusage_gebrochen", 1, Some(p), Some(self.own), fakt, &["media", "fans"], (-1.0, -1.0, 0.0));
+            let star = self.world.players[p].ovr >= self.club().level - 2.0;
+            self.fakt_melden("zusage_gebrochen", if star { 2 } else { 1 }, Some(p), Some(self.own), fakt,
+                &["x", "media", "fans", "board"], (-1.0, -1.0, -0.5));
         }
     }
     /// His share of the minutes over the last matches, 0…1.

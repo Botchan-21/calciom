@@ -207,7 +207,7 @@ impl Career {
         }
         let fakt = format!("{}: {} ({})", self.club().name,
             crate::ereignisse::tt("FFP sanction", "FFP-Sanktion"), money(strafe));
-        self.fakt_melden("ffp", 2, None, Some(self.own), fakt, &["x", "media", "fans", "board"],
+        self.kette_melden("ffp", 2, None, Some(self.own), fakt, &["inbox"],
             (-1.0, -2.0, r("vorstand") as f32));
     }
     /// The answer to the settlement offer (inbox choice "ffp:vergleich").
@@ -257,6 +257,102 @@ impl Career {
             let her = (self.abs().saturating_sub(pl.joined) / crate::date::SEASON_DAYS).min(6);
             fee / (rest + her) as f64
         }).sum()
+    }
+    /// How an AI club behaves near the limit, from its one personality
+    /// (akteure.rs): the thrifty sell early, the ambitious gamble.
+    /// Returns (label, share of the limit at which it acts).
+    pub fn ffp_ki_haltung(&self, c: usize) -> (&'static str, f64) {
+        let pers = self.klub_persoenlichkeit(c);
+        let basis = match pers.persona {
+            "sparsam" => ("cautious", 0.92),
+            "geduldig" => ("patient", 0.97),
+            "ehrgeizig" => ("gambler", 1.08),
+            _ => ("balanced", 1.0),
+        };
+        (basis.0, basis.1 + if pers.charakter == "hardliner" { 0.03 } else { 0.0 })
+    }
+    /// Monthly, proactive compliance (Batch C): an AI club drifting over
+    /// its squad-cost limit is warned while there is still time — and,
+    /// unless its personality gambles, sells a high earner to get back
+    /// under the line before the season-end sanction. Same-league clubs
+    /// are reported; a rival's fire sale chains like any big fact.
+    pub fn ffp_ki_monat(&mut self) {
+        if !self.feature("ffp") { return; } // roh
+        let monat = self.abs() / 30;
+        let mut taten: Vec<(usize, usize, usize, f64, f64, &'static str)> = vec![]; // club, player, buyer, fee, quote, haltung
+        let mut warnungen: Vec<(usize, f64, &'static str)> = vec![];
+        for c in 0..self.world.clubs.len() {
+            if c == self.own || self.world.erste_von(c).is_some() || self.world.amateur(c) { continue; }
+            let Some(grenze) = self.world.finanz(self.world.clubs[c].league).kaderkosten else { continue };
+            let quote = self.ffp_ki_quote(c);
+            let (haltung, schwelle) = self.ffp_ki_haltung(c);
+            if quote <= grenze * schwelle { continue; }
+            if self.ffp_ki.get(c).is_some_and(|k| k.gewarnt == monat + 1) { continue; }
+            self.ffp_ki_konto(c).gewarnt = monat + 1;
+            if haltung == "gambler" || self.world.clubs[c].squad.len() <= 19 {
+                if self.world.clubs[c].league == self.league() { warnungen.push((c, quote, haltung)); }
+                continue;
+            }
+            // the compliance sale: highest wage among the fringe (below
+            // team level or listed), to a club that can pay and use him
+            let level = self.world.clubs[c].level;
+            let kandidat = self.world.clubs[c].squad.iter().copied()
+                .filter(|&p| { let pl = &self.world.players[p];
+                    pl.youth == 0 && pl.leihe.is_none() && (pl.ovr < level || pl.listed) && pl.value > 0.0 })
+                .max_by(|&a, &b| self.world.players[a].wage.total_cmp(&self.world.players[b].wage));
+            let Some(p) = kandidat else {
+                if self.world.clubs[c].league == self.league() { warnungen.push((c, quote, haltung)); }
+                continue;
+            };
+            let fee = round_money(self.world.players[p].value * 0.8);
+            let kaeufer = (0..self.world.clubs.len()).filter(|&k| k != c && k != self.own
+                && self.world.erste_von(k).is_none() && !self.world.amateur(k)
+                && self.world.clubs[k].balance > fee
+                && (self.world.clubs[k].level - self.world.players[p].ovr).abs() <= 6.0
+                && self.ffp_ki_sperre(k).is_none())
+                .max_by(|&a, &b| self.world.clubs[a].balance.total_cmp(&self.world.clubs[b].balance));
+            match kaeufer {
+                Some(k) => taten.push((c, p, k, fee, quote, haltung)),
+                None => if self.world.clubs[c].league == self.league() { warnungen.push((c, quote, haltung)); },
+            }
+        }
+        for (c, quote, haltung) in warnungen.into_iter().take(3) {
+            let name = self.world.clubs[c].name.clone();
+            self.fakt_melden("ffp", 1, None, Some(c),
+                format!("{name}: {} ({:.0}%)", crate::ereignisse::tt(
+                    "FFP warning — squad costs over the line.", "FFP-Warnung — Kaderkosten über der Grenze."),
+                    quote * 100.0),
+                &["media", "inbox"], (0.0, 0.0, 0.0));
+            let _ = haltung;
+        }
+        for (c, p, k, fee, quote, haltung) in taten {
+            let (cn, kn, pn) = (self.world.clubs[c].name.clone(), self.world.clubs[k].name.clone(),
+                self.world.players[p].name.clone());
+            self.world.clubs[c].squad.retain(|&x| x != p);
+            self.world.clubs[k].squad.push(p);
+            self.world.clubs[c].balance += fee;
+            self.world.clubs[k].balance -= fee;
+            self.world.abloese.insert(p, fee);
+            let (season, lv, abs) = (self.world.season, self.world.lohnniveau(k), self.abs());
+            let pl = &mut self.world.players[p];
+            pl.team = k as i32;
+            pl.joined = abs;
+            pl.listed = false;
+            pl.contract_end = season + crate::world::contract_years(pl.age) - 1;
+            pl.wage = crate::world::fair_wage(pl, lv);
+            let fakt = format!("{cn}: {} {pn} → {kn} ({})", crate::ereignisse::tt(
+                "FFP compliance sale —", "FFP-Verkauf zur Einhaltung —"), money(fee));
+            let rival = self.world.derby(self.own, c).is_some();
+            let eigen_liga = self.world.clubs[c].league == self.league();
+            if rival {
+                self.fakt_melden("ffp", 2, Some(p), Some(c), fakt,
+                    &["x", "media", "fans", "board", "inbox"], (1.0, 0.5, 0.5));
+            } else if eigen_liga {
+                self.fakt_melden("ffp", 1, Some(p), Some(c), fakt, &["media", "inbox"], (0.0, 0.0, 0.0));
+            }
+            let _ = (quote, haltung);
+        }
+        self.world.refresh_levels();
     }
     /// Season end for the AI clubs: the same account and sanctions as ours, computed once a season.
     /// Their result is estimated: revenue less running costs, wages and spread fees, plus sale profits.
@@ -523,6 +619,29 @@ mod tests {
         regel(&mut c, |r| { r.kaderkosten = None; r.verlustgrenze = None; });
         c.ffp_saison_ki();
         assert_eq!(c.ffp_ki[fremd].stufe, 3, "no rule, no judgement");
+    }
+    #[test]
+    fn ki_ffp_patuh_proaktif() {
+        let mut c = karriere();
+        regel(&mut c, |r| { r.kaderkosten = Some(0.2); r.verlustgrenze = None; });
+        // every AI club is over a 20% line; the cautious/patient/balanced
+        // ones sell a high earner before any sanction, gamblers only warn
+        let vorher: Vec<usize> = c.world.clubs.iter().map(|x| x.squad.len()).collect();
+        c.ffp_ki_monat();
+        let verkauft = (0..c.world.clubs.len()).filter(|&x| x != c.own && c.world.clubs[x].squad.len() < vorher[x]).count();
+        assert!(verkauft > 0, "compliance sales happen proactively");
+        assert!(c.geschehen.ereignisse.iter().any(|e| e.art == "ffp"
+            && (e.fakt.contains("compliance") || e.fakt.contains("Einhaltung") || e.fakt.contains("warning") || e.fakt.contains("Warnung"))),
+            "the fact is recorded once for every channel");
+        // personality decides the threshold: gamblers act latest
+        let schwellen: Vec<f64> = (0..c.world.clubs.len()).filter(|&x| x != c.own)
+            .map(|x| c.ffp_ki_haltung(x).1).collect();
+        assert!(schwellen.iter().any(|s| *s < 1.0) && schwellen.iter().any(|s| *s > 1.0),
+            "personalities differ: {schwellen:?}");
+        // once a month per club, not a fire sale every call
+        let nachher: Vec<usize> = c.world.clubs.iter().map(|x| x.squad.len()).collect();
+        c.ffp_ki_monat();
+        assert_eq!(nachher, c.world.clubs.iter().map(|x| x.squad.len()).collect::<Vec<_>>());
     }
     #[test]
     fn gehaltsgrenzen_greifen() {

@@ -29,8 +29,8 @@ impl Career {
                 let fakt = format!("{}: {}", self.club().name, if ok {
                     crate::ereignisse::tt("crisis plan fulfilled.", "Krisenplan erfüllt.")
                 } else { crate::ereignisse::tt("crisis plan missed.", "Krisenplan verfehlt.") });
-                self.fakt_melden("krise", 2, None, Some(self.own), fakt, &["media", "board"],
-                    (0.0, if ok { 1.0 } else { -1.0 }, if ok { PLAN_WIRKUNG } else { -PLAN_WIRKUNG }));
+                self.kette_melden("krise", 2, None, Some(self.own), fakt, &["inbox"],
+                    (if ok { 1.0 } else { -1.5 }, if ok { 1.0 } else { -1.0 }, if ok { PLAN_WIRKUNG } else { -PLAN_WIRKUNG }));
                 self.msg(5, t("meldung.absender.praesident"), t(if ok { "kr2.plan_ok_titel" } else { "kr2.plan_nein_titel" }), &crate::tf!(if ok { "kr2.plan_ok" } else { "kr2.plan_nein" }, punkte, ziel), Action::None);
             }
         }
@@ -44,7 +44,11 @@ impl Career {
         let fakt = format!("{cn}: {}", crate::ereignisse::tt("crisis meeting at the club.", "Krisensitzung beim Verein."));
         let id = self.welt_ereignis("krise", 1, 2, None, Some(self.own), fakt);
         self.welt_aufloesen(id, 1, "sitzung");
-        self.kanal_reaktion(id, &["media", "fans"], (-1.0, 1.0, 0.0));
+        // the decision inbox note and the news below are ours; the chain
+        // adds X, fans and board quoting the same fact
+        self.welt_kanal(id, "inbox");
+        self.welt_kanal(id, "media");
+        self.kanal_reaktion(id, &["x", "fans", "board"], (-1.0, 1.0, 0.0));
         self.news(&crate::tf!("kr2.news", cn), t("kr2.news_text"));
     }
     /// The running plan of the crisis meeting: points so far, points promised, matches left.

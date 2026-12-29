@@ -72,7 +72,9 @@ pub(super) fn sozial_seite(ui: &mut Ui, v: &mut View, c: &mut Career) {
         let k = c.social_konto(&b.autor).cloned().unwrap_or_default();
         let zeilen = ui.wrap(&b.text, 15.0, ra.w - 92.0);
         let foto_h = if b.foto.is_some() { (ra.w - 92.0) * 9.0 / 16.0 + 8.0 } else { 0.0 };
-        let optionen = c.x_optionen(b.id);
+        let vorfall = c.social.ereignisse.iter().find(|e| e.beitrag == b.id && !e.erledigt)
+            .map(|e| (e.id, Career::ereignis_optionen(&e.art)));
+        let optionen = match &vorfall { Some((_, o)) => o.clone(), None => c.x_optionen(b.id) };
         let reihen = optionen_reihen(ui, &optionen, ra.w - 92.0);
         let h = 64.0 + zeilen.len() as f32 * 20.0 + foto_h + 42.0
             + reihen.len() as f32 * 38.0 + b.kommentare.len() as f32 * 20.0 + 14.0;
@@ -112,8 +114,12 @@ pub(super) fn sozial_seite(ui: &mut Ui, v: &mut View, c: &mut Career) {
             for &i in reihe {
                 let (key, label) = &optionen[i];
                 let bw = (ui.measure_semi(label, 13.0) + 28.0).min(r.w - 92.0);
-                if ui.button(Rect::new(ox, ty, bw, 32.0), &ui.fit(label, 13.0, bw - 14.0), false) {
-                    match c.x_wahl(b.id, key) { Ok(m) => v.toast(&m, true), Err(e) => v.toast(&e, false) }
+                if ui.button(Rect::new(ox, ty, bw, 32.0), &ui.fit(label, 13.0, bw - 14.0), vorfall.is_some()) {
+                    let antwort = match &vorfall {
+                        Some((eid, _)) => c.social_ereignis_antworten(*eid, key),
+                        None => c.x_wahl(b.id, key),
+                    };
+                    match antwort { Ok(m) => v.toast(&m, true), Err(e) => v.toast(&e, false) }
                 }
                 ox += bw + 8.0;
             }

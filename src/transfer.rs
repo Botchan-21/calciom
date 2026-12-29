@@ -159,14 +159,17 @@ impl Career {
             if pl.ovr < 55.0 || pl.youth > 0 || self.verkauf_gesperrt(p).is_some() { continue; }
             // a viral rumour about him draws interest and lifts offers (social.rs stage 3)
             let hitze = self.social_hitze(p);
-            let chance = (if pl.listed { 0.5 } else if pl.ps.wunsch { 0.4 } else if pl.ovr >= self.club().level { 0.08 } else { 0.03 }) + hitze * 2.0;
+            let signal = if pl.listed { 0.0 } else { self.markt_signal(p) };
+            let chance = ((if pl.listed { 0.5 } else if pl.ps.wunsch { 0.4 } else if pl.ovr >= self.club().level { 0.08 } else { 0.03 }) + hitze * 2.0)
+                * (1.0 + signal).max(0.1);
             let id = pl.id.to_string();
             if zufall(&["2026", crate::id("angebot"), &id, &woche]) >= chance { continue; }
             let (ovr, value, wunsch) = (pl.ovr, pl.value, pl.ps.wunsch);
             let cands: Vec<usize> = (0..self.world.clubs.len()).filter(|&c| c != self.own && self.world.erste_von(c).is_none() && (self.world.clubs[c].level - ovr).abs() <= 4.0 && self.world.clubs[c].balance > value && self.kein_platz(c, p).is_none() && !self.rivale_tabu(p, self.own, c)).collect();
             if cands.is_empty() { continue; }
             let c = cands[(zufall(&["2026", "angebot_verein", &id, &woche]) * cands.len() as f32) as usize % cands.len()];
-            let f = 0.85 + 0.4 * zufall(&["2026", "angebot_hoehe", &id, &woche]) as f64 + if wunsch { 0.1 } else { 0.0 } + hitze as f64;
+            let f = 0.85 + 0.4 * zufall(&["2026", "angebot_hoehe", &id, &woche]) as f64 + if wunsch { 0.1 } else { 0.0 } + hitze as f64
+                + (signal as f64 * 0.12).max(0.0); // a confirmed saga is bid up, a denial is not
             let fee = round_money(value * f);
             // on the list with a minimum price: lower offers are turned down without asking
             if self.world.players[p].listed && self.world.players[p].profil.mindestpreis > fee { continue; }
@@ -241,6 +244,8 @@ impl Career {
                     nn.text = crate::tf!("ui.transfer.der_verein_von_zieht_sich", name);
                     let t = nn.text.clone();
                     self.neg_msg(n.pid, &crate::tf!("ui.transfer.aus_fuer", name), &t);
+                    self.deal_geplatzt(n.pid, "", false);
+                    self.wahl_merken("deal", "deal_geplatzt", Some(n.pid), 0);
                 }
                 _ => {}
             }
@@ -320,6 +325,8 @@ impl Career {
             n.state = NegState::Rejected;
             n.text = crate::tf!("ui.transfer.der_wechsel_von_ist_geplatzt", name);
             self.news_eigen(&crate::tf!("ui.transfer.wechsel_von_geplatzt", name), crate::inhalt::t("ui.transfer.auf_den_letzten_metern_ist"));
+            self.deal_geplatzt(p, "", true);
+            self.wahl_merken("deal", "deal_geplatzt", Some(p), 0);
             return crate::inhalt::t("ui.transfer.der_wechsel_ist_geplatzt").into();
         }
         if art == crate::id("hijack") { self.negs[i].text = crate::tf!("ui.transfer.wir_haben_nachgelegt_abloese", money(self.negs[i].fee)); return crate::inhalt::t("ui.transfer.wir_bleiben_im_rennen").into(); }

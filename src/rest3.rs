@@ -133,6 +133,12 @@ impl Career {
     }
     /// Tone effect as in the conversation engine plus the fit to the score; the team's morale gets half of the mean (ansprachen.py:30).
     pub fn halbzeit_antwort(&mut self, stand: &str, ton: &str) -> String {
+        // the same talk on phone and desktop: given once, it is given
+        let abs = self.abs();
+        if self.geschehen.wahlen.iter().any(|w| w.art == "halbzeit" && w.tag == abs) {
+            return crate::ereignisse::tt("The half-time talk is already given.", "Die Halbzeitansprache ist schon gehalten.").into();
+        }
+        self.wahl_merken("halbzeit", ton, None, 0);
         let pass = crate::regeln::f_oder("kabine", &format!("halbzeit_passung.{stand}.{ton}"), 0.0);
         let mut summe = 0.0;
         let sq: Vec<usize> = self.xi.clone();

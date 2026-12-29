@@ -284,9 +284,8 @@ impl Career {
             .and_then(|s| s.erinnerungen.iter().rev().find(|e| e.2 < 0.0)).map(|e| e.1.clone())
             .unwrap_or_else(|| tt("the run of results", "die Ergebniskrise").into());
         let fakt = format!("{} {}: {}", tt("Fan protest at", "Fanprotest bei"), self.club().name, grund);
-        let id = self.fakt_melden("protest", 2, None, Some(self.own), fakt.clone(),
-            &["x", "media", "fans", "board"], (-2.0, -1.5, -2.0));
-        self.welt_kanal(id, "inbox");
+        let id = self.kette_melden("protest", 2, None, Some(self.own), fakt.clone(),
+            &["inbox"], (-2.0, -1.5, -2.0));
         self.x_post_system("ultras", format!("🏴 {} — {}", tt("We were here before you. We will be here after. Answer us.", "Wir waren vor euch da. Wir bleiben nach euch. Antwortet uns."), grund), "saga", true);
         if let Some(b) = self.social.beitraege.first_mut() { b.ereignis = id; }
         self.msg(5, tt("Ultras", "Ultras"), tt("The ultras demand a meeting", "Die Ultras fordern ein Treffen"),
@@ -388,8 +387,8 @@ impl Career {
         self.welt_aufloesen_art("takeover", -1, "geplatzt");
         let fakt = format!("{name} {} {} — {}", tt("has walked away from", "ist abgesprungen bei"),
             self.club().name, tt("the takeover has collapsed.", "die Übernahme ist geplatzt."));
-        self.fakt_melden("takeover", 2, None, Some(self.own), fakt.clone(),
-            &["x", "media", "fans", "board"], (2.0, 1.0, -2.0));
+        self.kette_melden("takeover", 2, None, Some(self.own), fakt.clone(),
+            &["inbox", "media"], (2.0, 1.0, -2.0));
         self.news(&format!("{}: {}", self.club().name, tt("takeover collapses", "Übernahme geplatzt")), &fakt);
         self.msg(5, tt("Board", "Vorstand"), tt("The takeover has collapsed", "Die Übernahme ist geplatzt"), &fakt, Action::None);
     }

@@ -255,7 +255,10 @@ impl Career {
                 if preis > budget { continue; }
                 let kennt = if self.weltbekannt(p, reich) { 1.0 } else { self.bekannt(c, von) };
                 if !pl.listed && kennt < 1.0 && zufall(&["2026", crate::id("blick"), &c.to_string(), &pl.id.to_string()]) > kennt { continue; }
-                if let Some(s) = self.passung_mit(c, p, preis, budget, ziel, ph, st, reich) { if best.map_or(true, |b| s > b.0) && self.ki_kauf_verstoss(p, von, c, preis).is_none() { best = Some((s, p, preis)); } }
+                if let Some(s) = self.passung_mit(c, p, preis, budget, ziel, ph, st, reich) {
+                    let s = s - self.markt_signal(p) * 18.0;
+                    if best.map_or(true, |b| s > b.0) && self.ki_kauf_verstoss(p, von, c, preis).is_none() { best = Some((s, p, preis)); }
+                }
             }
             let Some((s, p, preis)) = best else { continue };
             if s < 45.0 || dringend < 30.0 { continue; }
@@ -531,8 +534,15 @@ impl Career {
         if elf.iter().take(11).any(|&x| x == p) || self.world.players[p].ovr >= self.world.clubs[von].level + 2.0 { warum = format!("{warum} {}", crate::tf!("ui.km.stimme.fans_ab", sn.clone(), nm.clone())); }
         let v = self.variante("km_wechsel", crate::inhalt::varianten("ui.km.wechsel"), &nm); // roh
         if fee >= 8e6 || self.world.players[p].ovr >= 78.0 {
-            self.fakt_melden("ki_transfer", 2, Some(p), Some(nach),
-                format!("{nm}: {sn} → {bn} ({})", money(fee)), &["media", "x"], (0.0, 0.0, 0.0));
+            // a rival's signing is our story too: full chain, same fact
+            if self.world.derby(self.own, nach).is_some() {
+                self.fakt_melden("ki_transfer", 2, Some(p), Some(nach),
+                    format!("{nm}: {sn} → {bn} ({})", money(fee)),
+                    &["x", "media", "fans", "board", "inbox"], (-1.5, 0.5, -0.5));
+            } else {
+                self.fakt_melden("ki_transfer", 2, Some(p), Some(nach),
+                    format!("{nm}: {sn} → {bn} ({})", money(fee)), &["media", "x"], (0.0, 0.0, 0.0));
+            }
         }
         self.welt_aufloesen_spieler("geruecht", p, 1, "unterschrieben");
         self.news_transfer(&crate::tf!(&crate::inhalt::variante_key("ui.km.wechsel", v), bn, pos, nm, sn, money(fee)), &warum);

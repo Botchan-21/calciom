@@ -862,8 +862,8 @@ function mehrKnopf(key, gesamt) {
 function post(s) {
   return `<div class="karte"><h2>Inbox</h2>${s.liste.slice(0, listeLimit.post || 25).map((m) => `<div class="post zeile ${m.gelesen ? '' : 'neu'} ${offen[m.id] ? 'offen' : ''}" style="display:block" onclick="aufklappen(${m.id}, ${m.gelesen})">
     <div style="display:flex;justify-content:space-between;gap:8px"><span class="titel">${m.gelesen ? '' : '● '}${esc(m.titel)}</span><span class="klein">${esc(m.datum)}</span></div>
-    <div class="klein">${esc(m.von)} · ${esc(m.bereich)}</div><div class="text">${esc(m.text)}</div>
-    ${m.optionen.length && offen[m.id] ? `<div class="knoepfe">${m.optionen.map((o) => `<button class="haupt" onclick="event.stopPropagation();befehl({befehl:'post_entscheiden',id:${m.id},wahl:${o.wahl},ja:${o.ja !== false}},this)">${esc(o.text)}</button>`).join('')}</div>` : ''}</div>`).join('')}${mehrKnopf('post', s.liste.length)}</div>`;
+    <div class="klein">${esc(m.von)} · ${esc(m.bereich)}${m.stufe >= 2 ? ` · <b>${esc(m.stufe_wort)}</b>` : ''}${m.frist_tage != null ? ` · ${m.frist_tage === 0 ? 'due today' : 'due in ' + m.frist_tage + 'd'}` : ''}${m.pflicht === 2 ? ' · must decide' : m.pflicht === 1 ? ' · should decide' : ''}</div><div class="text">${esc(m.text)}</div>
+    ${offen[m.id] && (m.optionen.length || m.delegierbar) ? `<div class="knoepfe">${m.optionen.map((o) => `<button class="haupt" onclick="event.stopPropagation();befehl({befehl:'post_entscheiden',id:${m.id},wahl:${o.wahl},ja:${o.ja !== false}},this)">${esc(o.text)}</button>`).join('')}${m.delegierbar ? `<button onclick="event.stopPropagation();befehl({befehl:'post_delegieren',id:${m.id}},this)">Delegate to assistant</button>` : ''}</div>` : ''}</div>`).join('')}${mehrKnopf('post', s.liste.length)}</div>`;
 }
 function aufklappen(id, gelesen) { offen[id] = !offen[id]; if (!gelesen) befehl({ befehl: 'post_gelesen', id }); else laden(); }
 let pilihPemainId = null, takPanel = 0;
@@ -1116,7 +1116,7 @@ function ffpSeite(s) {
 }
 function akademie(s) {
   const zeile = (p) => `<div class="zeile"><div style="flex:1" class="tippbar" onclick="spielerOeffnen(${p.p})"><span class="pos">${esc(p.pos)}</span>${esc(p.name)}${p.gast ? ' · trains with first team' : ''}
-    <div class="klein">${p.alter} yrs · potential ${p.potenzial} · ${p.spiele} youth apps, ${p.tore} goals · ${esc(p.gehalt)} until ${p.vertrag}</div></div>
+    <div class="klein">${p.alter} yrs · potential ${p.potenzial} · ${p.spiele} youth apps, ${p.tore} goals · ${esc(p.gehalt)} until ${p.vertrag}${p.mentor ? ' · mentor ' + esc(p.mentor) : ''}${p.u23_stamm ? ' · promised U23 minutes' : p.ohne_spiel >= 3 ? ' · parents asking (' + p.ohne_spiel + ' wks without a game)' : ''}${p.kurve ? ' · ' + esc(p.kurve) : ''}</div></div>
     <span class="pill">${p.staerke}</span>
     <button style="margin-left:8px" onclick="befehl({befehl:'akademie_befoerdern',p:${p.p}},this)">Promote</button>
     <button style="margin-left:6px" onclick="befehl({befehl:'akademie_gast',p:${p.p},an:${!p.gast}},this)">${p.gast ? 'Back' : 'Train up'}</button></div>`;
@@ -1124,7 +1124,11 @@ function akademie(s) {
     <div class="zeile"><span>U19 strength</span><span>${s.staerke_u19} · ${s.u19.length} / ${s.plaetze_u19} places</span></div>
     <div class="zeile"><span>U17 strength</span><span>${s.staerke_u17} · ${s.u17.length} / ${s.plaetze_u17} places</span></div></div>
     <div class="karte"><h2>U19</h2>${s.u19.map(zeile).join('') || '<div class="klein">No U19 players.</div>'}</div>
-    <div class="karte"><h2>U17</h2>${s.u17.map(zeile).join('') || '<div class="klein">No U17 players.</div>'}</div>`;
+    <div class="karte"><h2>U17</h2>${s.u17.map(zeile).join('') || '<div class="klein">No U17 players.</div>'}</div>
+    <div class="karte"><h2>Mentors</h2>${(s.mentoren || []).map((m) => `<div class="zeile"><span>${esc(m.name)}</span><span class="klein">mentored by ${esc(m.mentor || '')}</span></div>`).join('') || '<div class="klein">No mentor pairs yet.</div>'}
+    ${s.vorschlaege_offen ? `<p class="klein">${s.vorschlaege_offen} mentor proposal(s) waiting in your inbox.</p>` : ''}
+    <div class="knoepfe"><button onclick="befehl({befehl:'mentor_vorschlaege'},this)">Ask assistant for mentor proposals</button></div></div>
+    ${[['U19 league', s.liga_u19], ['U17 league', s.liga_u17]].filter((x) => x[1] && x[1].rows && x[1].rows.length > 1).map(([titel, l]) => `<div class="karte"><h2>${titel}</h2>${l.rows.map((r, i) => `<div class="zeile"${r.own ? ' style="font-weight:700"' : ''}><span>${i + 1}. ${esc(r.name)}</span><span>${r.p} · ${r.gd >= 0 ? '+' : ''}${r.gd} · ${r.pts}</span></div>`).join('')}${l.last ? `<p class="klein">${esc(l.last)}</p>` : ''}</div>`).join('')}`;
 }
 function spielerProfil(s) {
   const fakt = (label, wert) => `<div class="zeile"><span class="klein">${label}</span><span>${wert}</span></div>`;
@@ -1426,6 +1430,12 @@ function spieltag(s) {
       ${(s.ansage || []).map((l) => `<div class="klein">• ${esc(l)}</div>`).join('')}
       <div class="knoepfe">${fl.live || fl.holen ? `<button class="haupt" onclick="befehl({befehl:'fl27_ergebnis_holen'},this)">${fl.holen ? 'Fetch the result from FL27' : 'Confirm the result'}</button>` : ''}
       <button onclick="befehl({befehl:'fl27_mitlesen_beenden'},this)">Stop following</button></div></div>`;
+    if (fl.live && s.halbzeit) {
+      const gf = m.heim ? fl.live[0] : fl.live[1], ga = m.heim ? fl.live[1] : fl.live[0];
+      const rat = gf < ga ? s.halbzeit.rat_rueckstand : gf > ga ? s.halbzeit.rat_fuehrung : s.halbzeit.rat_remis;
+      h += `<div class="karte"><h2>Half-time advice</h2>${rat ? `<p>${esc(rat)}</p>` : ''}
+        ${s.halbzeit.gegeben ? '<p class="klein">Team talk given.</p>' : `<div class="knoepfe">${s.halbzeit.optionen.map((o) => `<button onclick="befehl({befehl:'halbzeit_antwort',gf:${gf},ga:${ga},key:'${o.key}'},this)">${esc(o.label)}</button>`).join('')}</div>`}</div>`;
+    }
   } else if (fl.uebernommen) {
     h += `<div class="karte"><h2>Full time</h2><div class="live-stand" style="font-size:34px">${esc(fl.uebernommen)}</div>
       <p>The result is booked in your career.</p>
@@ -1602,7 +1612,7 @@ function nationalSeite(s) {
     <div class="klein">Called-up players can return injured, tired or jet-lagged — or proud after a debut or a goal. You may ask a federation to limit a player's minutes, once per break.</div></div>`;
   h += `<div class="karte"><h2>Your internationals</h2>${s.berufen.length ? s.berufen.map((p) => `<div class="zeile"><div style="flex:1" class="tippbar" onclick="spielerOeffnen(${p.p})">
     <span class="pos">${esc(p.pos)}</span>${esc(p.name)} <span class="klein">${esc(p.land)}${p.u21 ? ' U21' : ''}</span>
-    <div class="klein">${p.spiele} caps, ${p.tore} goals · fitness ${p.fitness}${p.verletzt ? ' · ✚ out ' + p.verletzt + 'd' : ''}${p.weg_bis ? ' · away until ' + esc(p.weg_bis) : ''}</div></div>
+    <div class="klein">${p.spiele} caps, ${p.tore} goals · fitness ${p.fitness} · form ${p.form}${p.verletzt ? ' · ✚ out ' + p.verletzt + 'd' : ''}${p.weg_bis ? ' · away until ' + esc(p.weg_bis) : ''}${p.trainer ? ' · coach ' + esc(p.trainer) + ' (' + esc(p.philosophie) + ')' : ''}</div></div>
     <button style="margin-left:8px" onclick="befehl({befehl:'bitte',p:${p.p}},this)">Ask to limit minutes</button></div>`).join('')
     : '<div class="klein">None of your players is called up right now.</div>'}</div>`;
   h += `<div class="karte"><h2>Break windows</h2>${s.pausen.map((x) => `<div class="zeile"><span>${esc(x.von)} – ${esc(x.bis)}</span></div>`).join('')}</div>`;
@@ -1773,15 +1783,17 @@ function analyseSeite(s) {
   h += `<div class="karte"><h2>Top scorers</h2>${s.torschuetzen.map((p) => `<div class="zeile tippbar" onclick="spielerOeffnen(${p.p})"><span>${esc(p.name)}</span><span class="klein">${p.tore} goals · ${p.vorlagen} assists · ${p.spiele} apps</span></div>`).join('')}</div>`;
   return h;
 }
-let dokuBlatt = 0;
+let dokuBlatt = 0, dokuWahl = -1;
 function geschichteSeite(s) {
-  const doku = s.dokus[0] || s.doku_jetzt;
+  // the same documentary chapters as the desktop, current season and archive
+  const doku = dokuWahl >= 0 && s.dokus[dokuWahl] ? s.dokus[dokuWahl] : s.doku_jetzt;
   const blatt = doku && doku.kapitel.length ? doku.kapitel[Math.min(dokuBlatt, doku.kapitel.length - 1)] : null;
   let h = '';
   if (blatt) h += `<div class="hero-rot"><div class="klein" style="color:#ffd7db">SEASON DOCUMENTARY · ${esc(doku.saison)} · ${Math.min(dokuBlatt, doku.kapitel.length - 1) + 1}/${doku.kapitel.length}</div>
     <div class="gross" style="font-size:32px">${esc(blatt.titel)}</div><p>${esc(blatt.text)}</p>
     <div class="knoepfe"><button onclick="dokuBlatt=Math.max(0,dokuBlatt-1);laden()">‹ Previous chapter</button>
-    <button onclick="dokuBlatt=Math.min(${doku.kapitel.length - 1},dokuBlatt+1);laden()">Next chapter ›</button></div></div>`;
+    <button onclick="dokuBlatt=Math.min(${doku.kapitel.length - 1},dokuBlatt+1);laden()">Next chapter ›</button></div>
+    <div class="knoepfe"><button class="${dokuWahl < 0 ? 'haupt' : ''}" onclick="dokuWahl=-1;dokuBlatt=0;laden()">This season</button>${s.dokus.map((d, i) => `<button class="${dokuWahl === i ? 'haupt' : ''}" onclick="dokuWahl=${i};dokuBlatt=0;laden()">${esc(d.saison)} · ${esc(d.club)}</button>`).join('')}</div></div>`;
   const geld = (v) => (v / 1e6).toFixed(1) + 'm';
   h += `<div class="karte"><h2>Five-year comparison</h2>
     <div class="klein">Revenue</div>${linieSvg(s.fuenf.map((x) => x.umsatz), 'var(--gut)')}

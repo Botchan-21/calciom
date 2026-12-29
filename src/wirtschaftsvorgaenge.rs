@@ -146,8 +146,20 @@ impl Career {
             Ok((true, crate::tf!("wv.sponsor.ergebnis.verhandelt_ja", s.name, money(neu))))
         } else {
             self.wi.angebote.remove(i);
+            self.sponsor_abgelehnt(&s);
             Ok((false, crate::tf!("wv.sponsor.ergebnis.verhandelt_nein", s.name)))
         }
+    }
+    /// A sponsor who walks away is remembered: the chain quotes the same
+    /// fact (full for a main-sponsor-sized deal), and the market of
+    /// sponsors reads it — the next offer of that kind comes in lower.
+    pub fn sponsor_abgelehnt(&mut self, s: &crate::wirtschaft::Sponsor) {
+        let gross = s.art <= 1 || s.jahr >= self.umsatz_prognose() * 0.03;
+        let fakt = format!("{} {} {}", s.name,
+            crate::ereignisse::tt("has walked away from", "ist ausgestiegen bei"), self.club().name);
+        self.kette_melden("sponsor_abgelehnt", if gross { 2 } else { 1 }, None, Some(self.own),
+            fakt, &[], (-0.5, -0.5, -1.0));
+        self.wahl_merken("sponsor", &format!("abgelehnt:{}", s.art), None, 0);
     }
 
     /// The proposal on the sliders, at first the sponsor's own terms.
@@ -193,6 +205,7 @@ impl Career {
         let runde = s.runde + 1;
         if c < v("sponsor.abbruch_unter") || runde as f64 >= v("sponsor.runden") {
             self.wi.angebote.remove(i);
+            self.sponsor_abgelehnt(&s);
             self.sponsor_meldungen_schliessen();
             return Ok((false, crate::tf!("wv.sponsor.ergebnis.verhandelt_nein", s.name)));
         }
@@ -438,7 +451,7 @@ impl Career {
         self.wahl_merken("investor", "annehmen", None, 0);
         let fakt = format!("{} {} {} ({}%)", name, crate::ereignisse::tt("has bought into", "ist eingestiegen bei"),
             self.club().name, anteil);
-        self.fakt_melden("takeover", 2, None, Some(self.own), fakt, &["x", "media"], (0.0, 0.0, 0.0));
+        self.kette_melden("takeover", 2, None, Some(self.own), fakt, &["media"], (0.0, 0.0, 0.0));
         self.news(&crate::tf!("ui.investor.news.titel", name.to_string(), self.club().name.clone()), &crate::tf!(&format!("ui.investor.news.t{typ}"), name.to_string(), money(summe), anteil));
         crate::tf!("ui.investor.eingestiegen", name.to_string(), money(summe), self.world.clubs[club].goal_pos)
     }
