@@ -36,6 +36,9 @@ pub struct EreignisWelt {
     /// Channels that already told it: inbox | media | x | fans | board
     pub kanaele: Vec<String>,
     pub status: String,
+    /// True once the fact is proven / disproven (wahrheit settled for good).
+    #[serde(default)]
+    pub aufgeloest: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -46,6 +49,10 @@ pub struct Wahl {
     pub key: String,
     pub spieler: Option<usize>,
     pub ereignis: u64,
+    /// True once this choice has been judged (denial kept/broken, confirm
+    /// proven, …) — the single resolution path never judges it twice.
+    #[serde(default)]
+    pub erledigt: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -63,7 +70,11 @@ pub struct Dialog {
     pub farbe: u32,
     pub stimmung: f32,
     pub ziel: String,
+    /// medien.rs journalist index fronting a press dialog (-1 = none).
+    #[serde(default = "minus_eins")]
+    pub journalist: i32,
 }
+fn minus_eins() -> i32 { -1 }
 
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(default)]
@@ -93,6 +104,17 @@ pub struct Geschehen {
     /// Posts already answered through X options (post id -> key).
     pub x_beantwortet: Vec<(u64, String)>,
     pub x_eigen_zuletzt: u32,
+    /// The insider's public stance per rumour event: (event id, said "real",
+    /// public confidence 1..5). Judged when the rumour resolves, so his
+    /// track record (insider_treffer/verfehlt) rises and falls honestly.
+    #[serde(default)]
+    pub insider_stand: Vec<(u64, bool, u8)>,
+    /// Staff X answers already given today (abs day, count) — delegation cap.
+    #[serde(default)]
+    pub staff_x: (u32, u8),
+    /// Anti-repeat rotation per outlet/account + category: (key, used indices).
+    #[serde(default)]
+    pub text_rotation: Vec<(String, Vec<u8>)>,
 }
 
 impl Career {
@@ -108,7 +130,10 @@ impl Career {
     /// same event (channels share it instead of inventing their own).
     pub fn welt_ereignis(&mut self, art: &str, wahrheit: i8, wichtig: u8, spieler: Option<usize>, verein: Option<usize>, fakt: String) -> u64 {
         let abs = self.abs();
-        if let Some(e) = self.geschehen.ereignisse.iter().rev().find(|e| e.art == art && e.spieler == spieler && abs.saturating_sub(e.tag) <= 3) {
+        // Dedup only the identical fact: two matches against the same club, or
+        // two different stories about one player, are two events — never let
+        // the second one inherit the first one's (stale) fact.
+        if let Some(e) = self.geschehen.ereignisse.iter().rev().find(|e| e.art == art && e.spieler == spieler && e.verein == verein && e.fakt == fakt && abs.saturating_sub(e.tag) <= 3) {
             return e.id;
         }
         // Noise cap: a new saga needs five quiet days unless it is truly big.
@@ -120,7 +145,7 @@ impl Career {
         self.geschehen.naechste += 1;
         let id = self.geschehen.naechste;
         self.geschehen.ereignisse.push(EreignisWelt { id, art: art.into(), tag: abs, wahrheit, wichtig,
-            spieler, verein, fakt, kanaele: vec![], status: "offen".into() });
+            spieler, verein, fakt, kanaele: vec![], status: "offen".into(), aufgeloest: false });
         if self.geschehen.ereignisse.len() > 240 { self.geschehen.ereignisse.drain(..40); }
         id
     }
@@ -131,47 +156,310 @@ impl Career {
     }
     pub fn wahl_merken(&mut self, art: &str, key: &str, spieler: Option<usize>, ereignis: u64) {
         let tag = self.abs();
-        self.geschehen.wahlen.push(Wahl { tag, art: art.into(), key: key.into(), spieler, ereignis });
+        self.geschehen.wahlen.push(Wahl { tag, art: art.into(), key: key.into(), spieler, ereignis, erledigt: false });
         if self.geschehen.wahlen.len() > 200 { self.geschehen.wahlen.drain(..40); }
     }
 
-    /// A sale lands: if you publicly denied this player's rumour recently,
-    /// everyone remembers. Credibility, fans, media and board all pay, the
-    /// insider who was right gains, and X + inbox tell the same fact.
-    pub fn verkauf_gedaechtnis(&mut self, p: usize) {
+    /// The newest event of a kind about a player (0 = none) — choices link to
+    /// the event they are really about, never to "the latest rumour".
+    pub fn ereignis_id_fuer(&self, art: &str, spieler: Option<usize>) -> u64 {
+        self.geschehen.ereignisse.iter().rev()
+            .find(|e| e.art == art && (spieler.is_none() || e.spieler == spieler))
+            .map(|e| e.id).unwrap_or(0)
+    }
+    /// Settle an event's truth once, when the fact is proven. The insider's
+    /// public stance on it is judged here and only here: right call, his
+    /// record rises; wrong call, it falls. Returns true the first time.
+    pub fn welt_aufloesen(&mut self, id: u64, wahrheit: i8, status: &str) -> bool {
+        let Some(e) = self.geschehen.ereignisse.iter_mut().find(|e| e.id == id) else { return false };
+        if e.aufgeloest { return false; }
+        e.wahrheit = wahrheit;
+        e.status = status.into();
+        e.aufgeloest = true;
+        if let Some(pos) = self.geschehen.insider_stand.iter().position(|x| x.0 == id) {
+            let (_, sagte_echt, _) = self.geschehen.insider_stand.remove(pos);
+            if (sagte_echt && wahrheit > 0) || (!sagte_echt && wahrheit < 0) {
+                self.geschehen.insider_treffer += 1;
+            } else if wahrheit != 0 {
+                self.geschehen.insider_verfehlt += 1;
+            }
+        }
+        true
+    }
+    /// Settle the newest still-open event of a kind about a player.
+    pub fn welt_aufloesen_spieler(&mut self, art: &str, spieler: usize, wahrheit: i8, status: &str) -> bool {
+        let id = self.geschehen.ereignisse.iter().rev()
+            .find(|e| e.art == art && e.spieler == Some(spieler) && !e.aufgeloest)
+            .map(|e| e.id).unwrap_or(0);
+        id > 0 && self.welt_aufloesen(id, wahrheit, status)
+    }
+    /// Settle the newest still-open event of a kind (club-level facts).
+    pub fn welt_aufloesen_art(&mut self, art: &str, wahrheit: i8, status: &str) -> bool {
+        let id = self.geschehen.ereignisse.iter().rev()
+            .find(|e| e.art == art && !e.aufgeloest).map(|e| e.id).unwrap_or(0);
+        id > 0 && self.welt_aufloesen(id, wahrheit, status)
+    }
+    /// Move an open event to a new stage (takeover rumour → due diligence).
+    pub fn welt_status(&mut self, art: &str, status: &str) {
+        if let Some(e) = self.geschehen.ereignisse.iter_mut().rev().find(|e| e.art == art && !e.aufgeloest) {
+            e.status = status.into();
+        }
+    }
+    /// The insider's hit rate so far (0..1); no record yet reads as 65 %.
+    pub fn insider_quote(&self) -> f32 {
+        let (t, v) = (self.geschehen.insider_treffer, self.geschehen.insider_verfehlt);
+        if t + v == 0 { 0.65 } else { t as f32 / (t + v) as f32 }
+    }
+    /// What the insider says in public about a rumour — from public signals
+    /// only (contract running down, a big name, market heat, a denial already
+    /// on record), never from the hidden truth. He leans the way the signals
+    /// point and is sometimes simply wrong; his confidence (1..5) is the
+    /// public level every channel may show. Deterministic per event, so X,
+    /// the phone and the desktop all quote the same stance.
+    pub fn insider_einschaetzung(&mut self, ev: u64, p: usize) -> (bool, u8) {
+        if let Some(x) = self.geschehen.insider_stand.iter().find(|x| x.0 == ev) {
+            return (x.1, x.2);
+        }
+        let (echt, vertrauen) = self.insider_stand_berechnen(ev, p);
+        if ev > 0 {
+            self.geschehen.insider_stand.push((ev, echt, vertrauen));
+            if self.geschehen.insider_stand.len() > 60 { self.geschehen.insider_stand.drain(..20); }
+        }
+        (echt, vertrauen)
+    }
+    fn insider_stand_berechnen(&self, ev: u64, p: usize) -> (bool, u8) {
+        let pl = &self.world.players[p];
+        let mut score = 0.45f32;
+        if pl.contract_end <= self.world.season { score += 0.18; }
+        else if pl.contract_end == self.world.season + 1 { score += 0.08; }
+        if pl.ovr >= self.club().level + 3.0 { score += 0.10; }
+        if pl.age >= 30 { score += 0.05; }
+        if pl.listed { score += 0.22; }
+        score += (self.social_hitze(p) * 1.5).min(0.15);
+        if self.geschehen.wahlen.iter().rev().any(|w| w.spieler == Some(p) && w.key == "deny" && !w.erledigt) { score -= 0.10; }
+        // his sources are good, not perfect: the roll can flip him either way
+        let wurf = crate::mensch::zufall(&["insider", &ev.to_string(), &pl.id.to_string()]);
+        let echt = wurf < score.clamp(0.12, 0.88);
+        let sicherheit = ((score - 0.5).abs() * 8.0).round().clamp(0.0, 3.0) as u8;
+        let vertrauen = (2 + sicherheit).min(5);
+        (echt, vertrauen)
+    }
+    /// Public confidence (1..5) for a rumour about `p`, for phone/desktop:
+    /// the insider's stated level — a belief, not the hidden truth.
+    pub fn geruecht_vertrauen(&self, p: usize) -> u8 {
+        let ev = self.ereignis_id_fuer("geruecht", Some(p));
+        if ev == 0 { return 2; }
+        if let Some(x) = self.geschehen.insider_stand.iter().find(|x| x.0 == ev) { return x.2; }
+        self.insider_stand_berechnen(ev, p).1
+    }
+    /// One big fact, written once and settled at once, then consumed by the
+    /// channels named: each channel that has not told it yet reacts from the
+    /// same record (X post, inbox note, fans/board mood) and is marked, so
+    /// no channel invents its own version and none tells it twice.
+    /// `stimmung`: (fans, media, board) the fact carries when fans/board read it.
+    pub fn fakt_melden(&mut self, art: &str, wichtig: u8, spieler: Option<usize>, verein: Option<usize>,
+                       fakt: String, kanaele: &[&str], stimmung: (f32, f32, f32)) -> u64 {
+        let id = self.welt_ereignis(art, 1, wichtig, spieler, verein, fakt);
+        self.welt_aufloesen(id, 1, "fakt");
+        self.kanal_reaktion(id, kanaele, stimmung);
+        id
+    }
+    /// Let the named channels consume an event they have not told yet.
+    pub fn kanal_reaktion(&mut self, id: u64, kanaele: &[&str], stimmung: (f32, f32, f32)) {
+        let Some(e) = self.geschehen.ereignisse.iter().find(|e| e.id == id).cloned() else { return };
+        for kanal in kanaele {
+            if e.kanaele.iter().any(|k| k == kanal) { continue; }
+            match *kanal {
+                "x" => {
+                    let autor = match e.art.as_str() {
+                        "preis" | "ffp" | "sponsor" | "takeover" | "krise" | "ruecktritt" | "entlassung" => "media",
+                        "juwel" | "debuet" => "fans",
+                        _ => "verein",
+                    };
+                    let post_art = match e.art.as_str() {
+                        "zugang" | "verkauf" | "ki_transfer" => "transfer",
+                        "verletzung" => "verletzung",
+                        "preis" => "preis",
+                        _ => "saga",
+                    };
+                    self.x_post_system(autor, e.fakt.clone(), post_art, e.wichtig >= 2);
+                    if let Some(b) = self.social.beitraege.first_mut() { b.spieler = e.spieler; b.ereignis = id; }
+                }
+                "inbox" => {
+                    self.msg(if e.wichtig >= 2 { 4 } else { 3 }, tt("Club", "Verein"),
+                        &e.fakt, &e.fakt, Action::None);
+                    if let Some(m) = self.inbox.first_mut() {
+                        if let Some(p) = e.spieler { m.spieler = vec![p]; }
+                    }
+                }
+                "fans" => { if stimmung.0 != 0.0 { self.klima(stimmung.0, 0.0, 0.0, &e.fakt); } }
+                "board" => { if stimmung.2 != 0.0 { self.klima(0.0, 0.0, stimmung.2, &e.fakt); } }
+                "media" => {
+                    if stimmung.1 != 0.0 { self.klima(0.0, stimmung.1, 0.0, &e.fakt); }
+                    // facts no other writer turns into an article get one
+                    // here, in a rotating outlet's voice (headline + body
+                    // banks per paper, anti-repeat per outlet)
+                    if matches!(e.art.as_str(), "ffp" | "sponsor" | "zusage_gebrochen" | "zusage_gehalten" | "juwel" | "debuet") {
+                        let outlet = HEADLINE_OUTLET[self.text_wahl(&format!("news:outlet:{}", e.art), HEADLINE_OUTLET.len())].0;
+                        let head_bank = HEADLINE_OUTLET.iter().find(|x| x.0 == outlet).map(|x| x.1).unwrap_or(&[]);
+                        let body_bank = BODY_OUTLET.iter().find(|x| x.0 == outlet).map(|x| x.1).unwrap_or(&[]);
+                        let vars = [("fakt", e.fakt.clone())];
+                        let head = self.bank_text(&format!("news:{outlet}:titel"), head_bank, &vars);
+                        let text = self.bank_text(&format!("news:{outlet}:text"), body_bank, &vars);
+                        let paper = Self::blatt_name(outlet);
+                        self.feed.insert(0, crate::game::News { day: self.world.day, season: self.world.season,
+                            paper, medium: String::new(), head, text, sammel: None,
+                            verein: e.verein.or(Some(self.own)), transfer: false });
+                        if self.feed.len() > 200 { self.feed.truncate(200); }
+                    }
+                }
+                _ => {}
+            }
+            self.welt_kanal(id, kanal);
+        }
+    }
+
+    /// Shuffle-bag pick for a text bank, keyed per outlet/account +
+    /// category: nothing repeats until the whole bank was used, then the
+    /// bag refills without starting on the last text again.
+    pub fn text_wahl(&mut self, key: &str, n: usize) -> usize {
+        if n <= 1 { return 0; }
+        let pos = match self.geschehen.text_rotation.iter().position(|x| x.0 == key) {
+            Some(i) => i,
+            None => { self.geschehen.text_rotation.push((key.into(), vec![])); self.geschehen.text_rotation.len() - 1 }
+        };
         let abs = self.abs();
+        let benutzt = &mut self.geschehen.text_rotation[pos].1;
+        if benutzt.len() >= n {
+            let letzte = benutzt.last().copied();
+            benutzt.clear();
+            if let Some(l) = letzte { benutzt.push(l); }
+        }
+        let frei: Vec<usize> = (0..n).filter(|i| !benutzt.contains(&(*i as u8))).collect();
+        let wurf = crate::mensch::zufall(&["textbank", key, &abs.to_string(), &benutzt.len().to_string()]);
+        let i = frei[(wurf * frei.len() as f32) as usize % frei.len()];
+        self.geschehen.text_rotation[pos].1.push(i as u8);
+        if self.geschehen.text_rotation.len() > 80 { self.geschehen.text_rotation.drain(..20); }
+        i
+    }
+    /// One text from a bilingual bank, placeholders {name} {fakt} {conf}
+    /// {quote} {szenario} {pos} {neg} filled from the event fact.
+    pub fn bank_text(&mut self, key: &str, bank: &[(&str, &str)], vars: &[(&str, String)]) -> String {
+        let i = self.text_wahl(key, bank.len());
+        let mut text = tt(bank[i].0, bank[i].1).to_string();
+        for (k, v) in vars { text = text.replace(&format!("{{{k}}}"), v); }
+        text
+    }
+    /// The newest still-unjudged public choice about a player (deny/confirm).
+    fn wahl_offen(&self, p: usize, keys: &[&str]) -> Option<(usize, u32, u64)> {
+        self.geschehen.wahlen.iter().enumerate().rev()
+            .find(|(_, w)| w.spieler == Some(p) && keys.contains(&w.key.as_str()) && !w.erledigt)
+            .map(|(i, w)| (i, w.tag, w.ereignis))
+    }
+    /// THE single resolution path for a denial, judged exactly once:
+    /// sold within 45 days → broken, credibility/fans/media/board pay and the
+    /// insider's stance is scored; still here after the deadline → the denial
+    /// held, credibility is credited (more when the rumour was a hoax, which
+    /// also scores the insider). Called by the sale and by medien_tag.
+    pub fn dementi_aufloesen(&mut self, p: usize, weg: bool) -> bool {
+        let abs = self.abs();
+        let Some((i, tag, ev)) = self.wahl_offen(p, &["deny", "dementieren", "bantah"]) else { return false };
+        if !weg && abs.saturating_sub(tag) < 45 { return false; }
+        self.geschehen.wahlen[i].erledigt = true;
         let name = self.world.players.get(p).map(|x| x.name.clone()).unwrap_or_default();
-        let dementi = self.geschehen.wahlen.iter().rev().find(|w| w.spieler == Some(p)
-            && (w.key == "deny" || w.key == "dementieren" || w.key == "bantah")
-            && abs.saturating_sub(w.tag) <= 45).map(|w| w.tag);
-        let fakt = format!("{} {}", name, tt("has been sold.", "wurde verkauft."));
-        let id = self.welt_ereignis("verkauf", 1, if dementi.is_some() { 2 } else { 1 }, Some(p), None, fakt.clone());
-        if let Some(tag) = dementi {
+        // the rumour itself settles now: a sale proves the interest was real;
+        // staying settles it with the truth recorded when it broke
+        let ev = if ev > 0 { ev } else { self.ereignis_id_fuer("geruecht", Some(p)) };
+        let hoax = self.geschehen.ereignisse.iter().find(|e| e.id == ev).map(|e| e.wahrheit < 0).unwrap_or(false);
+        if weg && abs.saturating_sub(tag) <= 45 {
+            if ev > 0 { self.welt_aufloesen(ev, 1, "dementi_gebrochen"); }
             self.kred(-12.0);
-            self.geschehen.insider_treffer += 1;
-            let grund = tt("Denied it, then sold him", "Dementiert, dann verkauft");
+            let grund = tt("Denied it, then it happened", "Dementiert, dann passierte es");
             self.klima(-3.0, -4.0, -2.0, grund);
             if self.world.players.get(p).is_some() { self.beziehung(p, -3.0, grund); }
             let text = format!("{} {} {} {} {}",
                 tt("You denied the", "Sie dementierten das"), name,
                 tt("rumour", "Gerücht"), abs.saturating_sub(tag),
-                tt("days ago. He has just been sold. The insider was right all along. 📌", "Tage zuvor. Jetzt ist er verkauft. Der Insider hatte recht. 📌"));
+                tt("days ago. The move has just happened. 📌", "Tage zuvor. Der Wechsel ist jetzt passiert. 📌"));
             self.x_post_system("insider", text, "saga", true);
-            self.welt_kanal(id, "x");
+            if let Some(b) = self.social.beitraege.first_mut() { b.spieler = Some(p); b.ereignis = ev; }
             self.msg(4, "X", tt("Your denial is being quoted back at you", "Ihr Dementi wird zitiert"),
-                &format!("{fakt} {}", tt("Fans and media remember the denial; your credibility took a hit.", "Fans und Medien erinnern sich; Ihre Glaubwürdigkeit leidet.")), Action::None);
-            self.welt_kanal(id, "inbox");
-            if let Some(e) = self.geschehen.ereignisse.iter_mut().find(|e| e.id == id) { e.status = "dementi_gebrochen".into(); }
+                tt("Fans and media remember the denial; your credibility took a hit.", "Fans und Medien erinnern sich; Ihre Glaubwürdigkeit leidet."), Action::None);
+        } else if weg {
+            if ev > 0 { self.welt_aufloesen(ev, 1, "verkauft"); }
+        } else {
+            if ev > 0 { self.welt_aufloesen(ev, if hoax { -1 } else { 1 }, if hoax { "hoax_entlarvt" } else { "dementi_gehalten" }); }
+            self.kred(if hoax { 6.0 } else { 3.0 });
+            let grund = if hoax { tt("The rumour was a hoax — your denial held", "Das Gerücht war erfunden — Ihr Dementi hielt") }
+                else { tt("Denied it, and he stayed", "Dementiert, und er blieb") };
+            self.klima(1.5, 2.0, 1.0, grund);
+            self.x_post_system("insider", format!("{} {} — {}", name,
+                tt("stays. The manager's word held.", "bleibt. Das Wort des Trainers hielt."),
+                if hoax { tt("That story never had legs.", "Diese Geschichte hatte nie Substanz.") } else { tt("Interest was there; the answer was no.", "Interesse gab es; die Antwort war nein.") }),
+                "saga", hoax);
+            if let Some(b) = self.social.beitraege.first_mut() { b.spieler = Some(p); b.ereignis = ev; }
+        }
+        true
+    }
+    /// The single resolution path for a confirmation, judged exactly once:
+    /// the move happens → honest, credited; nothing happens by the deadline
+    /// → the confirmation was hot air.
+    pub fn bestaetigung_aufloesen(&mut self, p: usize, gekommen: bool) -> bool {
+        let abs = self.abs();
+        let Some((i, tag, ev)) = self.wahl_offen(p, &["confirm", "bestaetigen"]) else { return false };
+        if !gekommen && abs.saturating_sub(tag) < 45 { return false; }
+        self.geschehen.wahlen[i].erledigt = true;
+        if gekommen {
+            if ev > 0 { self.welt_aufloesen(ev, 1, "bestaetigt_wahr"); }
+            self.kred(5.0);
+            self.klima(0.5, 2.0, 0.5, tt("You confirmed it, and it happened", "Sie bestätigten es, und es geschah"));
+        } else {
+            if ev > 0 { self.welt_aufloesen(ev, -1, "bestaetigt_leer"); }
+            self.kred(-3.0);
+            self.klima(-0.5, -1.5, 0.0, tt("Confirmed talks, nothing came of it", "Gespräche bestätigt, nichts kam dabei heraus"));
+        }
+        true
+    }
+    /// Daily sweep (medien_tag): denials/confirmations whose deadline passed
+    /// are judged here — the same path the sale/signing use, never twice.
+    pub fn wahl_aufloesung_tick(&mut self) {
+        let abs = self.abs();
+        let faellig: Vec<usize> = self.geschehen.wahlen.iter()
+            .filter(|w| !w.erledigt && ["deny", "dementieren", "confirm", "bestaetigen"].contains(&w.key.as_str())
+                && abs.saturating_sub(w.tag) >= 45)
+            .filter_map(|w| w.spieler).collect();
+        for p in faellig {
+            let weg = self.world.players.get(p).map(|pl| pl.team != self.own as i32).unwrap_or(true);
+            self.dementi_aufloesen(p, weg);
+            self.bestaetigung_aufloesen(p, false);
         }
     }
 
-    /// A signing lands: confirmations you made earlier now look honest.
+    /// A sale lands: the fact is written and settled, fans/board/media read
+    /// it, and any denial/confirmation about him is judged on the one path.
+    pub fn verkauf_gedaechtnis(&mut self, p: usize) {
+        let name = self.world.players.get(p).map(|x| x.name.clone()).unwrap_or_default();
+        let star = self.world.players.get(p).map(|pl| pl.ovr >= self.club().level).unwrap_or(false);
+        let dementi_offen = self.wahl_offen(p, &["deny", "dementieren", "bantah"]).is_some();
+        let fakt = format!("{} {}", name, tt("has been sold.", "wurde verkauft."));
+        self.fakt_melden("verkauf", if dementi_offen || star { 2 } else { 1 }, Some(p), None, fakt,
+            &["inbox", "media", "fans", "board"], (if star { -1.5 } else { -0.5 }, 0.5, 0.5));
+        self.welt_aufloesen_spieler("geruecht", p, 1, "verkauft");
+        self.dementi_aufloesen(p, true);
+        self.bestaetigung_aufloesen(p, true);
+    }
+
+    /// A signing lands: the fact is written and settled, X/media/fans read
+    /// it, earlier confirmations now look honest (credited once), and a
+    /// denial of the talks is judged on the same single path.
     pub fn zugang_gedaechtnis(&mut self, p: usize) {
         let name = self.world.players.get(p).map(|x| x.name.clone()).unwrap_or_default();
         let fakt = format!("{} {}", name, tt("has signed.", "hat unterschrieben."));
-        let id = self.welt_ereignis("zugang", 1, 1, Some(p), Some(self.own), fakt);
-        self.welt_kanal(id, "x");
-        self.welt_kanal(id, "media");
+        self.fakt_melden("zugang", 1, Some(p), Some(self.own), fakt,
+            &["media", "fans", "board"], (1.0, 0.5, 0.5));
+        self.welt_aufloesen_spieler("geruecht", p, 1, "unterschrieben");
+        self.bestaetigung_aufloesen(p, true);
+        self.dementi_aufloesen(p, true);
     }
 
     /// System post into the X feed from the event engine (same archive).
@@ -182,7 +470,7 @@ impl Career {
         let tag = self.abs();
         let likes = 500 + (id % 97) * 130;
         self.social.beitraege.insert(0, crate::social::Beitrag { id, autor: autor.into(), text, foto: None,
-            likes, gemocht: false, kommentare: vec![], tag, art: art.into(), ton: String::new(), wichtig });
+            likes, gemocht: false, kommentare: vec![], tag, art: art.into(), ton: String::new(), wichtig, spieler: None, ereignis: 0 });
         self.social_kuerzen();
     }
 
@@ -224,12 +512,12 @@ impl Career {
             return Err(tt("That answer is not available.", "Diese Antwort gibt es nicht.").into());
         }
         self.geschehen.x_beantwortet.push((id, key.into()));
-        // Which player does this post concern? The latest rumour event, else the author.
-        let spieler = self.geschehen.ereignisse.iter().rev()
-            .find(|e| (e.art == "geruecht" || e.art == "saga") && e.spieler.is_some())
-            .and_then(|e| e.spieler)
-            .or_else(|| self.social_konto(&b.autor).and_then(|k| k.spieler));
-        let ev = self.geschehen.ereignisse.iter().rev().find(|e| e.spieler == spieler && spieler.is_some()).map(|e| e.id).unwrap_or(0);
+        // Which player does this post concern? The one the post itself is
+        // linked to (set when it was written), else its author account —
+        // never whatever rumour happened to break last.
+        let spieler = b.spieler.or_else(|| self.social_konto(&b.autor).and_then(|k| k.spieler));
+        let ev = if b.ereignis > 0 { b.ereignis }
+            else { spieler.map(|p| self.ereignis_id_fuer("geruecht", Some(p))).unwrap_or(0) };
         self.wahl_merken("x", key, spieler, ev);
         let name = spieler.and_then(|p| self.world.players.get(p)).map(|p| p.name.clone()).unwrap_or_default();
         let (fans, medien, board, text) = match key {
@@ -263,13 +551,15 @@ impl Career {
         self.x_post_system("ich", text, "eigen", b.wichtig);
         // The chain reaction: pundit quotes you, fans pile in — same fact.
         if b.wichtig || key == "deny" || key == "confirm" {
-            let quote = match key {
-                "deny" => tt("Strong words from the manager. If he leaves now, this post comes back. 📌", "Klare Worte des Trainers. Geht er jetzt, kommt dieser Post zurück. 📌"),
-                "confirm" => tt("He said the quiet part out loud. This saga just moved. 👀", "Er hat es offen gesagt. Diese Saga bewegt sich. 👀"),
-                _ => tt("The manager has spoken. The timeline has opinions.", "Der Trainer hat gesprochen. Die Timeline hat Meinungen."),
+            let (bank_key, bank) = match key {
+                "deny" => ("x:pundit:deny", PUNDIT_DENY),
+                "confirm" => ("x:pundit:confirm", PUNDIT_CONFIRM),
+                _ => ("x:pundit:generic", PUNDIT_GENERIC),
             };
-            self.x_post_system("pundit", quote.into(), "saga", b.wichtig);
-            self.x_post_system("fans", tt("Our manager. That's the post. ❤️", "Unser Trainer. Mehr muss man nicht sagen. ❤️").into(), "alltag", false);
+            let quote = self.bank_text(bank_key, bank, &[]);
+            self.x_post_system("pundit", quote, "saga", b.wichtig);
+            let fans_text = self.bank_text("x:fans:reaktion", FANS_REAKTION, &[]);
+            self.x_post_system("fans", fans_text, "alltag", false);
         }
         Ok(tt("Posted on X.", "Auf X gepostet.").into())
     }
@@ -303,7 +593,7 @@ impl Career {
             "deny_rumour" => {
                 let p = self.geschehen.ereignisse.iter().rev().find(|e| e.art == "geruecht").and_then(|e| e.spieler);
                 let n = p.and_then(|p| self.world.players.get(p)).map(|x| x.name.clone()).unwrap_or(star_name.clone());
-                self.wahl_merken("x_eigen", "deny", p, 0);
+                let ev = p.map(|p| self.ereignis_id_fuer("geruecht", Some(p))).unwrap_or(0); self.wahl_merken("x_eigen", "deny", p, ev);
                 (format!("{} {} {}", tt("For the last time: ", "Zum letzten Mal:"), n, tt("is not for sale. 🔒", "ist unverkäuflich. 🔒")), 1.5, 1.0, 0.5)
             }
             "welcome" => (format!("{} {}", tt("Welcome to", "Willkommen bei"), verein), 1.4, 0.8, 0.4),
@@ -324,12 +614,35 @@ impl Career {
         Ok(tt("Posted on X.", "Auf X gepostet.").into())
     }
 
-    /// Staff handle routine posts when delegated; big ones still wait for you.
+    /// Staff handle routine posts when delegated — for real: the press
+    /// office answers in the club's voice (small fan/media effect, capped
+    /// per day), big posts still wait for you, and staff never deny or
+    /// confirm a rumour in your name.
     pub fn x_delegation_tick(&mut self) {
         if !self.geschehen.delegiert { return; }
-        let routine: Vec<u64> = self.social.beitraege.iter().filter(|b| !b.wichtig && b.autor != "ich"
-            && !self.geschehen.x_beantwortet.iter().any(|x| x.0 == b.id)).map(|b| b.id).collect();
-        for id in routine { self.geschehen.x_beantwortet.push((id, "delegiert".into())); }
+        let abs = self.abs();
+        if self.geschehen.staff_x.0 != abs { self.geschehen.staff_x = (abs, 0); }
+        let routine: Vec<(u64, String, Option<usize>, u64)> = self.social.beitraege.iter()
+            .filter(|b| !b.wichtig && b.autor != "ich" && b.autor != "verein"
+                && !self.geschehen.x_beantwortet.iter().any(|x| x.0 == b.id))
+            .map(|b| (b.id, b.art.clone(), b.spieler, b.ereignis)).collect();
+        for (id, art, spieler, ev) in routine {
+            if self.geschehen.staff_x.1 >= 3 { break; }
+            self.geschehen.staff_x.1 += 1;
+            self.geschehen.x_beantwortet.push((id, "staff".into()));
+            let name = spieler.and_then(|p| self.world.players.get(p)).map(|pl| pl.name.clone()).unwrap_or_default();
+            let text = match art.as_str() {
+                "geruecht" | "saga" => format!("{} {}", self.club().name,
+                    tt("do not comment on speculation. Our focus is the next match. 🗞️", "kommentiert keine Spekulationen. Unser Fokus ist das nächste Spiel. 🗞️")),
+                "verletzung" => format!("{} {}", name,
+                    tt("is in the best hands with our medical team. Updates when there is news. 💪", "ist bei unseren Medizinern in besten Händen. Updates, sobald es Neuigkeiten gibt. 💪")),
+                "spiel" | "derby" => tt("Thank you for your support — home and away, you carry this team. ❤️", "Danke für eure Unterstützung — zuhause und auswärts, ihr tragt dieses Team. ❤️").into(),
+                _ => tt("Thank you for the messages. We keep working, together. 🤝", "Danke für die Nachrichten. Wir arbeiten weiter, zusammen. 🤝").into(),
+            };
+            self.x_post_system("verein", text, "eigen", false);
+            if let Some(b) = self.social.beitraege.first_mut() { b.spieler = spieler; b.ereignis = ev; }
+            self.klima(0.3, 0.3, 0.0, tt("Press office on X", "Pressestelle auf X"));
+        }
     }
     pub fn x_delegiert(&self) -> bool { self.geschehen.delegiert }
     pub fn x_delegieren(&mut self, an: bool) {
@@ -379,7 +692,8 @@ impl Career {
         if spaet_f { positiv.push(tt("Scored late — fitness and belief told.", "Spät getroffen — Fitness und Glaube zahlten sich aus.").into()); }
         if let Some(n) = &hattrick { positiv.push(format!("{n} {}", tt("scored a hat-trick.", "mit einem Hattrick."))); }
         if sieg_serie >= 3 { positiv.push(format!("{} {}", sieg_serie, tt("wins in a row.", "Siege in Serie."))); }
-        let (sh, sa) = if heim { (res.sh, res.sa) } else { (res.sa, res.sh) };
+        // real expected goals (lh/la), never the XI strength (sh/sa)
+        let (sh, sa) = if heim { (res.lh, res.la) } else { (res.la, res.lh) };
         if sh > sa + 0.5 { positiv.push(format!("xG {:.1} : {:.1} — {}", sh, sa, tt("created the better chances.", "die besseren Chancen erspielt."))); }
         if gf < ga { negativ.push(format!("{} {}:{} {}", tt("Lost to", "Niederlage gegen"), opp_name, gf, ga)); }
         if gf == 0 { negativ.push(tt("No goal — the final third lacked ideas.", "Kein Tor — im letzten Drittel fehlten Ideen.").into()); }
@@ -399,7 +713,12 @@ impl Career {
         let fakt = format!("{} {}:{} {} — {}", self.club().name, gf, ga, opp_name, szenario);
         let wichtig = if derby || szenario.contains("Comeback") || spaet_a || spaet_f { 2 } else { 1 };
         let id = self.welt_ereignis("spiel", 1, wichtig, None, Some(opp), fakt);
-        self.welt_kanal(id, "x"); self.welt_kanal(id, "media"); self.welt_kanal(id, "fans"); self.welt_kanal(id, "board");
+        self.welt_aufloesen(id, 1, "gespielt");
+        // x/media tell it in social.rs from this explanation; fans and board
+        // consume the same record here (mood follows the fact, not a meter)
+        let stimmung = if gf > ga { (0.5, 0.25, 0.25) } else if gf < ga { (-0.5, -0.25, -0.25) } else { (0.0, 0.0, 0.0) };
+        self.kanal_reaktion(id, &["fans", "board", "media"], stimmung);
+        self.welt_kanal(id, "x");
         erk
     }
     pub fn letzte_erklaerung(&self) -> Option<(String, Vec<String>, Vec<String>)> {
@@ -415,6 +734,13 @@ impl Career {
     pub fn dialog_start(&mut self, art: &str) -> Result<String, String> {
         self.social_an();
         let farbe = self.club().c1;
+        // press dialogs are fronted by a real medien.rs journalist, whose
+        // stance the conversation then moves (one press system, not two)
+        let (j_idx, j_name, j_blatt, j_haltung) = if matches!(art, "presse" | "interview_vor" | "interview_nach") {
+            let (j, n, b, h) = self.presse_journalist(); (j as i32, n, b, h)
+        } else { (-1, String::new(), String::new(), 0.0) };
+        let j_meter = (55.0 + j_haltung / 4.0).clamp(15.0, 90.0);
+        let j_rolle = |basis: &str| if j_blatt.is_empty() { basis.to_string() } else { format!("{basis} · {j_blatt}") };
         let (partner, rolle, text, meter_label, meter, ziel) = match art {
             "agent" => {
                 let star = self.squad().into_iter().max_by(|&a, &b| self.world.players[a].ovr.partial_cmp(&self.world.players[b].ovr).unwrap_or(std::cmp::Ordering::Equal));
@@ -430,25 +756,25 @@ impl Career {
                     tt("Convince us the project is on track.", "Überzeugen Sie uns, dass das Projekt auf Kurs ist.")),
                  tt("Trust", "Vertrauen").into(), self.mensch.vorstand, "vertrauen".into())
             }
-            "interview_vor" => (tt("The reporter", "Der Reporter").into(), tt("Pre-match interview", "Interview vor dem Spiel").into(),
+            "interview_vor" => (j_name.clone(), j_rolle(tt("Pre-match interview", "Interview vor dem Spiel")),
                 tt("Big match coming up. Are you feeling the pressure, or is this where you thrive?", "Großes Spiel steht an. Spüren Sie den Druck — oder blühen Sie hier auf?").into(),
-                tt("Composure", "Gelassenheit").into(), 55.0, "presse".into()),
+                tt("Composure", "Gelassenheit").into(), j_meter, "presse".into()),
             "interview_nach" => {
                 let sz = self.geschehen.erklaerung.as_ref().map(|e| e.szenario.clone()).unwrap_or_else(|| tt("That match", "Dieses Spiel").into());
-                (tt("The reporter", "Der Reporter").into(), tt("Post-match interview", "Interview nach dem Spiel").into(),
+                (j_name.clone(), j_rolle(tt("Post-match interview", "Interview nach dem Spiel")),
                  format!("{sz}. {}", tt("Your verdict, coach — and no clichés, please.", "Ihr Fazit, Trainer — und bitte keine Floskeln.")),
-                 tt("Composure", "Gelassenheit").into(), 55.0, "presse".into())
+                 tt("Composure", "Gelassenheit").into(), j_meter, "presse".into())
             }
             "job" => (tt("The sporting director", "Der Sportdirektor").into(), tt("Job interview", "Bewerbungsgespräch").into(),
                 tt("Why you? Sell us your project in one breath.", "Warum Sie? Verkaufen Sie uns Ihr Projekt in einem Atemzug.").into(),
                 tt("Impression", "Eindruck").into(), 50.0, "job".into()),
-            "presse" => (tt("The press pack", "Die Pressemeute").into(), tt("Press conference", "Pressekonferenz").into(),
+            "presse" => (j_name.clone(), j_rolle(tt("Press conference", "Pressekonferenz")),
                 tt("Coach, the rumours won't stop. Is your best player staying — yes or no?", "Trainer, die Gerüchte hören nicht auf. Bleibt Ihr bester Spieler — ja oder nein?").into(),
-                tt("Control of the room", "Kontrolle im Raum").into(), 58.0, "presse".into()),
+                tt("Control of the room", "Kontrolle im Raum").into(), j_meter, "presse".into()),
             _ => return Err(tt("Unknown conversation.", "Unbekanntes Gespräch.").into()),
         };
         self.geschehen.dialog = Some(Dialog { art: art.into(), partner, rolle, text, meter_label, meter,
-            runde: 1, runden: 3, optionen: dialog_optionen(art, 1), farbe, stimmung: 0.0, ziel });
+            runde: 1, runden: 3, optionen: dialog_optionen(art, 1), farbe, stimmung: 0.0, ziel, journalist: j_idx });
         Ok(tt("The conversation begins.", "Das Gespräch beginnt.").into())
     }
     pub fn dialog_stand(&self) -> Option<Dialog> { self.geschehen.dialog.clone() }
@@ -456,6 +782,16 @@ impl Career {
         let Some(mut d) = self.geschehen.dialog.clone() else { return Err(tt("No conversation open.", "Kein Gespräch offen.").into()) };
         if !d.optionen.iter().any(|o| o.0 == key) { return Err(tt("That answer is not available.", "Diese Antwort gibt es nicht.").into()); }
         self.wahl_merken("dialog", &format!("{}:{key}", d.art), None, 0);
+        if key == "deny" && matches!(d.art.as_str(), "presse" | "interview_vor" | "interview_nach") {
+            // denying it in the press room is a denial like any other: same
+            // memory, same single resolution path
+            if let Some(e) = self.geschehen.ereignisse.iter().rev().find(|e| e.art == "geruecht" && !e.aufgeloest).cloned() {
+                self.wahl_merken("geruecht", "deny", e.spieler, e.id);
+                if let Some(p) = e.spieler {
+                    if let Some(g) = self.me.geruechte.iter_mut().rev().find(|g| g.0 == p && !g.3) { g.3 = true; }
+                }
+            }
+        }
         let delta = match key {
             "calm" | "honest" | "project" | "respect" => 12.0,
             "firm" | "ambition" | "deny" => 6.0,
@@ -476,6 +812,7 @@ impl Career {
                 _ => (if gut { 1.5 } else { -1.5 }, if gut { 2.0 } else { -2.0 }, if gut { 1.0 } else { -1.0 }),
             };
             self.klima(fans, medien, board, tt("The conversation", "Das Gespräch"));
+            if d.journalist >= 0 { self.journalist_haltung(d.journalist as usize, d.stimmung / 3.0); }
             if gut { self.kred(3.0); } else { self.kred(-3.0); }
             let fakt = format!("{}: {}", d.rolle, if gut { tt("ended well.", "endete gut.") } else { tt("ended badly.", "endete schlecht.") });
             let id = self.welt_ereignis("dialog", 1, 1, None, None, fakt);
@@ -537,14 +874,179 @@ impl Career {
                 } else { Ok(tt("Not now, says the board.", "Nicht jetzt, sagt der Vorstand.").into()) }
             }
             "terminate" => {
+                // Terminate/resign means resign: the one real path
+                // (b4_ruecktritt — reputation, history, job market), not a chat.
                 self.wahl_merken("vertrag", "terminate", None, 0);
-                self.dialog_start("board")?;
-                Ok(tt("The board wants to talk first.", "Der Vorstand will erst reden.").into())
+                self.b4_ruecktritt()
             }
             _ => Err(tt("Unknown action.", "Unbekannte Aktion.").into()),
         }
     }
 }
+
+// ---------------------------------------------------------- text banks
+// Fact-bound, personality-bound variants (Batch A template expansion).
+// Every bank is picked through text_wahl with a per-account/outlet key, so
+// the same voice never repeats itself until its whole bank has run.
+// Placeholders: {name} {fakt} {conf} {quote} {szenario} {pos} {neg} {tage}
+
+pub const INSIDER_ECHT: &[(&str, &str)] = &[
+    ("🚨 {name} — talks are real, I am told. More soon. ({conf}/5 · {quote}% record) ⏳", "🚨 {name} — Gespräche sind echt, höre ich. Bald mehr. ({conf}/5 · {quote}% Trefferquote) ⏳"),
+    ("{name}: the interest is concrete, not agent noise. Watch this space. ({conf}/5)", "{name}: Das Interesse ist konkret, kein Beraterrauschen. Dranbleiben. ({conf}/5)"),
+    ("Hearing {name} is genuinely on the move list. Clubs are circling with intent. ({conf}/5 · {quote}%)", "Höre, {name} steht wirklich auf der Wechselliste. Klubs kreisen mit Absicht. ({conf}/5 · {quote}%)"),
+    ("{name} update: contact has happened. This one has legs. ({conf}/5)", "{name}-Update: Kontakt gab es. Diese Geschichte hat Substanz. ({conf}/5)"),
+    ("Don't sleep on {name}. The numbers being discussed are serious. ({conf}/5 · {quote}% record)", "Unterschätzt {name} nicht. Die Summen im Gespräch sind ernst. ({conf}/5 · {quote}% Trefferquote)"),
+    ("{name} — my sources keep saying the same name. That usually means something. ({conf}/5)", "{name} — meine Quellen nennen immer denselben Namen. Das heißt meist etwas. ({conf}/5)"),
+    ("Saga watch: {name}. Quiet now, loud later. ({conf}/5)", "Saga-Wache: {name}. Jetzt leise, später laut. ({conf}/5)"),
+    ("{name} is wanted, and wanted properly. Expect movement. ({conf}/5 · {quote}%)", "{name} ist gefragt, und zwar richtig. Bewegung erwarten. ({conf}/5 · {quote}%)"),
+];
+pub const INSIDER_ZWEIFEL: &[(&str, &str)] = &[
+    ("{name} — nothing concrete yet. Agents at work, as always. ({conf}/5 · {quote}% record)", "{name} — noch nichts Konkretes. Berater am Werk, wie immer. ({conf}/5 · {quote}% Trefferquote)"),
+    ("{name} links? Smells like a contract lever from here. ({conf}/5)", "{name}-Gerüchte? Riecht von hier nach Vertragshebel. ({conf}/5)"),
+    ("Cool it on {name}. No bid, no talks, just noise so far. ({conf}/5 · {quote}%)", "Abkühlen bei {name}. Kein Angebot, keine Gespräche, nur Rauschen. ({conf}/5 · {quote}%)"),
+    ("{name}: every window, same story. I need more before I believe it. ({conf}/5)", "{name}: Jedes Fenster dieselbe Geschichte. Ich brauche mehr, bevor ich es glaube. ({conf}/5)"),
+    ("Not buying the {name} story yet. The money does not add up. ({conf}/5)", "Kaufe die {name}-Geschichte noch nicht. Das Geld passt nicht. ({conf}/5)"),
+    ("{name} — a name being shopped around, nothing more. For now. ({conf}/5 · {quote}% record)", "{name} — ein Name wird herumgereicht, mehr nicht. Vorerst. ({conf}/5 · {quote}% Trefferquote)"),
+    ("If {name} moves, it will not be for the reasons in today's headlines. ({conf}/5)", "Wenn {name} geht, dann nicht aus den Gründen der heutigen Schlagzeilen. ({conf}/5)"),
+    ("{name} rumour rating: smoke, no fire. ({conf}/5)", "{name}-Gerücht: Rauch, kein Feuer. ({conf}/5)"),
+];
+pub const SAGA_UPDATE: &[(&str, &str)] = &[
+    ("Day {tage} of the {name} saga: still no denial that convinces anyone. 👀", "Tag {tage} der {name}-Saga: immer noch kein Dementi, das jemanden überzeugt. 👀"),
+    ("{name} saga, day {tage}: the silence is doing the talking now.", "{name}-Saga, Tag {tage}: Das Schweigen spricht jetzt."),
+    ("{tage} days on, {name} is still the name on every shortlist. This is not going away.", "{tage} Tage später ist {name} immer noch der Name auf jeder Liste. Das verschwindet nicht."),
+    ("Saga check — {name}: no bid yet, but nobody is closing the door either. Day {tage}.", "Saga-Check — {name}: noch kein Angebot, aber niemand schließt die Tür. Tag {tage}."),
+    ("{name}, day {tage}: fans refreshing, agents smiling, club saying nothing.", "{name}, Tag {tage}: Fans aktualisieren, Berater lächeln, der Klub sagt nichts."),
+    ("The {name} story refuses to die. Day {tage} and counting. ⏳", "Die {name}-Geschichte stirbt nicht. Tag {tage} und weiter. ⏳"),
+];
+pub const PUNDIT_DENY: &[(&str, &str)] = &[
+    ("Strong words from the manager. If he leaves now, this post comes back. 📌", "Klare Worte des Trainers. Geht er jetzt, kommt dieser Post zurück. 📌"),
+    ("A denial that firm usually means one of two things. We will know soon.", "Ein so festes Dementi heißt meist eines von zwei Dingen. Bald wissen wir es."),
+    ("He has nailed his colours to the mast. Brave — or he knows something we don't.", "Er hat sich festgelegt. Mutig — oder er weiß etwas, das wir nicht wissen."),
+    ("Screenshot this. Denials age badly in this league.", "Screenshot machen. Dementis altern schlecht in dieser Liga."),
+    ("The manager protects his player. The market will test that protection.", "Der Trainer schützt seinen Spieler. Der Markt wird diesen Schutz testen."),
+    ("No wiggle room left in that statement. Respect the clarity, fear the consequences.", "Kein Spielraum in dieser Aussage. Respekt für die Klarheit, Angst vor den Folgen."),
+];
+pub const PUNDIT_CONFIRM: &[(&str, &str)] = &[
+    ("He said the quiet part out loud. This saga just moved. 👀", "Er hat es offen gesagt. Diese Saga bewegt sich. 👀"),
+    ("Confirming talks is a negotiation tactic and a headline in one. Clever or costly?", "Gespräche zu bestätigen ist Verhandlungstaktik und Schlagzeile in einem. Klug oder teuer?"),
+    ("Once a manager admits admiration, the price goes up. Everyone knows the game now.", "Gibt ein Trainer Bewunderung zu, steigt der Preis. Jetzt kennen alle das Spiel."),
+    ("That is not a denial, that is an invitation. The selling club just smiled.", "Das ist kein Dementi, das ist eine Einladung. Der verkaufende Klub lächelt gerade."),
+    ("Honesty from the manager — refreshing, and it puts the board on the clock.", "Ehrlichkeit vom Trainer — erfrischend, und sie setzt den Vorstand unter Zeitdruck."),
+    ("Talks confirmed. Now the only question is the number.", "Gespräche bestätigt. Jetzt ist nur noch die Zahl die Frage."),
+];
+pub const PUNDIT_GENERIC: &[(&str, &str)] = &[
+    ("The manager has spoken. The timeline has opinions.", "Der Trainer hat gesprochen. Die Timeline hat Meinungen."),
+    ("Measured words. The dressing room will have noted every syllable.", "Abgewogene Worte. Die Kabine hat jede Silbe notiert."),
+    ("That is a manager who knows exactly which fires to feed and which to starve.", "Ein Trainer, der genau weiß, welche Feuer er füttert und welche er aushungert."),
+    ("Nothing accidental in that post. Everything is positioning now.", "Nichts Zufälliges an diesem Post. Alles ist jetzt Positionierung."),
+    ("The fans will love it, the board will parse it, rivals will screenshot it.", "Die Fans werden es lieben, der Vorstand wird es zerlegen, Rivalen machen Screenshots."),
+    ("A small post with a long shadow. Watch the next team sheet.", "Ein kleiner Post mit langem Schatten. Auf die nächste Aufstellung achten."),
+];
+pub const FANS_REAKTION: &[(&str, &str)] = &[
+    ("Our manager. That's the post. ❤️", "Unser Trainer. Mehr muss man nicht sagen. ❤️"),
+    ("He gets it. He actually gets it. 🔊", "Er versteht es. Er versteht es wirklich. 🔊"),
+    ("This is why we back him home and away.", "Deshalb stehen wir zuhause und auswärts hinter ihm."),
+    ("Print it. Frame it. Sing it on Saturday.", "Ausdrucken. Einrahmen. Am Samstag singen."),
+    ("The gaffer speaks, the away end answers. See you there.", "Der Trainer spricht, der Gästeblock antwortet. Wir sehen uns dort."),
+    ("Trust the process, trust the man. 🤝", "Vertraut dem Prozess, vertraut dem Mann. 🤝"),
+];
+pub const MEDIA_MATCH: &[(&str, &str)] = &[
+    ("📰 {szenario} — {fakt} {pos} {neg}", "📰 {szenario} — {fakt} {pos} {neg}"),
+    ("📰 {fakt} The story of the day: {szenario}. {pos}", "📰 {fakt} Die Geschichte des Tages: {szenario}. {pos}"),
+    ("📰 {szenario}. {fakt} What worked: {pos} What did not: {neg}", "📰 {szenario}. {fakt} Was lief: {pos} Was nicht: {neg}"),
+    ("📰 Full-time verdict — {szenario}. {fakt} {neg}", "📰 Abpfiff-Fazit — {szenario}. {fakt} {neg}"),
+    ("📰 {fakt} Behind the scoreline: {pos} {neg}", "📰 {fakt} Hinter dem Ergebnis: {pos} {neg}"),
+    ("📰 {szenario} at full time. {fakt} The numbers and the noise agree for once. {pos}", "📰 {szenario} zum Abpfiff. {fakt} Zahlen und Lärm sind sich ausnahmsweise einig. {pos}"),
+];
+pub const PUNDIT_MATCH: &[(&str, &str)] = &[
+    ("{szenario}. {neg} That is the bit the manager has to fix.", "{szenario}. {neg} Das muss der Trainer beheben."),
+    ("Watch the positives first: {pos} Then ask about the rest.", "Erst die Positiven: {pos} Dann nach dem Rest fragen."),
+    ("{szenario} — and the explanation is right there in the details. {pos}", "{szenario} — und die Erklärung steht in den Details. {pos}"),
+    ("I keep coming back to this: {neg} It decided the afternoon.", "Ich komme immer wieder darauf zurück: {neg} Das entschied den Nachmittag."),
+    ("{pos} If that becomes the habit, this team climbs. {szenario}.", "{pos} Wird das zur Gewohnheit, klettert dieses Team. {szenario}."),
+    ("No hiding from it: {neg} The table does not care about excuses.", "Kein Verstecken: {neg} Die Tabelle interessiert sich nicht für Ausreden."),
+];
+/// Headlines per outlet personality for an engine fact: (outlet, bank).
+pub const HEADLINE_OUTLET: &[(&str, &[(&str, &str)])] = &[
+    ("boulevard", &[
+        ("SHOCK AT THE CLUB: {fakt}", "SCHOCK BEIM KLUB: {fakt}"),
+        ("{fakt} — and nobody saw it coming!", "{fakt} — und niemand sah es kommen!"),
+        ("BOMBSHELL: {fakt}", "BOMBE: {fakt}"),
+        ("{fakt} The fans are furious, the board is silent", "{fakt} Die Fans sind wütend, der Vorstand schweigt"),
+    ]),
+    ("qualitaet", &[
+        ("{fakt}", "{fakt}"),
+        ("What it means: {fakt}", "Was es bedeutet: {fakt}"),
+        ("{fakt} — the context the club cannot escape", "{fakt} — der Kontext, dem der Klub nicht entkommt"),
+        ("Analysis: {fakt}", "Analyse: {fakt}"),
+    ]),
+    ("regional", &[
+        ("{fakt} — what it means for our club", "{fakt} — was es für unseren Klub bedeutet"),
+        ("Local view: {fakt}", "Lokale Sicht: {fakt}"),
+        ("{fakt} Supporters here deserve answers", "{fakt} Die Anhänger hier verdienen Antworten"),
+        ("Our club, our story: {fakt}", "Unser Klub, unsere Geschichte: {fakt}"),
+    ]),
+    ("fan", &[
+        ("{fakt} We need to talk about this.", "{fakt} Darüber müssen wir reden."),
+        ("From the stands: {fakt}", "Von den Rängen: {fakt}"),
+        ("{fakt} — the away end has questions", "{fakt} — der Gästeblock hat Fragen"),
+        ("This club is ours: {fakt}", "Dieser Klub gehört uns: {fakt}"),
+    ]),
+    ("ticker", &[
+        ("+++ {fakt} +++", "+++ {fakt} +++"),
+        ("BREAKING: {fakt}", "EILMELDUNG: {fakt}"),
+        ("{fakt} More to follow.", "{fakt} Mehr folgt."),
+        ("Confirmed: {fakt}", "Bestätigt: {fakt}"),
+    ]),
+];
+/// Body closers per outlet personality (the fact itself leads).
+pub const BODY_OUTLET: &[(&str, &[(&str, &str)])] = &[
+    ("boulevard", &[
+        ("{fakt} Insiders say the dressing room is stunned, and the phones have not stopped since.", "{fakt} Insider sagen, die Kabine ist geschockt, und die Telefone stehen seitdem nicht still."),
+        ("{fakt} One source called it \"the moment everything changed\". The club declined to comment.", "{fakt} Eine Quelle nannte es „den Moment, in dem sich alles änderte“. Der Klub lehnte einen Kommentar ab."),
+        ("{fakt} Supporters flooded social media within minutes. This story is not finished.", "{fakt} Anhänger fluteten binnen Minuten die sozialen Medien. Diese Geschichte ist nicht zu Ende."),
+        ("{fakt} Rivals are already circling. Expect a reaction before the weekend.", "{fakt} Rivalen kreisen bereits. Eine Reaktion vor dem Wochenende ist zu erwarten."),
+    ]),
+    ("qualitaet", &[
+        ("{fakt} The numbers behind the decision matter as much as the headline: this is a structural story, not a one-day wonder.", "{fakt} Die Zahlen hinter der Entscheidung zählen so viel wie die Schlagzeile: eine strukturelle Geschichte, keine Eintagsfliege."),
+        ("{fakt} It follows weeks of signals that, in hindsight, pointed one way. The club now has to show its working.", "{fakt} Es folgt auf Wochen von Signalen, die im Rückblick in eine Richtung zeigten. Der Klub muss jetzt seine Arbeit zeigen."),
+        ("{fakt} Whether it proves wise depends on what happens next — and on who is accountable if it does not.", "{fakt} Ob es sich als weise erweist, hängt davon ab, was als Nächstes geschieht — und wer verantwortlich ist, wenn nicht."),
+        ("{fakt} The board's room for manoeuvre narrows from here. Every next step will be read against this one.", "{fakt} Der Spielraum des Vorstands wird von hier enger. Jeder nächste Schritt wird an diesem gemessen."),
+    ]),
+    ("regional", &[
+        ("{fakt} For supporters who have followed this club through leaner years, the question is simple: what happens to us now?", "{fakt} Für Anhänger, die diesen Klub durch magerere Jahre begleitet haben, ist die Frage einfach: Was wird jetzt aus uns?"),
+        ("{fakt} Around the ground this morning, the mood was a mix of disbelief and grim familiarity.", "{fakt} Rund ums Stadion war die Stimmung heute Morgen eine Mischung aus Unglauben und düsterer Vertrautheit."),
+        ("{fakt} Local businesses, season-ticket holders and the academy all feel the ripple from a day like this.", "{fakt} Lokale Geschäfte, Dauerkarteninhaber und die Akademie spüren alle die Wellen eines solchen Tages."),
+        ("{fakt} The club belongs to this place. That is why a day like today lands differently here.", "{fakt} Der Klub gehört zu diesem Ort. Darum trifft ein Tag wie heute hier anders."),
+    ]),
+    ("fan", &[
+        ("{fakt} We were here before the money and we will be here after it. But do not take that loyalty for granted.", "{fakt} Wir waren vor dem Geld da und werden nach ihm da sein. Aber nehmt diese Treue nicht als selbstverständlich."),
+        ("{fakt} The banners on Saturday will tell you exactly how the stands feel about this.", "{fakt} Die Banner am Samstag werden euch genau sagen, wie die Ränge darüber denken."),
+        ("{fakt} Sing louder, ask harder questions. That is the deal from our side.", "{fakt} Lauter singen, härtere Fragen stellen. Das ist der Deal von unserer Seite."),
+        ("{fakt} Players come and go, owners come and go. The badge stays — and so do we.", "{fakt} Spieler kommen und gehen, Eigentümer kommen und gehen. Das Wappen bleibt — und wir auch."),
+    ]),
+    ("ticker", &[
+        ("{fakt} Official confirmation received. Reaction to follow.", "{fakt} Offizielle Bestätigung erhalten. Reaktion folgt."),
+        ("{fakt} Developing story.", "{fakt} Geschichte in Entwicklung."),
+        ("{fakt} Club statement expected shortly.", "{fakt} Klubstatement in Kürze erwartet."),
+        ("{fakt} No further details at this time.", "{fakt} Keine weiteren Details zu diesem Zeitpunkt."),
+    ]),
+];
+/// Press questions bound to a recent engine fact ({fakt}).
+pub const PRESS_FAKT_FRAGEN: &[(&str, &str)] = &[
+    ("Coach, the headline everywhere is this: {fakt} Your reaction?", "Trainer, die Schlagzeile überall lautet: {fakt} Ihre Reaktion?"),
+    ("{fakt} Did you see that coming, or were you as surprised as the rest of us?", "{fakt} Haben Sie das kommen sehen, oder waren Sie so überrascht wie wir alle?"),
+    ("Fans are asking who is accountable here. {fakt} What do you say to them?", "Fans fragen, wer hier verantwortlich ist. {fakt} Was sagen Sie ihnen?"),
+    ("{fakt} How does that change your plans for the coming weeks?", "{fakt} Wie verändert das Ihre Pläne für die kommenden Wochen?"),
+    ("Some call it a turning point: {fakt} Do you agree?", "Manche nennen es einen Wendepunkt: {fakt} Stimmen Sie zu?"),
+    ("{fakt} What did the dressing room make of it when the news broke?", "{fakt} Was machte die Kabine daraus, als die Nachricht kam?"),
+    ("The board has been quiet since this broke: {fakt} Have they backed you privately?", "Der Vorstand ist seitdem still: {fakt} Hat er Sie privat gestützt?"),
+    ("{fakt} Is there anything about that story you want to correct on the record?", "{fakt} Gibt es an dieser Geschichte etwas, das Sie offiziell korrigieren möchten?"),
+    ("Rival managers are already commenting. {fakt} Does that noise reach your players?", "Rivalisierende Trainer kommentieren bereits. {fakt} Erreicht dieser Lärm Ihre Spieler?"),
+    ("{fakt} If you could rewind one decision that led here, which would it be?", "{fakt} Wenn Sie eine Entscheidung zurückspulen könnten, die hierher führte, welche wäre es?"),
+    ("Supporters paid good money this season. {fakt} Do they deserve an apology?", "Anhänger haben diese Saison gutes Geld gezahlt. {fakt} Verdienen sie eine Entschuldigung?"),
+    ("{fakt} What is the very next step — today, not in theory?", "{fakt} Was ist der allererste Schritt — heute, nicht in der Theorie?"),
+];
 
 fn dialog_optionen(art: &str, runde: u8) -> Vec<(String, String)> {
     let o: Vec<(&str, &str, &str)> = match (art, runde) {
@@ -595,6 +1097,7 @@ mod tests {
         c.social_an();
         let p = c.squad()[0];
         let ev = c.welt_ereignis("geruecht", 1, 2, Some(p), None, "rumour".into());
+        c.geschehen.insider_stand.push((ev, true, 4)); // insider said real
         c.wahl_merken("x", "deny", Some(p), ev);
         let vorher = c.x_kredibilitaet();
         c.world.day += 7;
@@ -636,5 +1139,106 @@ mod tests {
         let e = c.spiel_erklaeren(&res, false);
         assert!(e.szenario.contains("Comeback") || e.szenario.contains("Late"));
         assert!(!e.positiv.is_empty() && !e.negativ.is_empty());
+    }
+    #[test]
+    fn insider_kann_falsch_liegen_und_wird_einmal_gewertet() {
+        let mut c = karriere();
+        let p = c.squad()[0];
+        // a hoax the insider called real: resolution counts a miss, once
+        let ev = c.welt_ereignis("geruecht", -1, 2, Some(p), None, "hoax".into());
+        c.geschehen.insider_stand.push((ev, true, 4));
+        assert!(c.welt_aufloesen(ev, -1, "hoax_entlarvt"));
+        assert_eq!(c.geschehen.insider_verfehlt, 1);
+        assert_eq!(c.geschehen.insider_treffer, 0);
+        assert!(!c.welt_aufloesen(ev, 1, "nochmal"), "settled once only");
+        assert_eq!(c.geschehen.insider_verfehlt, 1);
+        // stance comes from public signals only: same player, same answer
+        // regardless of the hidden truth flag on the event
+        let ev2 = c.welt_ereignis("geruecht", 1, 2, Some(p), None, "x".into());
+        let a = c.insider_stand_berechnen(ev2, p);
+        let ev3 = c.welt_ereignis("geruecht", -1, 2, Some(p), None, "y".into());
+        let _ = ev3;
+        assert_eq!(a, c.insider_stand_berechnen(ev2, p));
+        assert!((1..=5).contains(&c.geruecht_vertrauen(p)));
+    }
+    #[test]
+    fn dementi_gehalten_gibt_kredit_und_hoax_wird_entlarvt() {
+        let mut c = karriere();
+        c.social_an();
+        let p = c.squad()[0];
+        let ev = c.welt_ereignis("geruecht", -1, 2, Some(p), None, "hoax".into());
+        c.geschehen.insider_stand.push((ev, true, 5));
+        c.wahl_merken("x", "deny", Some(p), ev);
+        let vorher = c.x_kredibilitaet();
+        c.world.day += 46;
+        c.wahl_aufloesung_tick();
+        assert!(c.x_kredibilitaet() > vorher, "denial held: credit");
+        assert_eq!(c.geschehen.insider_verfehlt, 1, "insider was wrong");
+        let e = c.geschehen.ereignisse.iter().find(|e| e.id == ev).unwrap();
+        assert!(e.aufgeloest && e.wahrheit == -1 && e.status == "hoax_entlarvt");
+        // a second sweep judges nothing again
+        let nach = c.x_kredibilitaet();
+        c.wahl_aufloesung_tick();
+        assert_eq!(c.x_kredibilitaet(), nach);
+    }
+    #[test]
+    fn x_wahl_haengt_am_post_nicht_am_letzten_geruecht() {
+        let mut c = karriere();
+        c.social_an();
+        let (p1, p2) = (c.squad()[0], c.squad()[1]);
+        let ev1 = c.welt_ereignis("geruecht", 1, 2, Some(p1), None, "r1".into());
+        let _ev2 = c.welt_ereignis("geruecht", 1, 2, Some(p2), None, "r2".into());
+        c.x_post_system("insider", "post about p1".into(), "geruecht", true);
+        let id = c.social.beitraege.first().unwrap().id;
+        if let Some(b) = c.social.beitraege.first_mut() { b.spieler = Some(p1); b.ereignis = ev1; }
+        c.x_wahl(id, "deny").unwrap();
+        let w = c.geschehen.wahlen.iter().find(|w| w.art == "x" && w.key == "deny").unwrap();
+        assert_eq!(w.spieler, Some(p1));
+        assert_eq!(w.ereignis, ev1);
+    }
+    #[test]
+    fn dedup_spiel_und_xg_echt() {
+        let mut c = karriere();
+        let mut res = MatchResult::default();
+        res.h = c.own; res.a = (c.own + 1) % c.world.clubs.len();
+        res.hg = 1; res.ag = 0; res.sh = 30.0; res.sa = 2.0; res.lh = 0.8; res.la = 1.9;
+        let e = c.spiel_erklaeren(&res, false);
+        let texte = format!("{:?} {:?}", e.positiv, e.negativ);
+        assert!(texte.contains("0.8") && texte.contains("1.9"), "real xG lh/la: {texte}");
+        assert!(!texte.contains("30"), "shot count is not xG");
+        // a second, different match against the same opponent is its own fact
+        res.hg = 0; res.ag = 2;
+        c.spiel_erklaeren(&res, false);
+        let spiele: Vec<_> = c.geschehen.ereignisse.iter().filter(|e| e.art == "spiel").collect();
+        assert_eq!(spiele.len(), 2);
+        assert!(spiele.iter().all(|e| e.aufgeloest));
+    }
+    #[test]
+    fn textbank_rotiert_ohne_wiederholung() {
+        let mut c = karriere();
+        let mut gesehen = std::collections::HashSet::new();
+        for _ in 0..INSIDER_ECHT.len() {
+            let i = c.text_wahl("x:insider:echt", INSIDER_ECHT.len());
+            assert!(gesehen.insert(i), "no repeat until the bank ran through");
+        }
+        // another account has its own bag
+        let _ = c.text_wahl("x:pundit:deny", PUNDIT_DENY.len());
+        assert!(c.geschehen.text_rotation.iter().any(|x| x.0 == "x:pundit:deny"));
+    }
+    #[test]
+    fn fakt_melden_kanaele_und_artikel() {
+        let mut c = karriere();
+        c.social_an();
+        let id = c.fakt_melden("sponsor", 2, None, Some(c.own),
+            "A new sponsor deal was signed.".into(), &["x", "media", "fans", "board"], (1.0, 1.0, 1.0));
+        let e = c.geschehen.ereignisse.iter().find(|e| e.id == id).unwrap().clone();
+        assert!(e.aufgeloest && e.wahrheit == 1);
+        for k in ["x", "media", "fans", "board"] { assert!(e.kanaele.contains(&k.to_string()), "{k}"); }
+        assert!(c.social.beitraege.iter().any(|b| b.ereignis == id));
+        assert!(c.feed.iter().any(|n| n.head.contains("sponsor") || n.text.contains("sponsor")));
+        // consuming again tells nothing twice
+        let posts = c.social.beitraege.len();
+        c.kanal_reaktion(id, &["x", "media"], (0.0, 0.0, 0.0));
+        assert_eq!(c.social.beitraege.len(), posts);
     }
 }

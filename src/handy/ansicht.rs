@@ -237,7 +237,7 @@ fn kader(c: &Career) -> Value {
     let liste: Vec<Value> = c.squad().into_iter().map(|p| {
         let pl = &c.world.players[p];
         json!({"p": p, "fid": pl.id, "nr": pl.no, "name": pl.name, "pos": pos_de(&pl.pos), "alter": pl.age, "staerke": crate::wertung::jetzt(pl).round(), "potenzial": crate::wertung::potenzial(pl).round(), "fitness": pl.fit.round(), "moral": pl.morale.round(),
-            "form": pl.form, "verletzt": pl.inj, "gesperrt": c.world.gesperrt(p), "sperre": c.sperr_hinweis(p), "elf": c.xi.contains(&p), "wert": money(pl.value), "vertrag": crate::date::START_YEAR as u32 + pl.contract_end + 1,
+            "form": pl.form, "verletzt": c.ausfall_schaetzung(p), "gesperrt": c.world.gesperrt(p), "sperre": c.sperr_hinweis(p), "elf": c.xi.contains(&p), "wert": money(pl.value), "vertrag": crate::date::START_YEAR as u32 + pl.contract_end + 1,
             "tore": pl.goals, "spiele": pl.apps, "note": if pl.rn > 0 { (pl.avg_rating() * 10.0).round() / 10.0 } else { 0.0 }})
     }).collect();
     json!({"liste": liste, "quota": quota(c)})
@@ -343,12 +343,13 @@ fn markt(c: &Career) -> Value {
     // deadline-day ticker: our open talks and the rumours the media already carries, with a source rating
     let mut ticker: Vec<Value> = c.negs.iter().filter(|n| n.stage < 2).map(|n| {
         let pl = &c.world.players[n.pid];
-        json!({"text": n.text, "spieler": pl.name, "quelle": 5, "echt": true}) }).collect();
-    for &(pid, _tag, echt, _d) in c.me.geruechte.iter().rev().take(6) {
+        json!({"text": n.text, "spieler": pl.name, "vertrauen": 5}) }).collect();
+    for &(pid, _tag, _echt, _d) in c.me.geruechte.iter().rev().take(6) {
         if pid < c.world.players.len() {
             let pl = &c.world.players[pid];
+            // public confidence only — never the hidden truth of the rumour
             ticker.push(json!({"text": format!("{} ({})", pl.name, if pl.team >= 0 { c.world.clubs[pl.team as usize].name.clone() } else { t("ui.wort.vereinslos").to_string() }),
-                "spieler": pl.name, "quelle": if echt { 4 } else { 2 }, "echt": echt}));
+                "spieler": pl.name, "vertrauen": c.geruecht_vertrauen(pid)}));
         }
     }
     json!({"berichte": berichte.into_iter().take(15).map(zeile).collect::<Vec<_>>(), "merkliste": c.merkliste.iter().map(|&p| zeile(p)).collect::<Vec<_>>(), "budget": money(c.transfer_budget), "fenster": fenster.is_some(),
@@ -444,7 +445,7 @@ fn medizin(c: &Career) -> Value {
         let pl = &c.world.players[p];
         let st = c.verletzung_stand(p);
         let (von, bis) = if pl.inj > 0 { c.prognose(p) } else { (0, 0) };
-        json!({"p": p, "fid": pl.id, "name": pl.name, "pos": pos_de(&pl.pos), "alter": pl.age, "verletzt": pl.inj,
+        json!({"p": p, "fid": pl.id, "name": pl.name, "pos": pos_de(&pl.pos), "alter": pl.age, "verletzt": c.ausfall_schaetzung(p),
             "verletzung": pl.inj_name, "gesperrt": c.world.gesperrt(p), "sperre": c.sperr_hinweis(p), "fitness": pl.fit.round(),
             "phase": st.as_ref().map(|s| s.phase), "gesamt": st.as_ref().map(|s| s.gesamt), "risiko": c.medizin_risiko(p).map(|r| r.round()),
             "prognose_von": von, "prognose_bis": bis, "spritze": c.fitspritze_moeglich(p),
@@ -508,7 +509,7 @@ fn spieler(c: &Career, p: usize) -> Option<Value> {
         "wert": money(pl.value), "gehalt": money(pl.wage), "vertrag": crate::date::START_YEAR as u32 + pl.contract_end + 1,
         "spiele": pl.apps, "tore": pl.goals, "vorlagen": pl.assists, "gelb": pl.yellow,
         "note": if pl.rn > 0 { (pl.avg_rating() * 10.0).round() / 10.0 } else { 0.0 },
-        "verletzt": pl.inj, "verletzung": pl.inj_name, "gesperrt": c.world.gesperrt(p), "sperre": c.sperr_hinweis(p),
+        "verletzt": c.ausfall_schaetzung(p), "verletzung": pl.inj_name, "gesperrt": c.world.gesperrt(p), "sperre": c.sperr_hinweis(p),
         "gemerkt": c.merkliste.contains(&p), "attribute": attrs, "wissen": (wissen * 100.0).round(),
         "staerke_text": c.staerke_text(p), "agent": c.berater_zeile(p),
         "verstoss": if pl.team == c.own as i32 { None } else { c.kaderregel_verstoss(c.own, p) },
@@ -731,11 +732,13 @@ fn medien(c: &mut Career) -> Value {
     top.sort_by_key(|n| std::cmp::Reverse((n.betrifft(c.own, &own) as u8, n.day)));
     let meist: Vec<Value> = top.iter().take(5).map(|n| json!({"kopf": n.head, "medium": medium_name(&n.medium, &n.paper)})).collect();
     // the rumour mill: the tracked rumours about our players first, then rumour headlines from the feed
-    let mut geruechte: Vec<Value> = c.me.geruechte.iter().rev().take(6).map(|&(p, tag, echt, dementi)| json!({
-        "kopf": c.world.players[p].name, "p": p, "echt": echt, "dementi": dementi,
-        "tage": c.abs().saturating_sub(tag), "heiss": if echt { 4 } else { 2 }})).collect();
+    // rumour mill shows the public confidence level (insider stance), the
+    // same number X quotes — the hidden truth stays hidden
+    let mut geruechte: Vec<Value> = c.me.geruechte.iter().rev().take(6).map(|&(p, tag, _echt, dementi)| json!({
+        "kopf": c.world.players[p].name, "p": p, "dementi": dementi,
+        "tage": c.abs().saturating_sub(tag), "vertrauen": c.geruecht_vertrauen(p)})).collect();
     for n in relevant.iter().filter(|n| ["Gerücht", "rumour", "Rumor", "baggert", "Spur", "verhandelt", "macht Ernst"].iter().any(|w| n.head.contains(w))).take(5) {
-        geruechte.push(json!({"kopf": n.head, "medium": medium_name(&n.medium, &n.paper), "heiss": (n.head.len() + n.day as usize) % 5}));
+        geruechte.push(json!({"kopf": n.head, "medium": medium_name(&n.medium, &n.paper), "vertrauen": (n.head.len() + n.day as usize) % 5}));
     }
     // sagas: stories grouped by the club they are about, biggest first (transfer saga, club crisis, …)
     let mut gruppen: std::collections::BTreeMap<String, Vec<&crate::game::News>> = Default::default();
@@ -884,7 +887,7 @@ fn national(c: &Career) -> Value {
                 berufen.push(json!({"p": p, "fid": pl.id, "name": pl.name, "pos": pos_de(&pl.pos), "alter": pl.age,
                     "land": crate::nationen::name_anzeige(&c.world, t.nat), "u21": u21,
                     "spiele": pl.profil.laenderspiele, "tore": pl.profil.nat_tore,
-                    "fitness": pl.fit.round(), "verletzt": pl.inj,
+                    "fitness": pl.fit.round(), "verletzt": c.ausfall_schaetzung(p),
                     "weg_bis": c.world.abgestellt_bis(p).map(|d| crate::date::short(c.world.season, d))}));
             }
         }
@@ -2009,7 +2012,7 @@ mod tests {
         }
         let g = seite(&mut c, "geschichte", 0);
         assert!(g["seite"]["fuenf"].as_array().is_some_and(|f| !f.is_empty()));
-        assert_eq!(g["seite"]["doku_jetzt"]["kapitel"].as_array().unwrap().len(), 5);
+        assert!(g["seite"]["doku_jetzt"]["kapitel"].as_array().unwrap().len() >= 5, "chapters + remembered moments");
         c.v4.sitzung_offen = true;
         assert_eq!(befehl(&mut c, &json!({"befehl": "sitzung", "wahl": 1}))["ok"], true);
         assert_eq!(befehl(&mut c, &json!({"befehl": "ticket_top", "prozent": 25}))["ok"], true);

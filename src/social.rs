@@ -68,6 +68,12 @@ pub struct Beitrag {
     pub ton: String, // your posts: one of TOENE, else ""
     /// Kept when the archive is pruned (your posts, derbies, signings, awards…).
     pub wichtig: bool,
+    /// The player / event-engine record this post is about (x_wahl links the
+    /// answer to exactly these, never to the newest rumour).
+    #[serde(default)]
+    pub spieler: Option<usize>,
+    #[serde(default)]
+    pub ereignis: u64,
 }
 
 /// An open social-media incident (stage 3): klage (playing-time complaint),
@@ -322,11 +328,17 @@ impl Career {
             }
         }
         self.social.beitraege.insert(0, Beitrag { id, autor: autor.into(), text, foto, likes, gemocht: false,
-            kommentare, tag: abs, art: art.into(), ton: String::new(), wichtig });
+            kommentare, tag: abs, art: art.into(), ton: String::new(), wichtig, spieler: None, ereignis: 0 });
         self.social_kuerzen();
         Some(id)
     }
 
+    /// Link a post to the player and event it is about.
+    pub fn beitrag_verknuepfen(&mut self, id: u64, spieler: Option<usize>, ereignis: u64) {
+        if let Some(b) = self.social.beitraege.iter_mut().find(|b| b.id == id) {
+            b.spieler = spieler; b.ereignis = ereignis;
+        }
+    }
     /// Archive cap: over MAX_BEITRAEGE the oldest unimportant posts go first,
     /// then the oldest at all. Accounts stay bounded the same way.
     pub fn social_kuerzen(&mut self) {
@@ -389,12 +401,21 @@ impl Career {
         if freundschaft { return; }
         let erk = self.spiel_erklaeren(res, derby);
         if self.tag_zaehlen() {
-            let kopf = erk.positiv.first().cloned().unwrap_or_default();
-            self.beitrag("media", format!("📰 {} — {}", erk.szenario, kopf), None, "spiel", derby);
+            // the media account writes the match scenario, rotating its
+            // own bank so the same voice never repeats itself
+            let vars = [("szenario", erk.szenario.clone()),
+                ("fakt", format!("{} {}:{} {}", self.club().name, gf, ga, self.world.clubs[opp].name)),
+                ("pos", erk.positiv.first().cloned().unwrap_or_default()),
+                ("neg", erk.negativ.first().cloned().unwrap_or_default())];
+            let text = self.bank_text("x:media:spiel", crate::ereignisse::MEDIA_MATCH, &vars);
+            self.beitrag("media", text, None, "spiel", derby);
         }
         if self.tag_zaehlen() {
-            let neg = erk.negativ.first().cloned().unwrap_or_default();
-            self.beitrag("pundit", format!("{} {}", erk.szenario, neg), None, "spiel", false);
+            let vars = [("szenario", erk.szenario.clone()),
+                ("pos", erk.positiv.first().cloned().unwrap_or_default()),
+                ("neg", erk.negativ.first().cloned().unwrap_or_default())];
+            let text = self.bank_text("x:pundit:spiel", crate::ereignisse::PUNDIT_MATCH, &vars);
+            self.beitrag("pundit", text, None, "spiel", false);
         }
         let salz = format!("{}:{opp}", self.abs());
         let (verein, gegner) = (self.club().name.clone(), self.world.clubs[opp].name.clone());
@@ -433,8 +454,10 @@ impl Career {
             if self.world.players[p].team == self.own as i32 {
                 if let Some(e) = self.social.verletzt.iter_mut().find(|x| x.0 == self.world.players[p].id) { e.1 = true; }
                 if tage >= 14 && self.tag_zaehlen() {
-                    let text = crate::tf!(&variante("ui.soc.verletzung.spieler", &salz), tage);
-                    self.beitrag(&format!("spieler:{p}"), text, None, "verletzung", true);
+                    let text = crate::tf!(&variante("ui.soc.verletzung.spieler", &salz), self.ausfall_schaetzung(p));
+                    if let Some(id) = self.beitrag(&format!("spieler:{p}"), text, None, "verletzung", true) {
+                        self.beitrag_verknuepfen(id, Some(p), self.ereignis_id_fuer("verletzung", Some(p)));
+                    }
                 }
             }
         }
@@ -466,7 +489,9 @@ impl Career {
             let verein = self.club().name.clone();
             let key = if jung { "ui.soc.transfer.jugend" } else { "ui.soc.transfer.zugang" };
             let text = crate::tf!(&variante(key, &salz), name.clone(), verein.clone());
-            self.beitrag("verein", text, None, "transfer", true);
+            if let Some(id) = self.beitrag("verein", text, None, "transfer", true) {
+                self.beitrag_verknuepfen(id, Some(p), self.ereignis_id_fuer("zugang", Some(p)));
+            }
             if self.tag_zaehlen() {
                 let text = crate::tf!(&variante("ui.soc.transfer.willkommen", &salz), verein);
                 self.beitrag(&format!("spieler:{p}"), text, None, "transfer", false);
@@ -497,8 +522,10 @@ impl Career {
             if !self.tag_zaehlen() { break; }
             let name = self.world.players[p].name.clone();
             if verletzt {
-                let text = crate::tf!(&variante("ui.soc.verletzung.verein", &salz), name, tage);
-                self.beitrag("verein", text, None, "verletzung", tage >= 28);
+                let text = crate::tf!(&variante("ui.soc.verletzung.verein", &salz), name, self.ausfall_schaetzung(p));
+                if let Some(id) = self.beitrag("verein", text, None, "verletzung", tage >= 28) {
+                    self.beitrag_verknuepfen(id, Some(p), self.ereignis_id_fuer("verletzung", Some(p)));
+                }
             } else {
                 let text = crate::tf!(&variante("ui.soc.genesung", &salz), name);
                 self.beitrag(&format!("spieler:{p}"), text, None, "genesung", false);
@@ -510,17 +537,23 @@ impl Career {
                 if !self.tag_zaehlen() { break; }
                 let key = if e.art == "woche" { "ui.soc.elf_der_woche_titel" } else { "ui.soc.preis" };
                 let text = crate::tf!(&variante(key, &salz), e.titel.clone());
-                self.beitrag("liga", text, None, "preis", true);
+                if let Some(id) = self.beitrag("liga", text, None, "preis", true) {
+                    let p = e.pid.and_then(|pid| self.world.players.iter().position(|pl| pl.id == pid));
+                    self.beitrag_verknuepfen(id, p, p.map(|p| self.ereignis_id_fuer("preis", Some(p))).unwrap_or(0));
+                }
                 if e.club == Some(self.own) { self.follower_wachsen(0.006, "preis"); }
             }
             self.social.ehrungen_gesehen = self.ehrungen.len();
         }
         if self.preise.len() > self.social.preise_gesehen {
             if self.tag_zaehlen() {
-                if let Some(p) = self.preise.last() {
-                    let wer = p.spieler.and_then(|i| self.world.players.get(i)).map(|x| x.name.clone()).unwrap_or_default();
+                if let Some(spieler) = self.preise.last().map(|p| p.spieler) {
+                    let wer = spieler.and_then(|i| self.world.players.get(i)).map(|x| x.name.clone()).unwrap_or_default();
                     let text = crate::tf!(&variante("ui.soc.preis", &salz), wer);
-                    self.beitrag("liga", text, None, "preis", true);
+                    if let Some(id) = self.beitrag("liga", text, None, "preis", true) {
+                        self.beitrag_verknuepfen(id, spieler,
+                            spieler.map(|sp| self.ereignis_id_fuer("preis", Some(sp))).unwrap_or(0));
+                    }
                 }
             }
             self.social.preise_gesehen = self.preise.len();
@@ -530,15 +563,29 @@ impl Career {
             .filter(|g| g.1 == abs && !self.social.geruechte_gesehen.contains(g)).collect();
         for (p, _) in neue_geruechte.into_iter().take(1) {
             if !self.tag_zaehlen() { break; }
-            let j = (hash(&["geruecht", &salz]) * 6.0) as usize % self.me.journalisten.len().max(1);
+            let (j, _, _, _) = self.presse_journalist();
             let name = self.world.players.get(p).map(|x| x.name.clone()).unwrap_or_default();
-            let text = crate::tf!(&variante("ui.soc.geruecht", &salz), name, self.club().name.clone());
-            self.beitrag(&format!("journalist:{j}"), text, None, "geruecht", false);
+            let ev = self.ereignis_id_fuer("geruecht", Some(p));
+            let text = crate::tf!(&variante("ui.soc.geruecht", &salz), name.clone(), self.club().name.clone());
+            if let Some(id) = self.beitrag(&format!("journalist:{j}"), text, None, "geruecht", false) {
+                self.beitrag_verknuepfen(id, Some(p), ev);
+            }
             if self.tag_zaehlen() {
-                let echt = self.me.geruechte.iter().rev().find(|g| g.0 == p).map(|g| g.2).unwrap_or(false);
-                let text = if echt { format!("🚨 {} — talks are real. More soon. ⏳", name) }
-                    else { format!("{} — nothing concrete. Agents at work, as always.", name) };
-                self.beitrag("insider", text, None, "geruecht", echt);
+                // the insider speaks from public signals with a confidence
+                // level — sometimes wrong, judged when the rumour resolves;
+                // the hidden truth never reaches the feed
+                let (sagt_echt, vertrauen) = self.insider_einschaetzung(ev, p);
+                let quote = (self.insider_quote() * 100.0).round();
+                let vars = [("name", name.clone()), ("conf", vertrauen.to_string()), ("quote", format!("{quote:.0}"))];
+                let text = if sagt_echt {
+                    self.bank_text("x:insider:echt", crate::ereignisse::INSIDER_ECHT, &vars)
+                } else {
+                    self.bank_text("x:insider:zweifel", crate::ereignisse::INSIDER_ZWEIFEL, &vars)
+                };
+                if let Some(id) = self.beitrag("insider", text, None, "geruecht", vertrauen >= 4) {
+                    self.beitrag_verknuepfen(id, Some(p), ev);
+                }
+                if ev > 0 { self.welt_kanal(ev, "x"); }
             }
             // sometimes the rumour catches fire and heats his market (stage 3)
             if hash(&["viral", &salz, &p.to_string()]) < 0.45 {
@@ -547,6 +594,23 @@ impl Career {
             }
         }
         self.social.geruechte_gesehen = self.me.geruechte.iter().map(|g| (g.0, g.1)).collect();
+        // saga follow-ups: an unresolved rumour gets an insider update on
+        // day 3 and day 7 — the same event, told again with its age
+        {
+            let abs = self.abs();
+            let sagas: Vec<(u64, usize, u32)> = self.geschehen.ereignisse.iter()
+                .filter(|e| e.art == "geruecht" && !e.aufgeloest && matches!(abs.saturating_sub(e.tag), 3 | 7))
+                .filter_map(|e| e.spieler.map(|p| (e.id, p, abs - e.tag))).take(1).collect();
+            for (ev, p, tage) in sagas {
+                if !self.tag_zaehlen() { break; }
+                let name = self.world.players.get(p).map(|x| x.name.clone()).unwrap_or_default();
+                let text = self.bank_text("x:insider:saga", crate::ereignisse::SAGA_UPDATE,
+                    &[("name", name), ("tage", tage.to_string())]);
+                if let Some(id) = self.beitrag("insider", text, None, "geruecht", false) {
+                    self.beitrag_verknuepfen(id, Some(p), ev);
+                }
+            }
+        }
         // derby build-up and rival mind games before the next match
         if let Some(f) = self.next_match() {
             let opp = if f.h == self.own { f.a } else { f.h };
@@ -684,7 +748,7 @@ impl Career {
                 text: t(&variante("ui.soc.kommentar.presse", &salz)).to_string(), tag: abs });
         }
         self.social.beitraege.insert(0, Beitrag { id, autor: "ich".into(), text, foto: foto_datei, likes,
-            gemocht: false, kommentare, tag: abs, art: "eigen".into(), ton: ton.into(), wichtig: true });
+            gemocht: false, kommentare, tag: abs, art: "eigen".into(), ton: ton.into(), wichtig: true, spieler: None, ereignis: 0 });
         self.social_kuerzen();
         self.follower_wachsen(0.001, "eigen");
         // a dig that lands badly is remembered; three in a month and the

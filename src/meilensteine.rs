@@ -298,6 +298,14 @@ impl Career {
                 let text = crate::tf!(&vk, name.clone(), self.club().name.clone(), self.spieler_stand(p, zaehlt));
                 self.world.players[p].morale = (self.world.players[p].morale + crate::regeln::f("meilensteine", "spieler_moral")).min(95.0);
                 let co = self.co_name.clone();
+                if ms == "debuet" {
+                    let jung = self.world.players[p].age <= 20;
+                    let fakt = format!("{name}: {}", if jung {
+                        crate::ereignisse::tt("academy debut.", "Akademie-Debüt.")
+                    } else { crate::ereignisse::tt("debut for the club.", "Debüt für den Verein.") });
+                    self.fakt_melden(if jung { "juwel" } else { "debuet" }, 1, Some(p), Some(self.own), fakt,
+                        &["x", "fans"], (1.0, 0.0, 0.0));
+                }
                 self.msg(0, &co, &titel, &text, Action::Report { pid: p });
                 self.meldung_art(crate::pages::Art::Meilenstein, vec![p]);
                 self.inbox[0].spieltag = self.ms_spieltag(zaehlt);

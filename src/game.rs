@@ -1971,7 +1971,6 @@ impl Career {
         if day % 3 == 1 { self.leihangebote_tag(); }
         if day % 30 == 29 { self.month(); self.leih_bericht(); self.sportdirektor_monat(); self.zufall_ereignisse_monat(); self.wg_monat(); if day >= 90 { self.board_check(); self.trainer_anderer_ligen(); } }
         self.leihen_tag();
-        self.gala_tag();
         self.preise_tag();
         self.auslosungen_pruefen();
         if day == 239 { self.expiring_news(); }
@@ -3087,6 +3086,7 @@ impl Career {
             Some(q) => crate::tf!("tf.gt.perfekt", nm, from_name, self.world.players[q].name.clone(), crate::tauschangebot::ausgleich(ausgleich), n.years),
             None => crate::tf!("ui.game.kommt_von_fuer_abloese_und", nm, from_name, money(n.fee), n.years),
         }, Action::None);
+        self.zugang_gedaechtnis(p);
         self.feier_neuzugang(p, (from >= 0).then_some(from as usize), n.fee, n.mit);
         self.neuzugang_echo(p, n.fee);
         // a star signing sells shirts: the shop makes more in the next three months (the mirror of wv_verkauf)
@@ -3127,6 +3127,7 @@ impl Career {
     pub fn sell(&mut self, p: usize, to: usize, fee: f64) { self.verkauf_gedaechtnis(p); self.ffp_verkauf(p, fee); self.abgeben(p, to, fee, None); }
     /// `fuer`: he goes in exchange for that player, so the news names him and no fee of 0.
     fn abgeben(&mut self, p: usize, to: usize, fee: f64, fuer: Option<usize>) {
+        if fuer.is_some() { self.verkauf_gedaechtnis(p); } // a swap departure is a sale fact too
         self.world.abloese.insert(p, fee);
         self.weiterverkauf_abrechnen(p, self.own, fee);
         self.world.clubs[self.own].squad.retain(|&x| x != p);
@@ -3213,6 +3214,8 @@ impl Career {
             moves += 1;
             if big {
                 let (nm, bn, sn) = (self.world.players[p].name.clone(), self.world.clubs[buyer].name.clone(), self.world.clubs[seller].name.clone());
+                self.fakt_melden("ki_transfer", 1, Some(p), Some(buyer),
+                    format!("{nm}: {sn} → {bn} ({})", money(fee)), &["media"], (0.0, 0.0, 0.0));
                 self.news_transfer(&crate::tf!("ui.game.wechselt_zu", nm, bn), &crate::tf!("ui.game.gibt_fuer_ab", sn, nm, money(fee)));
             }
         }
@@ -3398,6 +3401,8 @@ impl Career {
     }
     pub fn fire(&mut self, why: &str) {
         if !self.feature("entlassung") { return; } // roh
+        { let fakt = format!("{} {} {}", self.coach, crate::ereignisse::tt("has been sacked by", "wurde entlassen von"), self.club().name);
+          self.fakt_melden("entlassung", 2, None, Some(self.own), fakt, &["x", "media", "fans", "board"], (-2.0, 1.0, 0.0)); }
         let zahlen = self.entlassung_begruendung();
         self.fired = true;
         self.bleibt_bis = 0;
@@ -6652,26 +6657,6 @@ mod toepfe {
         assert!(c.gehalt_plus > 0.0);
         c.switch_club(2, 0.0);
         assert_eq!(c.gehalt_plus, 0.0, "the old club's money stays there");
-    }
-}
-
-#[cfg(test)]
-mod gala {
-    use super::*;
-    /// The gala shows its categories on its day (late October) and only once.
-    #[test]
-    fn gala_am_tag() {
-        let w = World::load(include_str!("../assets/world.json"), 5);
-        let mut c = Career::new(w, 1, "Test");
-        let p = c.squad()[0];
-        c.gala = vec![("ballon".into(), p, c.own), ("mueller".into(), p, c.own)];
-        c.world.day = 87;
-        c.gala_tag();
-        assert_eq!(c.gala.len(), 2, "not before its day");
-        c.world.day = 88;
-        let f = c.feiern.len();
-        c.gala_tag();
-        assert!(c.gala.is_empty() && c.feiern.len() == f + 2);
     }
 }
 

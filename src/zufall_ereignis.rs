@@ -25,6 +25,9 @@ impl Career {
                 self.world.clubs[t].balance += geld;
                 self.mensch.story_erzaehlt.push(("uebernahme".into(), abs, self.world.clubs[t].id)); // roh
                 let cn = self.world.clubs[t].name.clone();
+                self.fakt_melden("takeover", 1, None, Some(t),
+                    format!("{inv} {} {cn} ({})", crate::ereignisse::tt("has taken over", "hat übernommen"), money(geld)),
+                    &["media"], (0.0, 0.0, 0.0));
                 self.news(&crate::tf!("ui.ze.uebernahme_titel", cn.clone(), inv.clone()), &crate::tf!("ui.ze.uebernahme_text", inv, cn, money(geld)));
             }
         }

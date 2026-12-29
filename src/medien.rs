@@ -182,6 +182,22 @@ impl Career {
     fn fuer_thema(&self, thema: &str) -> Vec<usize> {
         (0..self.me.journalisten.len()).filter(|&j| self.faecher(j).iter().any(|f| crate::regeln::wert("medien", &format!("journalist.fach.{f}")).as_array().map_or(false, |a| a.iter().any(|x| x.as_str() == Some(thema))))).collect()
     }
+    /// The journalist who fronts a press dialog: a real medien.rs reporter
+    /// on the rumour beat (rotating by day), with outlet and stance — the
+    /// dialog scenes and the press system share the same person.
+    pub fn presse_journalist(&mut self) -> (usize, String, String, f32) {
+        self.journalisten_an();
+        let kandidaten = self.fuer_thema(crate::id("geruecht"));
+        let pool: Vec<usize> = if kandidaten.is_empty() { (0..self.me.journalisten.len()).collect() } else { kandidaten };
+        let j = pool.get((self.abs() as usize) % pool.len().max(1)).copied().unwrap_or(0);
+        let (name, _, haltung) = self.me.journalisten.get(j).cloned().unwrap_or_default();
+        (j, name, self.blatt(j), haltung)
+    }
+    /// A press dialog moves that journalist's stance (same memory the
+    /// articles and rumours read).
+    pub fn journalist_haltung(&mut self, j: usize, delta: f32) {
+        if let Some(x) = self.me.journalisten.get_mut(j) { x.2 = (x.2 + delta).clamp(-100.0, 100.0); }
+    }
     /// The outlet of journalist `j` ("" when unknown).
     pub fn blatt(&self, j: usize) -> String { self.me.blaetter.get(j).cloned().unwrap_or_default() }
 
@@ -437,6 +453,21 @@ impl Career {
             self.thema_merken(&thema, p);
             fragen.push(PressQ { q, answers, post, thema, journalist: j, bezug: p, rest: vec![], summe: [0.0; 4] });
         }
+        // a fresh big fact from the event engine leads the conference:
+        // the question quotes the fact itself, rotating its bank per beat
+        let abs = self.abs();
+        if let Some(e) = self.geschehen.ereignisse.iter().rev()
+            .find(|e| e.wichtig >= 2 && abs.saturating_sub(e.tag) <= 7
+                && matches!(e.art.as_str(), "takeover" | "ffp" | "krise" | "sponsor" | "zusage_gebrochen" | "entlassung"))
+            .cloned() {
+            let (j, _, _, _) = self.presse_journalist();
+            let q = self.bank_text(&format!("press:fakt:{}", e.art),
+                crate::ereignisse::PRESS_FAKT_FRAGEN, &[("fakt", e.fakt.clone())]);
+            let answers = self.antworten(crate::id("standard"), e.spieler, "fakt");
+            fragen.insert(0, PressQ { q, answers, post, thema: format!("fakt:{}", e.art),
+                journalist: j as u8, bezug: e.spieler, rest: vec![], summe: [0.0; 4] });
+            fragen.truncate(n.max(1));
+        }
         let mut erste = fragen.remove(0);
         erste.rest = fragen;
         erste
@@ -638,6 +669,12 @@ impl Career {
         let grund = crate::tf!(if gehalten { "ui.medien.versprechen_gehalten" } else { "ui.medien.versprechen_gebrochen" }, if z.0 == crate::id("saisonziel") { crate::inhalt::t("zentrale.k.ziel").to_string() } else { z.1.map(|p| crate::tf!("ui.seiten.bleibt", self.world.players[p].name)).unwrap_or_default() });
         self.klima(k(crate::id("fanstimmung")), k(crate::id("medienbild")), k(crate::id("vorstandsvertrauen")), &grund);
         if k(crate::id("moral")) != 0.0 { for p in self.squad() { self.moral_wirkung(p, k(crate::id("moral")), 0, &grund); } }
+        // the public promise, settled in the engine; X/media read it there
+        let fakt = format!("{}: {}", grund, if gehalten {
+            crate::ereignisse::tt("promise kept.", "Versprechen gehalten.")
+        } else { crate::ereignisse::tt("promise broken.", "Versprechen gebrochen.") });
+        self.fakt_melden(if gehalten { "zusage_gehalten" } else { "zusage_gebrochen" },
+            if gehalten { 1 } else { 2 }, z.1, Some(self.own), fakt, &["x", "media"], (0.0, 0.0, 0.0));
     }
     /// Daily: public promises and rumours, a made-up rumour about a key player (4 % a day, 21 days lock).
     pub fn medien_tag(&mut self) {
@@ -649,17 +686,16 @@ impl Career {
             let weg = z.1.map_or(false, |p| self.world.players[p].team != self.own as i32 && self.world.players[p].team >= -1);
             if weg { self.zusage_entscheiden(i, false); } else if abs >= z.3 { self.zusage_entscheiden(i, true); }
         }
-        // denials: after 45 days or when the player left
+        // denials/confirmations: judged ONCE on the engine's single path
+        // (ereignisse::dementi_aufloesen) — here we only retire the rumour
+        // record whose deadline passed or whose player left.
+        self.wahl_aufloesung_tick();
         let frist = f("medien", "geruecht.dementi_frist_tage") as u32;
         for i in 0..self.me.geruechte.len() {
-            let (p, d, echt, dementi) = self.me.geruechte[i];
+            let (p, d, _echt, dementi) = self.me.geruechte[i];
             if !dementi || d == u32::MAX { continue; }
             let weg = self.world.players[p].team != self.own as i32;
-            let teil = if weg { crate::id("widerlegt") } else if abs >= d + frist { if echt { crate::id("bestaetigt") } else { "dementiert_falsch" } } else { continue };
-            let k = |s: &str| crate::regeln::f_oder("medien", &format!("geruecht.{teil}.{s}"), 0.0);
-            let n = self.world.players[p].name.clone();
-            self.klima(k(crate::id("fanstimmung")), k(crate::id("medienbild")), k(crate::id("vorstandsvertrauen")), &crate::tf!("ui.medien.dementi_zu", n, if weg { crate::inhalt::t("ui.medien.der_wechsel_kam_doch") } else { crate::inhalt::t("ui.medien.er_ist_geblieben") }));
-            self.me.geruechte[i].1 = u32::MAX;
+            if weg || abs >= d + frist { self.me.geruechte[i].1 = u32::MAX; }
         }
         self.me.geruechte.retain(|g| g.1 != u32::MAX && abs < g.1 + 90);
         let key = self.squad().into_iter().filter(|&p| self.world.players[p].ps.rolle <= 3 && self.abwerbbar(p)).max_by(|&a, &b| self.world.players[a].ovr.partial_cmp(&self.world.players[b].ovr).unwrap());
@@ -690,7 +726,9 @@ impl Career {
         if self.me.geruechte.iter().any(|g| g.0 == p && abs < ruhe(g)) { return; }
         self.me.geruechte.push((p, abs, echt, false));
         { let n = self.world.players[p].name.clone();
-          let fakt = format!("{} {}", n, if echt { crate::ereignisse::tt("is wanted by another club.", "wird von einem anderen Klub umworben.") } else { crate::ereignisse::tt("is linked away — no real interest behind it.", "wird weggeschrieben — ohne echtes Interesse dahinter.") });
+          // the public fact is neutral either way; whether it is true
+          // lives only in wahrheit, which no channel may quote
+          let fakt = format!("{} {}", n, crate::ereignisse::tt("is linked with a move away.", "wird mit einem Wechsel in Verbindung gebracht."));
           let id = self.welt_ereignis("geruecht", if echt { 1 } else { -1 }, 2, Some(p), club, fakt);
           self.welt_kanal(id, "media"); self.welt_kanal(id, "inbox"); }
         let n = self.world.players[p].name.clone();
@@ -855,6 +893,10 @@ impl Career {
         let chance = if pl.ovr >= lvl + r("gross_ab_ueber_niveau") || pl.value >= r("grosse_summe") as f64 { r(crate::id("gross")) } else if pl.ovr >= lvl { r(crate::id("mittel")) } else { 0.0 };
         if crate::mensch::zufall(&[crate::id("nachfrage"), &pl.id.to_string(), &abs.to_string()]) >= chance { return; }
         self.me.geruechte.push((p, abs, true, false));
+        { let n = self.world.players[p].name.clone();
+          let fakt = format!("{} {}", n, crate::ereignisse::tt("is linked with a move to us.", "wird mit einem Wechsel zu uns in Verbindung gebracht."));
+          let id = self.welt_ereignis("geruecht", 1, 2, Some(p), Some(self.own), fakt);
+          self.welt_kanal(id, "media"); self.welt_kanal(id, "inbox"); }
         self.journalisten_an();
         let j = self.fuer_thema(crate::id("geruecht")).first().copied().unwrap_or(abs as usize % self.me.journalisten.len().max(1));
         let wer = self.me.journalisten.get(j).map(|x| x.0.clone()).unwrap_or_default();
@@ -871,6 +913,15 @@ impl Career {
     pub fn nachfrage_antwort(&mut self, p: usize, key: &str) -> String {
         let r = |k: &str| f("medien", &format!("nachfrage.{k}"));
         let name = self.world.players[p].name.clone();
+        let ev = self.ereignis_id_fuer("geruecht", Some(p));
+        match key {
+            "bestaetigen" => self.wahl_merken("geruecht", "confirm", Some(p), ev),
+            "dementieren" => {
+                self.wahl_merken("geruecht", "deny", Some(p), ev);
+                if let Some(g) = self.me.geruechte.iter_mut().rev().find(|g| g.0 == p && !g.3) { g.3 = true; }
+            }
+            _ => self.wahl_merken("geruecht", "ignore", Some(p), ev),
+        }
         match key {
             "bestaetigen" => {
                 let d = r("fans_bestaetigt");
@@ -891,8 +942,9 @@ impl Career {
         }
     }
     pub fn geruecht_antwort(&mut self, p: usize, key: &str) -> String {
-        if key != crate::id("dementieren") { self.wahl_merken("geruecht", "ignore", Some(p), 0); return crate::inhalt::t("ui.medien.wir_schweigen").into(); }
-        self.wahl_merken("geruecht", "deny", Some(p), 0);
+        let ev = self.ereignis_id_fuer("geruecht", Some(p));
+        if key != crate::id("dementieren") { self.wahl_merken("geruecht", "ignore", Some(p), ev); return crate::inhalt::t("ui.medien.wir_schweigen").into(); }
+        self.wahl_merken("geruecht", "deny", Some(p), ev);
         if let Some(g) = self.me.geruechte.iter_mut().rev().find(|g| g.0 == p && !g.3) { g.3 = true; g.1 = self.world.season * crate::date::SEASON_DAYS + self.world.day; }
         crate::inhalt::t("ui.medien.dementiert_die_frist_laeuft_45").into()
     }

@@ -928,7 +928,10 @@ impl Career {
             self.anlass(p, crate::id("zusage_gebrochen"), 1.0);
             self.verschieben(p, VERTRAEGLICH, -1.0, crate::inhalt::t("story.regel.versprechen_gebrochen"));
             let (vt, vb) = (self.variante("getaeuscht_titel", crate::inhalt::varianten("ui.mensch.fuehlt_sich_getaeuscht"), &n), self.variante("getaeuscht_text", crate::inhalt::varianten("ui.mensch.du_hattest_etwas_versprochen_er"), &n)); // roh
-            self.msg(1, &n, &crate::tf!(&crate::inhalt::variante_key("ui.mensch.fuehlt_sich_getaeuscht", vt), n.clone()), &crate::tf!(&crate::inhalt::variante_key("ui.mensch.du_hattest_etwas_versprochen_er", vb), n, art), Action::None);
+            self.msg(1, &n, &crate::tf!(&crate::inhalt::variante_key("ui.mensch.fuehlt_sich_getaeuscht", vt), n.clone()), &crate::tf!(&crate::inhalt::variante_key("ui.mensch.du_hattest_etwas_versprochen_er", vb), n.clone(), art.clone()), Action::None);
+            // a broken promise leaks: media/X/fans read the same fact
+            let fakt = format!("{} {} ({})", crate::ereignisse::tt("Broken promise to", "Gebrochenes Versprechen an"), n, art);
+            self.fakt_melden("zusage_gebrochen", 1, Some(p), Some(self.own), fakt, &["media", "fans"], (-1.0, -1.0, 0.0));
         }
     }
     /// His share of the minutes over the last matches, 0…1.

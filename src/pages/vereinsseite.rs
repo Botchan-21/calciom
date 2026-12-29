@@ -204,7 +204,7 @@ fn spieler_zeile(ui: &mut Ui, v: &mut View, c: &Career, (i, p): (usize, usize), 
 fn status(c: &Career, p: usize, k: usize) -> Option<(String, Color)> {
     let pl = &c.world.players[p];
     let name = |x: usize| c.world.club(x).short.clone();
-    if pl.inj > 0 { return Some((crate::tf!("ui.vs.verletzt", pl.inj), Theme::problem())); }
+    if pl.inj > 0 { return Some((crate::tf!("ui.vs.verletzt", c.ausfall_schaetzung(p)), Theme::problem())); }
     if c.world.gesperrt(p) { return Some((crate::inhalt::t("ui.wort.gesperrt").to_string(), Theme::achtung())); }
     let l = pl.leihe.as_ref()?;
     if l.von == k && pl.team != k as i32 { return (pl.team >= 0).then(|| (crate::tf!("ui.vs.leihe_bei", name(pl.team as usize), l.rueckkehr()), Theme::akzent())); }

@@ -247,6 +247,8 @@ impl Career {
         for p in juwelen {
             let pl = &self.world.players[p];
             let (n, pos) = (pl.name.clone(), crate::world::pos_de(&pl.pos).to_string());
+            let fakt = format!("{n} ({pos}): {}", crate::ereignisse::tt("an academy jewel has arrived.", "ein Akademie-Juwel ist da."));
+            self.fakt_melden("juwel", 1, Some(p), Some(self.own), fakt, &["x", "fans", "board"], (1.0, 0.0, 0.5));
             self.msg(1, leiter, &crate::tf!("ui.jugend.juwel.titel", n), &crate::tf!("ui.jugend.juwel.text", n, pos), Action::None);
             self.meldung_art(crate::pages::Art::Talent, vec![p]);
         }

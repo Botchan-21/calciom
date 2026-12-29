@@ -113,7 +113,18 @@ impl Career {
     }
     fn buch(&self, k: &str) -> f64 { let n = t(k); self.book.iter().filter(|b| b.0 == n).map(|b| b.1).sum() }
     fn preisgeld(&self) -> f64 { ["ui.game.siegpraemien", "ui.game.praemien_europapokal", "vw.art.praemie_wettbewerb"].iter().map(|k| self.buch(k)).sum() } // roh
-    pub fn ffp_umsatz(&self) -> f64 { (self.umsatz_prognose() + self.preisgeld().max(self.wi.ffp.praemien)).max(1.0) }
+    /// Sponsor income above the fair value (verein4 b4_sponsor_fair, +30 %
+    /// tolerance) does not count for FFP — the claim on the sponsor page and
+    /// the calculation are the same number now.
+    pub fn sponsor_ueberschuss(&self) -> f64 {
+        self.wi.vertraege.iter().map(|sp| {
+            let (fair, _) = self.b4_sponsor_fair(sp.art, sp.jahr);
+            (sp.jahr - fair * 1.3).max(0.0)
+        }).sum()
+    }
+    pub fn ffp_umsatz(&self) -> f64 {
+        (self.umsatz_prognose() - self.sponsor_ueberschuss() + self.preisgeld().max(self.wi.ffp.praemien)).max(1.0)
+    }
     /// Squad cost as a share of the revenue.
     pub fn ffp_quote(&self) -> f64 { (self.gehaelter_netto() + self.ffp_abschreibung()) / self.ffp_umsatz() }
     /// The season's result for fair play: fees spread over the contracts, a sale with its profit over the
@@ -160,7 +171,8 @@ impl Career {
             self.wi.ffp.vergleich_ziel = 0.0;
             self.wi.ffp.stufe = 0;
             self.msg(3, t("vw.figur.finanz"), t("ui.ffp.vergleich_erfuellt.titel"), &crate::tf!("ui.ffp.vergleich_erfuellt.text", prozent(q)), Action::None);
-            self.klima(1.0, 2.0, -r("vorstand") as f32, t("ui.ffp.vergleich_erfuellt.titel"));
+            let fakt = format!("{}: {}", self.club().name, crate::ereignisse::tt("FFP settlement fulfilled.", "FFP-Vergleich erfüllt."));
+            self.fakt_melden("ffp", 1, None, Some(self.own), fakt, &["media", "fans", "board"], (1.0, 2.0, -r("vorstand") as f32));
             return;
         }
         if drueber <= 0.0 {
@@ -193,7 +205,10 @@ impl Career {
         } else {
             self.msg(5, t("vw.figur.finanz"), t("ui.ffp.titel"), &text, Action::None);
         }
-        self.klima(-1.0, -2.0, r("vorstand") as f32, t("ui.ffp.titel"));
+        let fakt = format!("{}: {} ({})", self.club().name,
+            crate::ereignisse::tt("FFP sanction", "FFP-Sanktion"), money(strafe));
+        self.fakt_melden("ffp", 2, None, Some(self.own), fakt, &["x", "media", "fans", "board"],
+            (-1.0, -2.0, r("vorstand") as f32));
     }
     /// The answer to the settlement offer (inbox choice "ffp:vergleich").
     pub fn ffp_vergleich_antwort(&mut self, key: &str) -> String {
@@ -280,6 +295,8 @@ impl Career {
         }
         for (c, st, quote) in meldungen.into_iter().take(6) {
             let name = self.world.clubs[c].name.clone();
+            self.fakt_melden("ffp", if st >= 2 { 2 } else { 1 }, None, Some(c),
+                format!("{name}: {}", crate::ereignisse::tt("FFP sanction.", "FFP-Sanktion.")), &["media"], (0.0, 0.0, 0.0));
             let folge = match st { 1 => t("ui.ffp.ki.folge.1").to_string(), 2 => t("ui.ffp.ki.folge.2").to_string(), _ => crate::tf!("ui.ffp.ki.folge.3", r(crate::id("punktabzug")) as i32) };
             self.msg(4, t("zentrale.k.medien"), &crate::tf!("ui.ffp.ki.titel", name), &format!("{} {folge}", crate::tf!("ui.ffp.ki.text", name, prozent(quote))), Action::None);
         }

@@ -386,7 +386,8 @@ impl Career {
     /// up to 49 % (50+1).
     pub fn investor_pruefen(&mut self) {
         if !self.feature("sponsoren") { return; } // roh
-        if self.wi.investor.is_some() { return; }
+        // one investor at a time: a running takeover is the same slot
+        if self.wi.investor.is_some() || self.v4.uebernahme > 0 { return; }
         let abs = self.abs();
         if self.wi.investor_frage > 0 && abs < self.wi.investor_frage + v("investor.pause_tage") as u32 { return; }
         if abs < v("investor.ab_tag") as u32 { return; }
@@ -420,6 +421,7 @@ impl Career {
             summe = round_money(summe * 1.15);
         }
         if o == "ablehnen" {
+            self.wahl_merken("investor", "ablehnen", None, 0);
             let fans = if typ <= 1 { v("investor.ablehnen_fans") as f32 } else { 1.0 };
             self.klima(fans, 1.0, -v("investor.ablehnen_vorstand") as f32, &crate::tf!("ui.investor.grund_abgelehnt", name.to_string()));
             return crate::tf!("ui.investor.abgelehnt", name.to_string());
@@ -433,6 +435,10 @@ impl Career {
         let fans = [-6.0f32, -4.0, -2.0, 3.0][typ.min(3) as usize];
         self.klima(fans, 2.0, 6.0, &crate::tf!("ui.investor.grund_eingestiegen", name.to_string()));
         self.wi.investor = Some(crate::wirtschaft::Investor { name: name.to_string(), typ, summe, anteil, seit: self.abs() });
+        self.wahl_merken("investor", "annehmen", None, 0);
+        let fakt = format!("{} {} {} ({}%)", name, crate::ereignisse::tt("has bought into", "ist eingestiegen bei"),
+            self.club().name, anteil);
+        self.fakt_melden("takeover", 2, None, Some(self.own), fakt, &["x", "media"], (0.0, 0.0, 0.0));
         self.news(&crate::tf!("ui.investor.news.titel", name.to_string(), self.club().name.clone()), &crate::tf!(&format!("ui.investor.news.t{typ}"), name.to_string(), money(summe), anteil));
         crate::tf!("ui.investor.eingestiegen", name.to_string(), money(summe), self.world.clubs[club].goal_pos)
     }

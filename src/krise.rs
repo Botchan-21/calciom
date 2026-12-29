@@ -26,7 +26,11 @@ impl Career {
             if let Some((punkte, _, 0)) = self.krisenplan() {
                 self.krise.plan = None;
                 let ok = punkte >= ziel;
-                self.klima(0.0, 0.0, if ok { PLAN_WIRKUNG } else { -PLAN_WIRKUNG }, t("kr2.plan"));
+                let fakt = format!("{}: {}", self.club().name, if ok {
+                    crate::ereignisse::tt("crisis plan fulfilled.", "Krisenplan erfüllt.")
+                } else { crate::ereignisse::tt("crisis plan missed.", "Krisenplan verfehlt.") });
+                self.fakt_melden("krise", 2, None, Some(self.own), fakt, &["media", "board"],
+                    (0.0, if ok { 1.0 } else { -1.0 }, if ok { PLAN_WIRKUNG } else { -PLAN_WIRKUNG }));
                 self.msg(5, t("meldung.absender.praesident"), t(if ok { "kr2.plan_ok_titel" } else { "kr2.plan_nein_titel" }), &crate::tf!(if ok { "kr2.plan_ok" } else { "kr2.plan_nein" }, punkte, ziel), Action::None);
             }
         }
@@ -37,6 +41,10 @@ impl Career {
         let (rang, ziel) = (self.world.rank_of(self.own), self.club().goal_pos);
         self.msg(5, t("meldung.absender.praesident"), t("kr2.titel"), &crate::tf!("kr2.text", rang, ziel), Action::Wahl { art: crate::id("krise").into(), bezug: vec![], optionen: opts });
         let cn = self.club().name.clone();
+        let fakt = format!("{cn}: {}", crate::ereignisse::tt("crisis meeting at the club.", "Krisensitzung beim Verein."));
+        let id = self.welt_ereignis("krise", 1, 2, None, Some(self.own), fakt);
+        self.welt_aufloesen(id, 1, "sitzung");
+        self.kanal_reaktion(id, &["media", "fans"], (-1.0, 1.0, 0.0));
         self.news(&crate::tf!("kr2.news", cn), t("kr2.news_text"));
     }
     /// The running plan of the crisis meeting: points so far, points promised, matches left.

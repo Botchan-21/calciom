@@ -558,7 +558,7 @@ pub(super) fn spielerprofil(ui: &mut Ui, v: &mut View, c: &mut Career) {
                 (crate::inhalt::t("ui.nation").into(), { let n = crate::nationen::name_anzeige(&c.world, pl.nat); if n.is_empty() { "–".to_string() } else { n } }),
                 (tx("spp.d.form").into(), wissen(own || sicht >= 3, form(pl.form).into())),
                 (tx("spp.d.stimmung").into(), stimmung),
-                (tx("spp.d.fitness").into(), wissen(own || sicht >= 3, if pl.inj > 0 { tx("spp.verletzt").replace("%1", &pl.inj.to_string()) } else { format!("{:.0} %", pl.fit) })),
+                (tx("spp.d.fitness").into(), wissen(own || sicht >= 3, if pl.inj > 0 { tx("spp.verletzt").replace("%1", &c.ausfall_schaetzung(p).to_string()) } else { format!("{:.0} %", pl.fit) })),
                 (tx("spp.d.anfaellig").into(), wissen(own || sicht >= 5, robustheit(&pl).map(|r| format!("{r:.0} ({})", tx("spp.geschaetzt"))).unwrap_or(unbek.into()))),
                 (tx("spp.spielstil").into(), kaesten[1].1.clone()),
                 (tx("spp.marktwert").into(), marktwert.clone()),

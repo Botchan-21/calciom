@@ -125,13 +125,34 @@ impl Career {
         let von = (t * (1.0 - s + versatz)).round().max(1.0) as u16;
         (von, ((t * (1.0 + s + versatz)).round() as u16).max(von + 1))
     }
+    /// THE one public estimate of days out (midpoint of prognose): every
+    /// screen, the phone and X show this — never the exact hidden days,
+    /// never a second formula.
+    pub fn ausfall_schaetzung(&self, p: usize) -> u16 {
+        if self.world.players[p].inj == 0 { return 0; }
+        let (von, bis) = self.prognose(p);
+        (von + bis) / 2
+    }
     /// Daily: notes the total of a new injury, relapses of those back too early, the fading effect of an injection.
     pub fn medizin_tag(&mut self) {
         let abs = self.abs();
         let stufe = self.world.verletzung_faktor("spiel").min(1.0); // roh
         for p in self.world.clubs[self.own].squad.clone() {
+            let neu = { let pl = &self.world.players[p];
+                pl.inj > 0 && (pl.ent.inj_gesamt == 0 || pl.inj > pl.ent.inj_gesamt) };
+            if neu {
+                let tage = self.world.players[p].inj;
+                { let pl = &mut self.world.players[p]; pl.ent.inj_gesamt = pl.inj; pl.ent.inj_beginn = abs; }
+                if tage >= 28 {
+                    // a big injury is a fact every channel reads (estimate, not exact days)
+                    let (n, schaetzung) = (self.world.players[p].name.clone(), self.ausfall_schaetzung(p));
+                    let fakt = format!("{n} {} ~{schaetzung} {}", crate::ereignisse::tt("is out injured for", "fällt verletzt aus für"),
+                        crate::ereignisse::tt("days.", "Tage."));
+                    self.fakt_melden("verletzung", 2, Some(p), Some(self.own), fakt,
+                        &["media", "fans", "board"], (-1.0, -0.5, -0.5));
+                }
+            }
             let pl = &mut self.world.players[p];
-            if pl.inj > 0 && (pl.ent.inj_gesamt == 0 || pl.inj > pl.ent.inj_gesamt) { pl.ent.inj_gesamt = pl.inj; pl.ent.inj_beginn = abs; }
             if pl.inj == 0 { pl.ent.inj_gesamt = 0; }
             if pl.ent.fitm_bis > abs { pl.fit = pl.fit.min(100.0 - mk("fitspritze.kondition_abzug")); }
             // relapse: an extra daily risk while the factor runs (rueckfall_basis × factor)

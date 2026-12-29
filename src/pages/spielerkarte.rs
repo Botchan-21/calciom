@@ -94,7 +94,7 @@ pub fn player_modal(ui: &mut Ui, v: &mut View, c: &mut Career, p: usize) {
             ui.text(&crate::tf!("pm.zeile.persoenlichkeit", pers), r.x + 400.0, y + 12.0, 16.0, Theme::text());
         }
         ui.text(&crate::tf!("ui.pages.ins", ideas_t()[c.tactic.idea()], fit_text(c.system_fit(p))), r.x + 400.0, y + 42.0, 16.0, Theme::text());
-        if pl.inj > 0 { ui.text(&crate::tf!("ui.pages.verletzt_tage", pl.inj_name, pl.inj), r.x + 400.0, y + 72.0, 16.0, Theme::problem()); }
+        if pl.inj > 0 { ui.text(&crate::tf!("ui.pages.verletzt_tage", pl.inj_name, c.ausfall_schaetzung(p)), r.x + 400.0, y + 72.0, 16.0, Theme::problem()); }
     } else {
         // what the knowledge shows (scouting.toml sterne.stufen): stars, then 30 % / 60 % / all abilities, character, traits
         let st = c.sicht(p);

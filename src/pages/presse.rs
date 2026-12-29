@@ -141,14 +141,21 @@ fn webblog(ui: &mut Ui, v: &mut View, c: &mut Career, y0: f32) {
     }
     let r2 = Rect::new(sx, r1.y + r1.h + 12.0, sw, 220.0);
     ui.card_titled(r2, crate::inhalt::t("ui.blog.geruechte"), Theme::gold());
-    let gw = |n: &News| ["Gerücht", "baggert", "Spur", "verhandelt", "macht Ernst"].iter().any(|w| n.head.contains(w)); // roh
-    let ger: Vec<&(News, String)> = liste.iter().filter(|(n, _)| gw(n)).take(5).collect();
+    // the rumour mill reads the tracked rumours (same source as the phone)
+    // and shows the public confidence level — never the hidden truth
+    let mut ger: Vec<(String, u8)> = c.me.geruechte.iter().rev().take(5)
+        .map(|&(p, _, _, dementi)| (format!("{}{}", c.world.players[p].name,
+            if dementi { " (denied)" } else { "" }), c.geruecht_vertrauen(p))).collect();
+    if ger.is_empty() {
+        let gw = |n: &News| ["Gerücht", "baggert", "Spur", "verhandelt", "macht Ernst"].iter().any(|w| n.head.contains(w)); // roh
+        ger = liste.iter().filter(|(n, _)| gw(n)).take(5)
+            .map(|(n, _)| (n.head.clone(), ((n.head.len() + n.day as usize) % 5) as u8)).collect();
+    }
     if ger.is_empty() { ui.text(crate::inhalt::t("ui.blog.keine_geruechte"), r2.x + 14.0, r2.y + 62.0, 14.0, Theme::text2()); }
-    for (k, (n, _)) in ger.iter().enumerate() {
+    for (k, (kopf, vertrauen)) in ger.iter().enumerate() {
         let ty = r2.y + 62.0 + k as f32 * 30.0;
-        let heiss = (n.head.len() + n.day as usize) % 5;
-        for f in 0..5 { draw_circle(r2.x + 18.0 + f as f32 * 9.0, ty - 5.0, 3.5, if f <= heiss { Theme::problem() } else { Theme::ueberlagerung() }); }
-        ui.text(&ui.fit(&n.head, 13.0, r2.w - 80.0), r2.x + 66.0, ty, 13.0, Theme::text());
+        for f in 0..5 { draw_circle(r2.x + 18.0 + f as f32 * 9.0, ty - 5.0, 3.5, if f < *vertrauen { Theme::problem() } else { Theme::ueberlagerung() }); }
+        ui.text(&ui.fit(kopf, 13.0, r2.w - 80.0), r2.x + 66.0, ty, 13.0, Theme::text());
     }
     let r3 = Rect::new(sx, r2.y + r2.h + 12.0, sw, (hoehe() - r2.y - r2.h - 40.0).max(80.0));
     ui.card_titled(r3, crate::inhalt::t("ui.blog.pk"), Theme::akzent());

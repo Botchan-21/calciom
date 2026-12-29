@@ -65,8 +65,33 @@ impl Career {
         }
     }
 
-    /// The documentary of the running season, chapter by chapter from the real matches (mockup slides).
+    /// The documentary: ONE film. Its chapters come from the season review
+    /// (saisonrueckblick.rs) once that exists; while the season runs, from
+    /// the snapshot figures; and always with the event engine's remembered
+    /// moments (denials, takeovers, sanctions, awards) as a chapter.
     pub fn b4_doku(&self) -> Doku {
+        if let Some(r) = self.rueckblick.saisons.last().filter(|r| r.season + 1 >= self.world.season) {
+            let mut k: Vec<(String, String)> = r.kapitel.iter().map(|kap| {
+                (crate::inhalt::t(&format!("ui.rb.k.{}", kap.id)).to_string(),
+                 kap.saetze.iter().map(crate::saisonrueckblick::satz).collect::<Vec<_>>().join(" "))
+            }).filter(|x| !x.1.is_empty()).collect();
+            if !k.is_empty() {
+                k.push(self.doku_momente(r.season));
+                return Doku { season: r.season, club: self.club().name.clone(), kapitel: k };
+            }
+        }
+        self.b4_doku_laufend()
+    }
+    fn doku_momente(&self, season: u32) -> (String, String) {
+        let momente: Vec<String> = self.geschehen.ereignisse.iter()
+            .filter(|e| e.wichtig >= 2 && e.tag / crate::date::SEASON_DAYS == season)
+            .map(|e| e.fakt.clone()).collect();
+        (crate::ereignisse::tt("The moments everyone remembers", "Die Momente, an die sich alle erinnern").into(),
+         if momente.is_empty() {
+             crate::ereignisse::tt("A quiet season off the pitch.", "Eine ruhige Saison neben dem Platz.").into()
+         } else { momente.join(" · ") })
+    }
+    fn b4_doku_laufend(&self) -> Doku {
         let season = self.world.season;
         let sp: Vec<_> = self.spiele.iter().filter(|s| s.season == season && !s.freundschaft).collect();
         let (mut w, mut d, mut l) = (0, 0, 0);
@@ -92,6 +117,7 @@ impl Career {
             _ => crate::tf!("ui.b4.doku.4b", w, d, l),
         }));
         k.push((t("ui.b4.doku.5").into(), crate::tf!("ui.b4.doku.5t", money(snap.saldo), money(snap.kaderwert), snap.titel)));
+        k.push(self.doku_momente(season));
         Doku { season, club: self.club().name.clone(), kapitel: k }
     }
 
@@ -106,7 +132,11 @@ impl Career {
         self.v4.dokus.retain(|d| !(d.season == doku.season && d.club == doku.club));
         self.v4.dokus.push(doku);
         if self.v4.dokus.len() > 8 { self.v4.dokus.remove(0); }
-        self.msg(5, t("ui.b4.doku.absender"), t("ui.b4.doku.betreff"), t("ui.b4.doku.text"), Action::None);
+        // one film, one announcement: the season review opens by itself;
+        // only without it does the documentary announce itself here
+        if !self.feature("saisonrueckblick") {
+            self.msg(5, t("ui.b4.doku.absender"), t("ui.b4.doku.betreff"), t("ui.b4.doku.text"), Action::None);
+        }
     }
 
     /// Daily: board meetings about every quarter, takeover stages, an AI club changing owner now
@@ -122,12 +152,13 @@ impl Career {
             if self.v4.uebernahme == 1 {
                 self.v4.uebernahme = 2;
                 self.v4.uebernahme_bis = abs + 21;
+                self.welt_status("takeover", "due_diligence");
                 self.news(&crate::tf!("ui.b4.uebernahme.dd", self.club().name.clone()), &crate::tf!("ui.b4.uebernahme.dd_text", self.v4.uebernahme_name.clone()));
                 self.msg(5, t("meldung.absender.praesident"), t("ui.b4.uebernahme.betreff"), &crate::tf!("ui.b4.uebernahme.dd_text", self.v4.uebernahme_name.clone()), Action::None);
             } else {
                 self.b4_uebernahme_abschluss();
             }
-        } else if self.v4.uebernahme == 0 && !self.fired && self.world.day % 30 == 0 {
+        } else if self.v4.uebernahme == 0 && self.wi.investor.is_none() && !self.fired && self.world.day % 30 == 0 {
             let z = zufall(&["b4_takeover", &self.club().name, &(abs / 30).to_string()]);
             let chance = if self.club().balance < 0.0 { 0.05 } else { 0.012 };
             if z < chance {
@@ -136,8 +167,11 @@ impl Career {
                 self.v4.uebernahme = 1;
                 self.v4.uebernahme_bis = abs + 28;
                 self.v4.uebernahme_name = name.clone();
-                self.news(&crate::tf!("ui.b4.uebernahme.geruecht", self.club().name.clone()), &crate::tf!("ui.b4.uebernahme.geruecht_text", name));
-                self.klima(-2.0, 2.0, 0.0, t("ui.b4.uebernahme.grund"));
+                self.news(&crate::tf!("ui.b4.uebernahme.geruecht", self.club().name.clone()), &crate::tf!("ui.b4.uebernahme.geruecht_text", name.clone()));
+                // one open takeover event, settled when it completes (or not)
+                let fakt = format!("{name} {} {}", crate::ereignisse::tt("is circling", "kreist um"), self.club().name);
+                let id = self.welt_ereignis("takeover", 0, 2, None, Some(self.own), fakt);
+                self.kanal_reaktion(id, &["media", "fans", "board"], (-2.0, 2.0, 0.0));
             }
         }
         // an AI club changes owner (the investor shopping tour itself lives in weltgeschehen.rs)
@@ -153,6 +187,8 @@ impl Career {
                         0 => { self.world.clubs[c].balance -= self.world.revenue(c) * 0.08; }
                         _ => {}
                     }
+                    self.fakt_melden("takeover", 1, None, Some(c),
+                        format!("{cn}: {}", crate::ereignisse::tt("new owner.", "neuer Eigentümer.")), &["media"], (0.0, 0.0, 0.0));
                     self.news(&crate::tf!("ui.b4.ki_owner", cn.clone()), t(&format!("ui.b4.ki_owner.{ambition}")));
                 }
             }
@@ -177,7 +213,11 @@ impl Career {
         self.praesidium_an();
         if ambition == 2 { self.world.clubs[self.own].goal_pos = self.club().goal_pos.saturating_sub(2).max(1); }
         if ambition == 0 { self.world.clubs[self.own].goal_pos += 1; }
-        self.klima([ -4.0, 2.0, 6.0][ambition as usize], 3.0, [0.0, 2.0, 4.0][ambition as usize], t("ui.b4.uebernahme.grund"));
+        self.welt_aufloesen_art("takeover", 1, "abgeschlossen");
+        let fakt = format!("{name} {} {} ({})", crate::ereignisse::tt("has taken over", "hat übernommen"),
+            self.club().name, money(summe));
+        self.fakt_melden("takeover", 2, None, Some(self.own), fakt, &["x", "media", "fans", "board"],
+            ([-4.0, 2.0, 6.0][ambition as usize], 3.0, [0.0, 2.0, 4.0][ambition as usize]));
         self.news(&crate::tf!("ui.b4.uebernahme.fertig", self.club().name.clone()), &crate::tf!("ui.b4.uebernahme.fertig_text", name.clone(), money(summe), t(&format!("ui.b4.owner.{ambition}"))));
         self.msg(5, &name, t("ui.b4.uebernahme.betreff"), &crate::tf!("ui.b4.uebernahme.fertig_text", name, money(summe), t(&format!("ui.b4.owner.{ambition}"))), Action::None);
     }
@@ -226,6 +266,8 @@ impl Career {
     pub fn b4_ruecktritt(&mut self) -> Result<String, String> {
         if self.fired { return Err(t("ui.b4.ruecktritt.keiner").into()); }
         let cn = self.club().name.clone();
+        { let fakt = format!("{} {} {}", self.coach, crate::ereignisse::tt("has resigned at", "ist zurückgetreten bei"), cn);
+          self.fakt_melden("ruecktritt", 2, None, Some(self.own), fakt, &["x", "media", "fans", "board"], (-1.0, 1.0, -1.0)); }
         let rank = self.world.rank_of(self.own);
         let ziel = self.club().goal_pos;
         self.mgr_rep = (self.mgr_rep + if rank <= ziel { 2.0 } else { -3.0 }).clamp(5.0, 100.0);
@@ -300,7 +342,7 @@ mod tests {
         assert_eq!(s.club, c.club().name);
         assert!(s.platz >= 1);
         let d = c.b4_doku();
-        assert_eq!(d.kapitel.len(), 5);
+        assert!(d.kapitel.len() >= 5, "snapshot chapters + remembered moments: {}", d.kapitel.len());
         c.b4_saisonende();
         assert_eq!(c.v4.snapshots.len(), 1);
         assert_eq!(c.v4.dokus.len(), 1);

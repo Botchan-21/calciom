@@ -39,7 +39,6 @@ pub fn award_zahlen(w: &crate::world::World, p: usize, ppg: &[f32]) -> Option<(u
 }
 /// The gala's categories, in the order they are shown.
 pub const KATEGORIEN: [&str; 4] = ["ballon", "kopa", "yashin", "mueller"]; // roh
-fn kf_gala() -> u32 { crate::regeln::f("pokalnamen", "gala_tag") as u32 } // roh
 /// A sentence from the original's parts (texts in ui.de.json / ui.en.json as ehrung.teile.<key>.<part>.<variant>):
 /// one variant of each part by seed, joined, placeholders filled.
 fn teile(key: &str, samen: &str, var: &[(&str, String)]) -> String {
@@ -184,15 +183,8 @@ impl Career {
             let cn = self.world.clubs[c].name.clone();
             self.ehrung(crate::id("fair"), None, Some(c), titel("fair_club", &[(crate::id("club"), cn)]), titel("fair_club_why", &[]), 0.0);
         }
-        // Ballon d'Or and the gala (Fabian 23.11.: several categories on a real date): chosen now, shown on its day
-        let ballon = self.award_rennen(crate::id("ballon"), 1.0);
-        if let Some(&(p, _)) = ballon.first() {
-            let pl = self.world.players[p].clone();
-            let cn = self.world.clubs[pl.team as usize].name.clone();
-            let drei: Vec<String> = ballon.iter().take(3).map(|x| self.world.players[x.0].name.clone()).collect();
-            self.ehrung(crate::id("ballon"), Some(p), Some(pl.team as usize), crate::tf!("ui.ehrung.ballon_titel", pl.name, cn), crate::tf!("ui.ehrung.ballon_text", drei.join(", ")), kf("effects.morale_award"));
-        }
-        // the nominees of the Ballon d'Or night and The Best, and the league awards (preise.rs)
+        // Ballon d'Or: ONE winner, chosen by the October vote (preise.rs
+        // preisnacht). Season end only nominates — no second winner here.
         self.gala.clear();
         self.preise_saisonende();
         self.elf_der_woche.clear();
@@ -236,19 +228,13 @@ impl Career {
         for l in 0..self.world.leagues.len() { for r in self.world.table(l) { if r.p > 0 { v[r.club] = r.pts as f32 / r.p as f32; } } }
         v
     }
-    /// The gala's day (late October): every category as a celebration card and in the papers.
-    pub fn gala_tag(&mut self) {
-        if self.gala.is_empty() || self.world.day != kf_gala() { return; }
-        for (kat, p, club) in std::mem::take(&mut self.gala) {
-            if p >= self.world.players.len() { continue; }
-            let n = self.world.players[p].name.clone();
-            let cn = self.world.clubs[club.min(self.world.clubs.len() - 1)].name.clone();
-            let titel = crate::inhalt::t(&format!("ui.gala.{kat}")).to_string();
-            let text = crate::tf!("ui.gala.text", n.clone(), cn.clone(), titel.clone());
-            self.news_verein(club, &crate::tf!("ui.gala.news", titel.clone(), n), &text);
-            // a card for everyone, a bigger moment when it is one of ours
-            if club == self.own || kat == "ballon" { self.feiern.push(crate::meilensteine::Feier { art: "gala".into(), titel, text, spieler: Some(p), club: Some(club), stimmen: vec![], ..Default::default() }); } // roh
-        }
+    /// Record an award decided elsewhere (preise.rs vote) in the honours
+    /// list too — same winner, no second announcement.
+    pub fn ehrung_notieren(&mut self, art: &str, pid: Option<usize>, club: Option<usize>, titel_: String) {
+        let season = self.world.season;
+        if self.ehrungen.iter().any(|e| e.season == season && e.art == art) { return; }
+        self.ehrungen.push(Ehrung { season, art: art.to_string(),
+            pid: pid.map(|p| self.world.players[p].id), club, titel: titel_ });
     }
     /// The honours of a player (for the profile): count per kind, newest first.
     pub fn ehrungen_von(&self, p: usize) -> Vec<&Ehrung> {
@@ -336,7 +322,10 @@ mod tests {
         // the Ballon d'Or needs 15 graded matches: play on to late in the season first
         for _ in 0..130 { if c.today_match().is_some() { let r = c.prepare_match(None); c.apply_own_match(r); } c.ultimatum = None; c.end_day().unwrap(); }
         c.ehrungen_saisonende();
-        assert!(c.ehrungen.iter().any(|e| e.art == "ballon"), "Ballon d'Or");
+        // one Ballon d'Or: season end nominates, the October vote decides
+        // (it may already have run during the simulated days — never twice)
+        assert!(c.ehrungen.iter().filter(|e| e.art == "ballon").count() <= 1, "never two Ballon winners");
+        assert!(c.preis_kand.iter().any(|x| x.0 == "ballon" && !x.1.is_empty()), "Ballon nominees");
         assert!(c.ehrungen.iter().any(|e| e.art == "fair"));
     }
 }

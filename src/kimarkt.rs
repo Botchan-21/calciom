@@ -293,6 +293,13 @@ impl Career {
     fn anbahnung_starten(&mut self, p: usize, von: usize, nach: usize, preis: f64, grund: &str, fertig: u32) {
         self.anbahnung.push(crate::game::Anbahnung { p, von, nach, preis, grund: grund.into(), fertig, stufe: 0 });
         let wert = self.geruecht_wert(von, nach, preis);
+        if wert {
+            // the saga is one event from first link to done/collapsed
+            let (nm, bn) = (self.world.players[p].name.clone(), self.world.clubs[nach].name.clone());
+            let id = self.welt_ereignis("geruecht", 1, 1, Some(p), Some(nach),
+                format!("{nm} {}", crate::ereignisse::tt("is in talks with", "verhandelt mit")) + &format!(" {bn}."));
+            self.welt_kanal(id, "media");
+        }
         if fertig > self.abs() && wert {
             let (nm, vn, bn) = (self.world.players[p].name.clone(), self.world.clubs[von].name.clone(), self.world.clubs[nach].name.clone());
             let v = self.variante("km_geruecht", crate::inhalt::varianten("ui.km.geruecht"), &p.to_string()); // roh
@@ -325,10 +332,13 @@ impl Career {
             let sperre = self.ki_sperre(a.p, a.von);
             let platzt = sperre || zufall(&["platzt", &a.p.to_string(), &a.fertig.to_string()]) < crate::regeln::f("transfers", "realismus.platzt"); // roh
             if geht && !platzt { self.ki_wechsel(a.p, a.von, a.nach, a.preis, &a.grund); }
-            else if geht && platzt && a.fertig > abs.saturating_sub(1) && (!sperre || self.geruecht_wert(a.von, a.nach, a.preis)) {
+            else if geht && platzt {
+                self.welt_aufloesen_spieler("geruecht", a.p, 1, "geplatzt");
+                if a.fertig > abs.saturating_sub(1) && (!sperre || self.geruecht_wert(a.von, a.nach, a.preis)) {
                 let (nm, bn) = (self.world.players[a.p].name.clone(), self.world.clubs[a.nach].name.clone());
                 let v = self.variante("km_geplatzt", crate::inhalt::varianten("ui.km.geplatzt"), &nm); // roh
                 self.news_transfer(&crate::tf!(&crate::inhalt::variante_key("ui.km.geplatzt", v), nm, bn), crate::inhalt::t("ui.km.geplatzt_text"));
+                }
             }
         }
     }
@@ -520,6 +530,11 @@ impl Career {
         elf.sort_by(|a, b| self.world.players[*b].ovr.partial_cmp(&self.world.players[*a].ovr).unwrap());
         if elf.iter().take(11).any(|&x| x == p) || self.world.players[p].ovr >= self.world.clubs[von].level + 2.0 { warum = format!("{warum} {}", crate::tf!("ui.km.stimme.fans_ab", sn.clone(), nm.clone())); }
         let v = self.variante("km_wechsel", crate::inhalt::varianten("ui.km.wechsel"), &nm); // roh
+        if fee >= 8e6 || self.world.players[p].ovr >= 78.0 {
+            self.fakt_melden("ki_transfer", 2, Some(p), Some(nach),
+                format!("{nm}: {sn} → {bn} ({})", money(fee)), &["media", "x"], (0.0, 0.0, 0.0));
+        }
+        self.welt_aufloesen_spieler("geruecht", p, 1, "unterschrieben");
         self.news_transfer(&crate::tf!(&crate::inhalt::variante_key("ui.km.wechsel", v), bn, pos, nm, sn, money(fee)), &warum);
         self.welt_tag.push((p, von, nach, fee));
         // into the inbox only when it concerns us, with the reason (weltrelevanz.py)

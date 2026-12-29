@@ -376,7 +376,14 @@ impl Career {
             self.msg(3, crate::inhalt::t("ui.wirtschaft.marketing"), &crate::tf!("ui.sponsor.kit.titel", o.name.clone()), &crate::tf!("ui.sponsor.kit.text", o.name.clone(), sponsor_de_t()[o.art as usize]), Action::None);
             if let Some(m) = self.inbox.first_mut() { m.karte = crate::id("kit_sponsor").into(); }
         }
+        let (sname, sjahr, sart) = (o.name.clone(), o.jahr, o.art);
         self.wi.vertraege.push(o);
+        if sart <= 1 || sjahr >= self.umsatz_prognose() * 0.03 {
+            let fakt = format!("{} {} {} ({}/{})", sname,
+                crate::ereignisse::tt("is the new sponsor of", "ist neuer Sponsor von"),
+                self.club().name, money(sjahr), crate::ereignisse::tt("year", "Jahr"));
+            self.fakt_melden("sponsor", 2, None, Some(self.own), fakt, &["x", "media", "fans", "board"], (1.0, 1.0, 1.0));
+        }
         self.sponsor_meldungen_schliessen();
         Ok(())
     }

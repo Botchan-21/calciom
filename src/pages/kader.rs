@@ -165,7 +165,7 @@ fn spieler_blick(ui: &mut Ui, v: &mut View, c: &mut Career) {
     positionsfeld(ui, Rect::new(x + sw + 4.0, y + 4.0, w - sw - 4.0, h - 8.0), &stufe);
     y += h + 14.0;
     let lines = [
-        (if pl.inj > 0 { crate::tf!("ui.pages.faellt_noch_tage_aus", pl.inj, pl.inj_name) } else if pl.fit < 70.0 { t("ui.pages.wirkt_muede_eine_pause_taete").into() } else { t("ui.pages.koerperlich_frisch").into() }, if pl.inj > 0 { Theme::problem() } else { Theme::text2() }),
+        (if pl.inj > 0 { crate::tf!("ui.pages.faellt_noch_tage_aus", c.ausfall_schaetzung(p), pl.inj_name) } else if pl.fit < 70.0 { t("ui.pages.wirkt_muede_eine_pause_taete").into() } else { t("ui.pages.koerperlich_frisch").into() }, if pl.inj > 0 { Theme::problem() } else { Theme::text2() }),
         (crate::tf!("ui.pages.er_ist", mood_words(pl.morale)), if pl.morale < 40.0 { Theme::problem() } else { Theme::text2() }),
         (if pl.benched >= 3 { t("ui.pages.wartet_seit_wochen_auf_einsaetze").into() } else { String::new() }, Theme::achtung()),
     ];

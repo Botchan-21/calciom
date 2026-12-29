@@ -143,6 +143,18 @@ impl Career {
                 m.read = true;
                 m.body += crate::inhalt::t("ui.vorgang.ohne_antwort_abgelaufen");
             }
+            // nobody denies/confirms a rumour, settles FFP, accepts an investor
+            // or answers a crisis in the coach's name: those expire unanswered,
+            // so delegation can never create a denial (or any story choice)
+            Action::Wahl { art, .. } if matches!(art.split(':').next(),
+                Some("geruecht" | "nachfrage" | "krise" | "ffp" | "boykott"))
+                || art.starts_with("wv:investor") => {
+                let k = self.msg_platz(id, i);
+                let m = &mut self.inbox[k];
+                m.done = true;
+                m.read = true;
+                m.body += crate::inhalt::t("ui.vorgang.ohne_antwort_abgelaufen");
+            }
             Action::Wahl { .. } => {
                 // the calm answer: the first matter-of-fact option, else the first friendly one, else the first
                 let antw = crate::pages::antworten(self, &self.inbox[i]);

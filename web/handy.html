@@ -1240,7 +1240,7 @@ function markt(s) {
     <button onclick="zeige('verhandlungen')">Negotiations</button><button onclick="zeige('scouting')">Scouting</button></div></div>`;
   if ((s.deadline || (s.tage_bis_schluss != null && s.tage_bis_schluss <= 3)) && s.ticker && s.ticker.length) {
     h += `<div class="karte"><h2>Deadline ticker</h2>${s.ticker.map((x) => `<div class="zeile"><div style="flex:1">${esc(x.text)}</div>
-      <span class="klein">${'★'.repeat(x.quelle)}${'☆'.repeat(5 - x.quelle)}</span></div>`).join('')}
+      <span class="klein">${'★'.repeat(x.vertrauen || 2)}${'☆'.repeat(5 - (x.vertrauen || 2))}</span></div>`).join('')}
       <div class="klein">Stars = how reliable the source is. Your own open talks are certain.</div></div>`;
   }
   h += quotaKarte(s.quota);
@@ -1508,7 +1508,7 @@ function medienSeite(s) {
   h += liste.length ? artikelKarte(liste[0], true) + liste.slice(1).map((a) => artikelKarte(a, false)).join('')
     : '<div class="karte"><p>No headlines in this filter yet.</p></div>';
   if (s.meistgelesen.length) h += `<div class="karte"><h2>Most read</h2>${s.meistgelesen.map((a, i) => `<div class="zeile"><span><b style="color:var(--rot)">${i + 1}</b> ${esc(a.kopf)}</span><span class="klein">${esc(a.medium)}</span></div>`).join('')}</div>`;
-  h += `<div class="karte"><h2>Rumour mill</h2>${s.geruechte.length ? s.geruechte.map((g) => `<div class="zeile"><span>${'●'.repeat(Math.min(5, g.heiss + 1))}<span style="opacity:.25">${'●'.repeat(Math.max(0, 4 - g.heiss))}</span> ${esc(g.kopf)}${g.echt ? ' <span class="klein">(real interest)</span>' : ''}${g.dementi ? ' <span class="klein">(denied)</span>' : ''}</span><span class="klein">${esc(g.medium || '')}</span></div>`).join('') : '<div class="klein">Nothing is brewing right now.</div>'}</div>`;
+  h += `<div class="karte"><h2>Rumour mill</h2>${s.geruechte.length ? s.geruechte.map((g) => `<div class="zeile"><span>${'●'.repeat(Math.min(5, (g.vertrauen || 2)))}<span style="opacity:.25">${'●'.repeat(Math.max(0, 5 - (g.vertrauen || 2)))}</span> ${esc(g.kopf)} <span class="klein">(confidence ${g.vertrauen || 2}/5)</span>${g.dementi ? ' <span class="klein">(denied)</span>' : ''}</span><span class="klein">${esc(g.medium || '')}</span></div>`).join('') : '<div class="klein">Nothing is brewing right now.</div>'}</div>`;
   if (s.sagen.length) h += `<div class="karte"><h2>Running sagas</h2>${s.sagen.map((g) => `<div class="zeile"><div style="flex:1">${esc(g.name)} <span class="klein">· ${g.anzahl} stories${g.transfer ? ' · transfer saga' : ''}</span><div class="klein">${esc(g.letzte)}</div></div></div>`).join('')}</div>`;
   if (s.journalisten.length) h += `<div class="karte"><h2>The press pack</h2>${s.journalisten.map((j) => `<div class="zeile"><div style="flex:1">${esc(j.name)}<div class="klein">${esc(j.blatt)} · ${['factual', 'tabloid', 'friendly', 'critical'][j.stil % 4]}</div></div><span class="pill" style="background:${j.haltung > 15 ? 'var(--gut)' : j.haltung < -15 ? 'var(--problem)' : 'var(--achtung)'};color:#fff">${j.haltung > 0 ? '+' : ''}${j.haltung}</span></div>`).join('')}
     <div class="klein">Their stance towards you moves with your answers. Friendly journalists amplify a good line; critical ones sharpen a bad one.</div></div>`;

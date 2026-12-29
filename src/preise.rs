@@ -270,7 +270,10 @@ impl Career {
                 let n = if ist_spieler { self.world.players[wer].name.clone() } else { trainer_name(self, wer) };
                 let club = if ist_spieler { self.world.players[wer].team.max(0) as usize } else { wer };
                 zeilen.push(format!("{}: {n} ({})", a.name(), self.world.clubs[club].name));
-                if club == self.own { self.feiern.push(crate::meilensteine::Feier { art: "gala".into(), titel: a.name(), text: crate::tf!("ui.preis.liga_sieg", n, a.name()), spieler: ist_spieler.then_some(wer), club: Some(club), stimmen: vec![], ..Default::default() }); } // roh
+                if club == self.own {
+                    self.fakt_melden("preis", 1, ist_spieler.then_some(wer), Some(club),
+                        crate::tf!("ui.preis.liga_sieg", n.clone(), a.name()), &["media", "fans"], (1.0, 0.5, 0.0));
+                    self.feiern.push(crate::meilensteine::Feier { art: "gala".into(), titel: a.name(), text: crate::tf!("ui.preis.liga_sieg", n, a.name()), spieler: ist_spieler.then_some(wer), club: Some(club), stimmen: vec![], ..Default::default() }); } // roh
             }
             if !zeilen.is_empty() {
                 let ln = self.world.leagues[l].anzeige();
@@ -346,6 +349,14 @@ impl Career {
             let club = if spieler { self.world.players[w].team.max(0) as usize } else { w };
             let name = crate::inhalt::t(&format!("ui.gala.{kat}")).to_string();
             let text = crate::tf!("ui.gala.text", wer.clone(), self.world.clubs[club].name.clone(), name.clone());
+            // the one winner, recorded once in honours + event engine;
+            // X/media/fans/board read this fact (social.rs preise diff too)
+            if spieler { self.ehrung_notieren(kat, Some(w), Some(club), format!("{name}: {wer}")); }
+            let eigen = club == self.own;
+            self.fakt_melden("preis", if *kat == "ballon" || eigen { 2 } else { 1 },
+                spieler.then_some(w), Some(club), text.clone(),
+                if eigen { &["media", "fans", "board"] } else { &["media"] },
+                if eigen { (2.0, 1.0, 1.0) } else { (0.0, 0.0, 0.0) });
             self.news_verein(club, &crate::tf!("ui.gala.news", name.clone(), wer), &text);
             if club == self.own || *kat == "ballon" || *kat == "best_spieler" { self.feiern.push(crate::meilensteine::Feier { art: "gala".into(), titel: name, text, spieler: spieler.then_some(w), club: Some(club), stimmen: vec![], ..Default::default() }); } // roh
         }

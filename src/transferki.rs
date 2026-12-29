@@ -179,6 +179,11 @@ impl Career {
         pl.listed = false;
         pl.contract_end = season + contract_years(pl.age) - 1;
         pl.wage = fair_wage(pl, lv);
+        if fee >= 25e6 {
+            let (nm, bn, sn) = (self.world.players[p].name.clone(), self.world.clubs[nach].name.clone(), self.world.clubs[von].name.clone());
+            self.fakt_melden("ki_transfer", 1, Some(p), Some(nach),
+                format!("{nm}: {sn} → {bn} ({})", crate::world::money(fee)), &["media"], (0.0, 0.0, 0.0));
+        }
         self.strom_log.push((p, von, nach, fee));
     }
 }
