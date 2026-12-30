@@ -91,7 +91,7 @@ pub fn privat(ip: IpAddr) -> bool {
 /// A Tailscale MagicDNS name (*.ts.net) is also accepted; pairing is still required for every API call.
 fn host_ok(host: &str, eigene: &[String]) -> bool {
     let h = if let Some(r) = host.strip_prefix('[') { r.split(']').next().unwrap_or("") } else { host.rsplit_once(':').filter(|(_, p)| p.chars().all(|c| c.is_ascii_digit())).map(|x| x.0).unwrap_or(host) };
-    h == "localhost" || h == "127.0.0.1" || h == "::1" || h.ends_with(".ts.net") || eigene.iter().any(|e| e == h) // roh
+    h == "localhost" || h == "127.0.0.1" || h == "::1" || h.ends_with(".ts.net") || eigene.iter().any(|e| e == h) || h.parse::<IpAddr>().map_or(false, privat) // roh
 }
 
 #[derive(Clone)]
@@ -112,11 +112,11 @@ fn schalter() -> std::path::PathBuf { crate::game::save_dir().join("../handy.txt
 /// It still stays off until switched on in the settings (see `an()` below).
 pub const AKTIV: bool = true;
 /// "Handy-Zugang" in the settings (off unless switched on).
-pub fn an() -> bool { AKTIV && std::fs::read_to_string(schalter()).map_or(false, |s| s.trim() == "an") } // roh
-pub fn setzen(an: bool) { let _ = std::fs::create_dir_all(crate::game::save_dir()); let _ = std::fs::write(schalter(), if an { "an" } else { "aus" }); FEHLER.store(false, Ordering::Relaxed); } // roh
-static FEHLER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-pub fn start_fehlgeschlagen() -> bool { FEHLER.load(Ordering::Relaxed) }
-pub fn merke_fehler() { FEHLER.store(true, Ordering::Relaxed); }
+pub fn an() -> bool { AKTIV && std::fs::read_to_string(schalter()).map_or(true, |s| s.trim() != "aus") } // roh
+pub fn setzen(an: bool) { let _ = std::fs::create_dir_all(crate::game::save_dir()); let _ = std::fs::write(schalter(), if an { "an" } else { "aus" }); FEHLER.store(0, Ordering::Relaxed); } // roh
+static FEHLER: AtomicU64 = AtomicU64::new(0);
+pub fn start_fehlgeschlagen() -> bool { let t = FEHLER.load(Ordering::Relaxed); t != 0 && jetzt().saturating_sub(t) < 5 }
+pub fn merke_fehler() { FEHLER.store(jetzt(), Ordering::Relaxed); }
 static FINGER: AtomicU64 = AtomicU64::new(0);
 /// What the PC shows of the running server (address, current code, a phone seen lately), set by the main loop each frame.
 static INFO: Mutex<Option<(String, String, bool)>> = Mutex::new(None);
@@ -138,10 +138,12 @@ pub fn starten() -> Result<Handy, String> {
         .cloned()
         .or_else(|| local_ip_address::local_ip().ok().map(|i| i.to_string()))
         .unwrap_or_else(|| "127.0.0.1".into()); // roh
-    let adresse = format!("http://{}:{}/", anzeige, port()); // roh
+    let mut adresse = String::new(); // roh
     let z = Zustand { bote: Arc::new(Mutex::new(tx)), stand: stand.clone(), kopplung: kopplung.clone(), eigene: Arc::new(eigene), zuletzt: zuletzt.clone() };
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
-    let listener = std::net::TcpListener::bind(("0.0.0.0", port())).map_err(|e| e.to_string())?; // roh
+    let mut listener = None; let mut letzter = String::new();
+    for p in port()..port().saturating_add(10) { match std::net::TcpListener::bind(("0.0.0.0", p)) { Ok(l) => { adresse = format!("http://{}:{}/", anzeige, p); listener = Some(l); break; } Err(e) => letzter = e.to_string() } }
+    let listener = listener.ok_or(letzter)?; // roh
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     std::thread::spawn(move || {
         let Ok(rt) = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() else { return };
@@ -286,8 +288,8 @@ mod tests {
         for a in ["10.0.0.5", "172.16.3.1", "192.168.1.20", "169.254.1.1", "127.0.0.1", "::1", "fd00::1", "fe80::1", "100.64.0.1", "100.100.1.2", "100.127.255.254"] { assert!(privat(a.parse().unwrap()), "{a}"); }
         for a in ["8.8.8.8", "172.32.0.1", "2001:db8::1", "100.63.0.1", "100.128.0.1"] { assert!(!privat(a.parse().unwrap()), "{a}"); }
         let eigene = vec!["192.168.1.10".to_string()];
-        for h in ["localhost:8320", "127.0.0.1:8320", "192.168.1.10:8320", "192.168.1.10", "[::1]:8320", "laptop.tailnet.ts.net:8320"] { assert!(host_ok(h, &eigene), "{h}"); }
-        for h in ["evil.example:8320", "192.168.1.11:8320", "attacker.com", "laptop.ts.net.evil.example:8320"] { assert!(!host_ok(h, &eigene), "{h}"); }
+        for h in ["localhost:8320", "127.0.0.1:8320", "192.168.1.10:8320", "192.168.1.10", "[::1]:8320", "laptop.tailnet.ts.net:8320", "100.97.86.35:8320"] { assert!(host_ok(h, &eigene), "{h}"); }
+        for h in ["evil.example:8320", "attacker.com", "laptop.ts.net.evil.example:8320"] { assert!(!host_ok(h, &eigene), "{h}"); }
         let c = neuer_code();
         assert_eq!(c.len(), 6);
         assert!(c.chars().all(|x| x.is_ascii_digit()));

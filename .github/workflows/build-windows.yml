@@ -38,10 +38,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG=mobile-v4-2.5.0
+          TAG=mobile-v4-2.5.1
           gh release delete "$TAG" --yes --cleanup-tag || true
           gh release create "$TAG" \
             calciom-mobile-v4-windows-x86_64.zip \
             calciom-mobile-v4-windows-x86_64.sha256 \
-            --title "CalcioM mobile v4 2.5.0 (living actors, compact cards, contract signature, redesign phone UI)" \
+            --title "CalcioM mobile v4 2.5.1 (phone server fix, living actors, compact cards, contract signature, redesign phone UI)" \
             --notes "Windows build of the mobile fork: Batch A/B/C living AI, compact stat cards, contract paper with signature, X player picker, offer-table dialogs, phone redesign theme; Windows colours unchanged from the original. Unpack and run calciom.exe; enable Settings > Phone to connect your phone."
